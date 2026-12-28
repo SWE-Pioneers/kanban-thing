@@ -1,6 +1,6 @@
 'use client'
 
-import { LayoutGrid, Calendar, Clock, Activity } from 'lucide-react'
+import { LayoutGrid, Calendar, Clock, Activity, StickyNote } from 'lucide-react'
 import { Button } from '@/components/ui'
 import { cn } from '@/lib/utils'
 
@@ -9,13 +9,14 @@ const VIEWS = [
   { id: 'calendar', label: 'Calendar', icon: Calendar },
   { id: 'timeline', label: 'Timeline', icon: Clock },
   { id: 'pulse', label: 'Pulse', icon: Activity },
+  { id: 'notes', label: 'Notes', icon: StickyNote },
 ] as const
 
-type View = (typeof VIEWS)[number]['id']
+export type BoardView = (typeof VIEWS)[number]['id']
 
 interface ViewSwitcherProps {
-  currentView: View
-  onViewChange: (view: View) => void
+  currentView: BoardView
+  onViewChange: (view: BoardView) => void
   boardId: string
 }
 

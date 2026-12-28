@@ -1,11 +1,22 @@
-'use client'
-
 import { useMemo, useState } from 'react'
-import Link from 'next/link'
-import { LibraryBig, Plus, Terminal as TerminalIcon, TriangleAlert } from 'lucide-react'
-import { Button, IconButton } from '@/components/ui'
+import { Link } from 'react-router-dom'
+import {
+  Eye,
+  History,
+  LibraryBig,
+  Plus,
+  Terminal as TerminalIcon,
+  TriangleAlert,
+  Users,
+} from 'lucide-react'
+import { Badge, Button, IconButton } from '@/components/ui'
+import { AccountMenu } from '@/components/account-menu'
+import { BoardAccessModal } from '@/components/board-access-modal'
 import { BoardExpirationTimer } from '@/components/board-expiration-timer'
+import { BoardSwitcher } from '@/components/board-switcher'
+import type { CardEditorData } from '@/components/card-editor'
 import { CreateModal } from '@/components/create-modal'
+import { HistoryDrawer } from '@/components/history-drawer'
 import ShareLink from '@/components/share-link'
 import { TerminalInterface } from '@/components/terminal-interface'
 import { BoardMenu } from '@/components/navbar/board-menu'
@@ -22,17 +33,26 @@ import { runBoardCommand } from '@/components/navbar/board-commands'
 import { useHoursLeft } from '@/hooks/use-board-expiration'
 import { EXPIRY_WARNING_HOURS, expiryWarningText } from '@/lib/board-lifespan'
 import { numbered } from '@/components/board/dnd'
-import { createClient } from '@/lib/supabase/client'
+import { createClient } from '@/lib/api-client'
 import { cardRow, columnRow, saveCards, saveColumns, writeMessage } from '@/lib/board-writes'
-import { Card, Column } from '@/types'
+import type { BoardRole, BoardVisibility, Card, Column, DirectoryUser } from '@/types'
 
 interface NavbarProps {
   boardId?: string
   /** Renders the board name and expiry only: no Create, terminal, share or board menu. */
   readOnly?: boolean
-  /** The anon role cannot select from `boards`: both come from the caller's `board_read`. */
+  /** True when the user is a viewer member (can inspect history/export, cannot mutate). */
+  viewerOnly?: boolean
   boardName?: string
-  expiresAt?: string
+  expiresAt?: string | null
+  ownerId?: string | null
+  visibility?: BoardVisibility
+  role?: BoardRole | null
+  onAccessUpdated?: (patch: {
+    ownerId?: string | null
+    visibility?: BoardVisibility
+    role?: BoardRole | null
+  }) => void
   onRenamed?: (name: string) => void
   onPasswordChanged?: (required: boolean) => void
   onLock?: () => void
@@ -43,10 +63,12 @@ interface NavbarProps {
   backlogColumnId?: string | null
   columns?: Column[]
   setColumns?: React.Dispatch<React.SetStateAction<Column[]>>
+  teamMembers?: DirectoryUser[]
+  switcherRefreshKey?: number
   onError?: (message: string) => void
 }
 
-type Modal =
+type ModalKind =
   | 'create'
   | 'terminal'
   | 'rename'
@@ -55,13 +77,20 @@ type Modal =
   | 'lifespan'
   | 'delete'
   | 'appearance'
+  | 'history'
+  | 'access'
   | null
 
 export default function Navbar({
   boardId,
   readOnly,
+  viewerOnly = false,
   boardName = '',
   expiresAt,
+  ownerId = null,
+  visibility = 'link',
+  role = null,
+  onAccessUpdated = () => {},
   onRenamed = () => {},
   onPasswordChanged = () => {},
   onLock = () => {},
@@ -72,12 +101,16 @@ export default function Navbar({
   backlogColumnId,
   columns = [],
   setColumns,
+  teamMembers = [],
+  switcherRefreshKey = 0,
   onError,
 }: NavbarProps) {
-  const [openModal, setOpenModal] = useState<Modal>(null)
-  const supabase = useMemo(createClient, [])
+  const [openModal, setOpenModal] = useState<ModalKind>(null)
+  const client = useMemo(createClient, [])
   const hoursLeft = useHoursLeft(expiresAt ?? null)
   const showsBoard = Boolean(boardId) || Boolean(readOnly)
+  const canEdit = Boolean(boardId) && !readOnly && !viewerOnly
+  const canManage = canEdit && (ownerId === null || role === 'owner')
 
   const cardTitles = useMemo(
     () =>
@@ -90,21 +123,24 @@ export default function Navbar({
   const applyToColumn = (columnId: string) =>
     columnId === backlogColumnId ? setBacklogCards : setBoardCards
 
-  const handleCreateCard = async (
-    columnId: string,
-    cardData: { title: string; description: string; color: string | null; due_date: string | null }
-  ) => {
-    if (!boardId) return
+  const handleCreateCard = async (columnId: string, cardData: CardEditorData) => {
+    if (!boardId || !canEdit) return
 
     const created: Card = {
-      ...cardData,
+      title: cardData.title,
+      description: cardData.description || null,
+      color: cardData.color,
+      due_date: cardData.due_date,
+      ...(cardData.assignees !== undefined ? { assignees: cardData.assignees } : {}),
+      ...(cardData.links !== undefined ? { links: cardData.links } : {}),
+      ...(cardData.images !== undefined ? { images: cardData.images } : {}),
       id: crypto.randomUUID(),
       column_id: columnId,
       position: cardsInColumn(columnId).length,
       created_at: new Date().toISOString(),
     }
 
-    const result = await saveCards(supabase, boardId, [cardRow(created)])
+    const result = await saveCards(client, boardId, [cardRow(created)])
     if (result !== 'ok') {
       onError?.(writeMessage(result, 'Could not create that card.'))
       return
@@ -114,7 +150,7 @@ export default function Navbar({
   }
 
   const handleCreateCards = async (columnId: string, titles: string[]) => {
-    if (!boardId) return
+    if (!boardId || !canEdit) return
 
     const fresh = titles.map(
       (title): Card => ({
@@ -130,7 +166,7 @@ export default function Navbar({
     )
     const merged = numbered([...cardsInColumn(columnId), ...fresh])
 
-    const result = await saveCards(supabase, boardId, merged.map(cardRow))
+    const result = await saveCards(client, boardId, merged.map(cardRow))
     if (result !== 'ok') {
       const message = writeMessage(result, 'Could not add those cards.')
       onError?.(message)
@@ -144,7 +180,7 @@ export default function Navbar({
   }
 
   const handleCreateColumn = async (name: string) => {
-    if (!boardId) return
+    if (!boardId || !canEdit) return
 
     const created: Column = {
       id: crypto.randomUUID(),
@@ -154,7 +190,7 @@ export default function Navbar({
       created_at: new Date().toISOString(),
     }
 
-    const result = await saveColumns(supabase, boardId, [columnRow(created)])
+    const result = await saveColumns(client, boardId, [columnRow(created)])
     if (result !== 'ok') {
       onError?.(writeMessage(result, 'Could not create that column.'))
       return
@@ -177,7 +213,7 @@ export default function Navbar({
     <>
       <header className="sticky top-0 z-40 flex min-h-12 flex-wrap items-center gap-2 border-b bg-surface px-3 py-2 sm:h-12 sm:flex-nowrap sm:py-0">
         <Link
-          href="/"
+          to="/"
           className="focus-ring shrink-0 rounded-control text-sm font-medium text-muted transition-colors duration-fast ease-out hover:text-fg"
         >
           KanbanThing
@@ -188,9 +224,23 @@ export default function Navbar({
             <span aria-hidden className="text-subtle">
               /
             </span>
-            <h1 className="min-w-0 flex-1 truncate text-sm font-semibold text-fg">{boardName}</h1>
+            {boardId && !readOnly ? (
+              <BoardSwitcher
+                currentBoardId={boardId}
+                boardName={boardName}
+                refreshKey={switcherRefreshKey}
+              />
+            ) : (
+              <h1 className="min-w-0 flex-1 truncate text-sm font-semibold text-fg">{boardName}</h1>
+            )}
 
             <div className="flex w-full basis-full shrink-0 flex-wrap items-center justify-end gap-1 sm:w-auto sm:basis-auto sm:flex-nowrap">
+              {viewerOnly && (
+                <Badge variant="neutral" className="shrink-0">
+                  <Eye aria-hidden className="size-3" />
+                  Read-only
+                </Badge>
+              )}
               {hoursLeft !== null && (
                 <span
                   className={
@@ -203,24 +253,42 @@ export default function Navbar({
               {boardId && !readOnly && (
                 <>
                   <Button asChild variant="ghost" size="sm">
-                    <Link href="/boards">
+                    <Link to="/boards">
                       <LibraryBig />
                       Boards
                     </Link>
                   </Button>
-                  <ShareLink boardId={boardId} />
-                  <IconButton
-                    label="Open terminal"
-                    size="sm"
-                    icon={<TerminalIcon />}
-                    onClick={() => setOpenModal('terminal')}
-                  />
-                  <Button variant="primary" size="sm" onClick={() => setOpenModal('create')}>
-                    <Plus />
-                    Create
+                  <Button variant="ghost" size="sm" onClick={() => setOpenModal('history')}>
+                    <History />
+                    <span className="hidden lg:inline">History</span>
                   </Button>
+                  <IconButton
+                    label="Access & members"
+                    size="sm"
+                    icon={<Users />}
+                    onClick={() => setOpenModal('access')}
+                  />
+                  {canEdit && <ShareLink boardId={boardId} />}
+                  {canEdit && (
+                    <IconButton
+                      label="Open terminal"
+                      size="sm"
+                      icon={<TerminalIcon />}
+                      onClick={() => setOpenModal('terminal')}
+                    />
+                  )}
+                  {canEdit && (
+                    <Button variant="primary" size="sm" onClick={() => setOpenModal('create')}>
+                      <Plus />
+                      Create
+                    </Button>
+                  )}
                   <BoardMenu
+                    canEdit={canEdit}
+                    canManage={canManage}
                     onAppearance={() => setOpenModal('appearance')}
+                    onHistory={() => setOpenModal('history')}
+                    onAccess={() => setOpenModal('access')}
                     onRename={() => setOpenModal('rename')}
                     onDuplicate={() => setOpenModal('duplicate')}
                     onSetPassword={() => setOpenModal('password')}
@@ -233,6 +301,7 @@ export default function Navbar({
                   />
                 </>
               )}
+              <AccountMenu />
             </div>
           </>
         )}
@@ -258,61 +327,86 @@ export default function Navbar({
 
       {boardId && !readOnly && (
         <>
-          <CreateModal
-            isOpen={openModal === 'create'}
-            onClose={closeModal}
-            columns={columns}
-            onCreateCard={handleCreateCard}
-            onCreateColumn={handleCreateColumn}
-            onCreateCards={handleCreateCards}
-          />
+          <HistoryDrawer open={openModal === 'history'} onClose={closeModal} boardId={boardId} />
 
-          <TerminalInterface
-            isOpen={openModal === 'terminal'}
-            onClose={closeModal}
-            onCommand={(command) =>
-              runBoardCommand(command, {
-                boardId,
-                columns,
-                cards,
-                backlogColumnId,
-                setBoardCards,
-                setBacklogCards,
-              })
-            }
-            availableCards={cardTitles}
-            availableColumns={columns}
-          />
-
-          <RenameBoardModal
-            open={openModal === 'rename'}
+          <BoardAccessModal
+            open={openModal === 'access'}
             onClose={closeModal}
             boardId={boardId}
-            boardName={boardName}
-            onRenamed={onRenamed}
+            ownerId={ownerId}
+            visibility={visibility}
+            role={role}
+            onUpdated={onAccessUpdated}
           />
 
-          <DuplicateBoardModal
-            open={openModal === 'duplicate'}
-            onClose={closeModal}
-            boardId={boardId}
-            boardName={boardName}
-          />
+          {canEdit && (
+            <>
+              <CreateModal
+                isOpen={openModal === 'create'}
+                onClose={closeModal}
+                columns={columns}
+                teamMembers={teamMembers}
+                onCreateCard={handleCreateCard}
+                onCreateColumn={handleCreateColumn}
+                onCreateCards={handleCreateCards}
+              />
 
-          <SetPasswordModal
-            open={openModal === 'password'}
-            onClose={closeModal}
-            boardId={boardId}
-            onPasswordChanged={onPasswordChanged}
-          />
+              <TerminalInterface
+                isOpen={openModal === 'terminal'}
+                onClose={closeModal}
+                onCommand={(command) =>
+                  runBoardCommand(command, {
+                    boardId,
+                    columns,
+                    cards,
+                    backlogColumnId,
+                    setBoardCards,
+                    setBacklogCards,
+                  })
+                }
+                availableCards={cardTitles}
+                availableColumns={columns}
+              />
+
+              <RenameBoardModal
+                open={openModal === 'rename'}
+                onClose={closeModal}
+                boardId={boardId}
+                boardName={boardName}
+                onRenamed={onRenamed}
+              />
+
+              <DuplicateBoardModal
+                open={openModal === 'duplicate'}
+                onClose={closeModal}
+                boardId={boardId}
+                boardName={boardName}
+              />
+
+              {canManage && (
+                <>
+                  <SetPasswordModal
+                    open={openModal === 'password'}
+                    onClose={closeModal}
+                    boardId={boardId}
+                    onPasswordChanged={onPasswordChanged}
+                  />
+
+                  <DeleteBoardModal
+                    open={openModal === 'delete'}
+                    onClose={closeModal}
+                    boardId={boardId}
+                  />
+                </>
+              )}
+            </>
+          )}
 
           <BoardLifespanModal
             open={openModal === 'lifespan'}
             onClose={closeModal}
-            expiresAt={expiresAt ?? null}
+            expiresAt={expiresAt}
           />
-
-          <DeleteBoardModal open={openModal === 'delete'} onClose={closeModal} boardId={boardId} />
         </>
       )}
     </>

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render, screen } from '@testing-library/react'
 
-vi.mock('@/lib/supabase/client', () => ({ createClient: () => ({}) }))
+vi.mock('@/lib/api-client', () => ({ createClient: () => ({}) }))
 
 vi.mock('@/lib/board-writes', () => ({
   readBoard: async () => ({

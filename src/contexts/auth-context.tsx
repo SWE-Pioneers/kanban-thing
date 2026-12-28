@@ -1,0 +1,233 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react'
+import {
+  authLogin,
+  authLogout,
+  authMe,
+  authRegister,
+  authRequestOtp,
+  authVerifyOtp,
+  type RequestOtpResponse,
+} from '@/lib/api-client'
+import { AdminOtpModal } from '@/components/admin-otp-modal'
+import { AuthModal } from '@/components/auth-modal'
+import { setPublicBaseUrl } from '@/lib/metadata'
+import type { User } from '@/types'
+
+export type AuthModalMode = 'login' | 'register'
+
+interface AuthContextValue {
+  user: User | null
+  bootstrapRequired: boolean
+  loading: boolean
+  login: (input: { identifier?: string; email?: string; password: string }) => Promise<User>
+  register: (input: {
+    email: string
+    name: string
+    phone?: string
+    password: string
+  }) => Promise<User>
+  requestOtp: (input: {
+    name: string
+    email: string
+    phone: string
+    password: string
+  }) => Promise<RequestOtpResponse>
+  verifyOtp: (input: { request_id: string; code: string }) => Promise<User>
+  logout: () => Promise<void>
+  refreshUser: () => Promise<User | null>
+  authModalOpen: boolean
+  authModalMode: AuthModalMode
+  openAuthModal: (mode?: AuthModalMode) => void
+  closeAuthModal: () => void
+  adminOtpModalOpen: boolean
+  openAdminOtpModal: () => void
+  closeAdminOtpModal: () => void
+}
+
+const AuthContext = createContext<AuthContextValue | null>(null)
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [user, setUser] = useState<User | null>(null)
+  const [bootstrapRequired, setBootstrapRequired] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [authModalOpen, setAuthModalOpen] = useState(false)
+  const [authModalMode, setAuthModalMode] = useState<AuthModalMode>('login')
+  const [adminOtpModalOpen, setAdminOtpModalOpen] = useState(false)
+
+  const refreshUser = useCallback(async () => {
+    try {
+      const result = await authMe()
+      setPublicBaseUrl(result.public_base_url)
+      setUser(result.user)
+      setBootstrapRequired(result.bootstrap_required)
+      return result.user
+    } catch {
+      setUser(null)
+      setBootstrapRequired(false)
+      return null
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void refreshUser()
+  }, [refreshUser])
+
+  const login = useCallback(
+    async (input: { identifier?: string; email?: string; password: string }) => {
+      const result = await authLogin(input)
+      setUser(result.user)
+      setBootstrapRequired(false)
+      return result.user
+    },
+    []
+  )
+
+  const register = useCallback(
+    async (input: { email: string; name: string; phone?: string; password: string }) => {
+      const result = await authRegister(input)
+      setUser(result.user)
+      setBootstrapRequired(false)
+      return result.user
+    },
+    []
+  )
+
+  const requestOtp = useCallback(
+    async (input: { name: string; email: string; phone: string; password: string }) => {
+      const result = await authRequestOtp(input)
+      if (result.status === 'bootstrapped') {
+        setUser(result.user)
+        setBootstrapRequired(false)
+      }
+      return result
+    },
+    []
+  )
+
+  const verifyOtp = useCallback(async (input: { request_id: string; code: string }) => {
+    const result = await authVerifyOtp(input)
+    setUser(result.user)
+    setBootstrapRequired(false)
+    return result.user
+  }, [])
+
+  const logout = useCallback(async () => {
+    await authLogout()
+    setUser(null)
+    setAdminOtpModalOpen(false)
+  }, [])
+
+  const openAuthModal = useCallback((mode: AuthModalMode = 'login') => {
+    setAuthModalMode(mode)
+    setAuthModalOpen(true)
+  }, [])
+
+  const closeAuthModal = useCallback(() => {
+    setAuthModalOpen(false)
+  }, [])
+
+  const openAdminOtpModal = useCallback(() => {
+    setAdminOtpModalOpen(true)
+  }, [])
+
+  const closeAdminOtpModal = useCallback(() => {
+    setAdminOtpModalOpen(false)
+  }, [])
+
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      user,
+      bootstrapRequired,
+      loading,
+      login,
+      register,
+      requestOtp,
+      verifyOtp,
+      logout,
+      refreshUser,
+      authModalOpen,
+      authModalMode,
+      openAuthModal,
+      closeAuthModal,
+      adminOtpModalOpen,
+      openAdminOtpModal,
+      closeAdminOtpModal,
+    }),
+    [
+      user,
+      bootstrapRequired,
+      loading,
+      login,
+      register,
+      requestOtp,
+      verifyOtp,
+      logout,
+      refreshUser,
+      authModalOpen,
+      authModalMode,
+      openAuthModal,
+      closeAuthModal,
+      adminOtpModalOpen,
+      openAdminOtpModal,
+      closeAdminOtpModal,
+    ]
+  )
+
+  return (
+    <AuthContext.Provider value={value}>
+      {children}
+      <AuthModal
+        open={authModalOpen}
+        mode={authModalMode}
+        onModeChange={setAuthModalMode}
+        onClose={closeAuthModal}
+      />
+      {user?.role === 'admin' && (
+        <AdminOtpModal open={adminOtpModalOpen} onClose={closeAdminOtpModal} />
+      )}
+    </AuthContext.Provider>
+  )
+}
+
+export function useAuth(): AuthContextValue {
+  const ctx = useContext(AuthContext)
+  if (!ctx) {
+    return {
+      user: null,
+      bootstrapRequired: false,
+      loading: false,
+      login: async () => {
+        throw new Error('AuthProvider is not mounted')
+      },
+      register: async () => {
+        throw new Error('AuthProvider is not mounted')
+      },
+      requestOtp: async () => {
+        throw new Error('AuthProvider is not mounted')
+      },
+      verifyOtp: async () => {
+        throw new Error('AuthProvider is not mounted')
+      },
+      logout: async () => {},
+      refreshUser: async () => null,
+      authModalOpen: false,
+      authModalMode: 'login',
+      openAuthModal: () => {},
+      closeAuthModal: () => {},
+      adminOtpModalOpen: false,
+      openAdminOtpModal: () => {},
+      closeAdminOtpModal: () => {},
+    }
+  }
+  return ctx
+}

@@ -1,12 +1,24 @@
-'use client'
-
 import { useCallback, useEffect, useRef, useState } from 'react'
-import Link from 'next/link'
+import { Link } from 'react-router-dom'
 import { formatDistanceToNow } from 'date-fns'
 import { saveAs } from 'file-saver'
-import { AlertTriangle, Download, HardDrive, Upload, X } from 'lucide-react'
+import {
+  AlertTriangle,
+  Cloud,
+  Download,
+  Globe,
+  HardDrive,
+  Infinity as InfinityIcon,
+  Link2,
+  Lock,
+  LogIn,
+  ShieldCheck,
+  Upload,
+  X,
+} from 'lucide-react'
 import { Badge, Button, IconButton, Input, Modal, ModalFooter, Skeleton } from '@/components/ui'
-import { createClient } from '@/lib/supabase/client'
+import { useAuth } from '@/contexts/auth-context'
+import { claimBoard, createClient, fetchMyBoards } from '@/lib/api-client'
 import { boardPassword } from '@/lib/board-writes'
 import {
   forgetBoards,
@@ -20,20 +32,21 @@ import {
   type LibraryEntry,
   type PreviewColumn,
 } from '@/lib/board-library'
+import type { BoardVisibility, MyBoardSummary } from '@/types'
 
 type BoardSummary = {
-  status: 'ok' | 'wrong_password' | 'not_found' | 'unreachable'
+  status: 'ok' | 'wrong_password' | 'not_found' | 'forbidden' | 'unreachable'
   name?: string
-  expires_at?: string
+  expires_at?: string | null
 }
 
 /** One `board_summary` per board: it reads no cards, so listing a library stays cheap. */
 const fetchBoardSummaries = async (ids: string[]) => {
-  const supabase = createClient()
+  const client = createClient()
 
   const summaries = await Promise.all(
     ids.map(async (id): Promise<[string, BoardSummary]> => {
-      const { data, error } = await supabase.rpc('board_summary', {
+      const { data, error } = await client.rpc('board_summary', {
         board_id_param: id,
         password_attempt: boardPassword(id),
       })
@@ -44,7 +57,9 @@ const fetchBoardSummaries = async (ids: string[]) => {
   return new Map(summaries)
 }
 
-export const timeLeft = (expiresAt: string) => {
+export const timeLeft = (expiresAt: string | null) => {
+  if (expiresAt === null) return { label: 'Permanent', urgent: false }
+
   const remaining = new Date(expiresAt).getTime() - Date.now()
   if (remaining <= 0) return { label: 'Expired', urgent: true }
 
@@ -60,6 +75,16 @@ const relative = (iso: string) => formatDistanceToNow(new Date(iso), { addSuffix
 
 const plural = (count: number, singular: string) =>
   `${count} ${singular}${count === 1 ? '' : 's'}`
+
+function VisibilityBadge({ visibility }: { visibility: BoardVisibility }) {
+  const Icon = visibility === 'private' ? Lock : visibility === 'public' ? Globe : Link2
+  return (
+    <Badge variant={visibility === 'private' ? 'accent' : 'neutral'} className="shrink-0">
+      <Icon aria-hidden className="size-3" />
+      {visibility}
+    </Badge>
+  )
+}
 
 function BoardThumbnail({ preview }: { preview: PreviewColumn[] }) {
   if (preview.length === 0) {
@@ -93,17 +118,60 @@ function BoardThumbnail({ preview }: { preview: PreviewColumn[] }) {
   )
 }
 
+function AccountBoardCard({ board }: { board: MyBoardSummary }) {
+  const { label, urgent } = timeLeft(board.expires_at)
+  const to = `/board?id=${board.id}`
+
+  return (
+    <li className="rounded-panel border border-subtle bg-surface-raised p-3 transition-colors duration-fast ease-out hover:border-strong">
+      <Link to={to} aria-hidden tabIndex={-1} className="block rounded-card">
+        <BoardThumbnail preview={board.preview} />
+      </Link>
+
+      <div className="mt-3 flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <Link to={to} className="focus-ring block truncate rounded text-sm font-medium text-fg">
+            {board.name}
+          </Link>
+          <p className="mt-0.5 text-2xs text-subtle">
+            {plural(board.column_count, 'column')} &middot; {plural(board.card_count, 'card')}
+          </p>
+        </div>
+      </div>
+
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        <VisibilityBadge visibility={board.visibility} />
+        <Badge variant="neutral">{board.role}</Badge>
+        <Badge variant={urgent ? 'danger' : 'neutral'} className="ml-auto">
+          {board.expires_at === null ? (
+            <InfinityIcon aria-hidden className="size-3" />
+          ) : urgent ? (
+            <AlertTriangle aria-hidden className="size-3" />
+          ) : null}
+          <span className="font-mono tabular-nums">{label}</span>
+        </Badge>
+      </div>
+    </li>
+  )
+}
+
 function BoardCard({
   entry,
   isGone,
+  canClaim,
+  claiming,
+  onClaim,
   onForget,
 }: {
   entry: LibraryEntry
   isGone: boolean
+  canClaim: boolean
+  claiming: boolean
+  onClaim: () => void
   onForget: () => void
 }) {
   const { label, urgent } = timeLeft(entry.expiresAt)
-  const href = `/board?id=${entry.id}`
+  const to = `/board?id=${entry.id}`
 
   return (
     <li className="rounded-panel border border-subtle bg-surface-raised p-3 transition-colors duration-fast ease-out hover:border-strong">
@@ -112,7 +180,7 @@ function BoardCard({
           <BoardThumbnail preview={entry.preview} />
         </div>
       ) : (
-        <Link href={href} aria-hidden tabIndex={-1} className="block rounded-card">
+        <Link to={to} aria-hidden tabIndex={-1} className="block rounded-card">
           <BoardThumbnail preview={entry.preview} />
         </Link>
       )}
@@ -122,10 +190,7 @@ function BoardCard({
           {isGone ? (
             <p className="truncate text-sm font-medium text-muted">{entry.name}</p>
           ) : (
-            <Link
-              href={href}
-              className="focus-ring block truncate rounded text-sm font-medium text-fg"
-            >
+            <Link to={to} className="focus-ring block truncate rounded text-sm font-medium text-fg">
               {entry.name}
             </Link>
           )}
@@ -139,7 +204,11 @@ function BoardCard({
           </Badge>
         ) : (
           <Badge variant={urgent ? 'danger' : 'neutral'} className="shrink-0">
-            {urgent && <AlertTriangle aria-hidden className="size-3" />}
+            {entry.expiresAt === null ? (
+              <InfinityIcon aria-hidden className="size-3" />
+            ) : urgent ? (
+              <AlertTriangle aria-hidden className="size-3" />
+            ) : null}
             <span className="font-mono tabular-nums">{label}</span>
           </Badge>
         )}
@@ -152,11 +221,25 @@ function BoardCard({
           onClick={onForget}
         />
       </div>
+
+      {canClaim && !isGone && (
+        <div className="mt-2.5 flex justify-end border-t border-subtle pt-2">
+          <Button size="sm" variant="ghost" onClick={onClaim} disabled={claiming}>
+            <ShieldCheck />
+            {claiming ? 'Claiming…' : 'Claim to account'}
+          </Button>
+        </div>
+      )}
     </li>
   )
 }
 
 export function BoardLibrary() {
+  const { user, loading: authLoading, openAuthModal } = useAuth()
+  const [accountBoards, setAccountBoards] = useState<MyBoardSummary[]>([])
+  const [loadingAccountBoards, setLoadingAccountBoards] = useState(false)
+  const [claimingId, setClaimingId] = useState<string | null>(null)
+
   const [library, setLibrary] = useState<Library | null>(null)
   const [goneIds, setGoneIds] = useState<string[]>([])
   const [checkFailed, setCheckFailed] = useState(false)
@@ -177,6 +260,26 @@ export function BoardLibrary() {
     []
   )
 
+  const loadAccountBoards = useCallback(async () => {
+    if (!user) {
+      setAccountBoards([])
+      return
+    }
+    setLoadingAccountBoards(true)
+    try {
+      const res = await fetchMyBoards()
+      setAccountBoards(res.boards)
+    } catch (err) {
+      console.error('Failed to load account boards:', err)
+    } finally {
+      setLoadingAccountBoards(false)
+    }
+  }, [user])
+
+  useEffect(() => {
+    void loadAccountBoards()
+  }, [loadAccountBoards])
+
   const refresh = useCallback(async (current: Library) => {
     const generation = ++refreshGeneration.current
     setLibrary(current)
@@ -192,7 +295,7 @@ export function BoardLibrary() {
       entries: current.entries.map((entry) => {
         const summary = live.get(entry.id)
         return summary?.status === 'ok'
-          ? { ...entry, name: summary.name!, expiresAt: summary.expires_at! }
+          ? { ...entry, name: summary.name!, expiresAt: summary.expires_at ?? null }
           : entry
       }),
     }
@@ -208,6 +311,24 @@ export function BoardLibrary() {
   useEffect(() => {
     refresh(readLibrary())
   }, [refresh])
+
+  const handleClaim = async (entry: LibraryEntry) => {
+    setClaimingId(entry.id)
+    setNotice(null)
+    try {
+      await claimBoard(entry.id, boardPassword(entry.id))
+      await loadAccountBoards()
+      setNotice(`Claimed "${entry.name}" to your account.`)
+    } catch (err) {
+      setNotice(
+        err instanceof Error
+          ? err.message
+          : `Could not claim "${entry.name}". Open the board and unlock it first if it has a password.`
+      )
+    } finally {
+      setClaimingId(null)
+    }
+  }
 
   const requestForget = (ids: string[]) => {
     if (ids.length > 0) setPendingForgetIds(ids)
@@ -297,166 +418,238 @@ export function BoardLibrary() {
   }
 
   const entries = [...(library?.entries ?? [])].sort((a, b) => b.openedAt.localeCompare(a.openedAt))
+  const accountBoardIds = new Set(accountBoards.map((board) => board.id))
 
   return (
     <div className="mx-auto w-full max-w-5xl px-6 py-10">
       <h1 className="text-2xl font-semibold text-fg md:text-3xl">Your boards</h1>
       <p className="mt-3 max-w-[62ch] text-md text-muted">
-        Every board you create or open in this browser is listed here automatically, with how long
-        each one has left before it is deleted.
+        Boards synced to your account stay available on every device. Any board you open in this
+        browser is also kept in your local browser library.
       </p>
 
-      <section className="mt-8 rounded-panel border border-subtle bg-surface p-4">
-        <div className="flex gap-3">
-          <HardDrive aria-hidden className="mt-0.5 size-4 shrink-0 text-muted" />
-          <div className="min-w-0 flex-1">
-            <h2 className="text-sm font-medium text-fg">Saved in this browser only</h2>
-            <p className="mt-1.5 max-w-[62ch] text-sm text-muted">
-              This is not an account. Clearing your browser cache or site data wipes this list, and
-              a board with no link is unreachable forever. The boards keep running on the server,
-              you just lose the only record of where they are.
-            </p>
-            {library && library.entries.length > 0 && (
-              <p className="mt-2 text-xs text-subtle">
-                {library.exportedAt
-                  ? `${plural(library.entries.length, 'board')} saved. Last exported ${relative(library.exportedAt)}.`
-                  : `${plural(library.entries.length, 'board')} saved, never exported.`}
+      {!authLoading && !user && (
+        <section className="mt-8 rounded-panel border border-accent bg-surface p-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <Cloud aria-hidden className="size-4 shrink-0 text-accent" />
+            <div className="min-w-0 flex-1">
+              <h2 className="text-sm font-medium text-fg">Sync boards across devices</h2>
+              <p className="mt-0.5 text-sm text-muted">
+                Sign in or create a free account to own boards permanently, make boards private, and
+                claim existing browser boards.
               </p>
-            )}
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <Button size="sm" onClick={exportList} disabled={entries.length === 0}>
-                <Download />
-                Export list
+            </div>
+            <div className="flex items-center gap-2">
+              <Button size="sm" variant="primary" onClick={() => openAuthModal('login')}>
+                <LogIn />
+                Sign in
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => openAuthModal('register')}>
+                Create account
+              </Button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {user && (
+        <section aria-labelledby="account-boards-heading" className="mt-8">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Cloud aria-hidden className="size-4 text-accent" />
+              <h2 id="account-boards-heading" className="text-base font-semibold text-fg">
+                Account boards
+              </h2>
+              <Badge variant="neutral">{accountBoards.length}</Badge>
+            </div>
+            <Button asChild size="sm" variant="primary">
+              <Link to="/onboarding">New board</Link>
+            </Button>
+          </div>
+
+          {loadingAccountBoards ? (
+            <ul className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {[0, 1, 2].map((placeholder) => (
+                <li
+                  key={placeholder}
+                  className="rounded-panel border border-subtle bg-surface-raised p-3"
+                >
+                  <Skeleton className="h-28 w-full rounded-card" />
+                  <Skeleton className="mt-3 h-4 w-32" />
+                </li>
+              ))}
+            </ul>
+          ) : accountBoards.length === 0 ? (
+            <div className="mt-4 rounded-panel border border-dashed border-strong px-6 py-8 text-center">
+              <p className="text-sm font-medium text-fg">No account boards yet</p>
+              <p className="mx-auto mt-1 max-w-[54ch] text-xs text-muted">
+                Create a new board while signed in, or claim any board from your browser library
+                below.
+              </p>
+            </div>
+          ) : (
+            <ul className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {accountBoards.map((board) => (
+                <AccountBoardCard key={board.id} board={board} />
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      <section aria-labelledby="browser-library-heading" className="mt-10">
+        <div className="flex items-center gap-2">
+          <HardDrive aria-hidden className="size-4 text-muted" />
+          <h2 id="browser-library-heading" className="text-base font-semibold text-fg">
+            Browser library
+          </h2>
+          {library && <Badge variant="neutral">{entries.length}</Badge>}
+        </div>
+
+        <div className="mt-4 rounded-panel border border-subtle bg-surface p-4">
+          <div className="flex gap-3">
+            <HardDrive aria-hidden className="mt-0.5 size-4 shrink-0 text-muted" />
+            <div className="min-w-0 flex-1">
+              <h3 className="text-sm font-medium text-fg">Saved in this browser only</h3>
+              <p className="mt-1.5 max-w-[62ch] text-sm text-muted">
+                Clearing your browser cache or site data wipes this local list. Claim boards to your
+                account or export this list to keep a backup.
+              </p>
+              {library && library.entries.length > 0 && (
+                <p className="mt-2 text-xs text-subtle">
+                  {library.exportedAt
+                    ? `${plural(library.entries.length, 'board')} saved. Last exported ${relative(library.exportedAt)}.`
+                    : `${plural(library.entries.length, 'board')} saved, never exported.`}
+                </p>
+              )}
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <Button size="sm" onClick={exportList} disabled={entries.length === 0}>
+                  <Download />
+                  Export list
+                </Button>
+                <Button size="sm" onClick={() => fileInput.current?.click()}>
+                  <Upload />
+                  Import list
+                </Button>
+              </div>
+            </div>
+          </div>
+
+          <Input
+            ref={fileInput}
+            type="file"
+            accept="application/json"
+            className="hidden"
+            aria-hidden
+            tabIndex={-1}
+            onChange={(event) => {
+              const file = event.target.files?.[0]
+              event.target.value = ''
+              if (file) importList(file)
+            }}
+          />
+        </div>
+
+        {notice && (
+          <p role="status" className="mt-4 text-sm text-muted">
+            {notice}
+          </p>
+        )}
+
+        {undoForget && (
+          <div
+            role="status"
+            className="mt-4 flex flex-wrap items-center gap-3 rounded-panel border border-subtle bg-surface px-4 py-3"
+          >
+            <p className="min-w-0 flex-1 text-sm text-muted">
+              {undoForget.forgotten.length === 1
+                ? 'Board removed from this browser.'
+                : `${undoForget.forgotten.length} boards removed from this browser.`}{' '}
+              Undo is available briefly.
+            </p>
+            <Button size="sm" onClick={undo}>
+              Undo
+            </Button>
+          </div>
+        )}
+
+        {goneIds.length > 0 && (
+          <div
+            role="status"
+            className="mt-4 flex flex-wrap items-center gap-3 rounded-panel border border-subtle bg-danger-soft px-4 py-3"
+          >
+            <AlertTriangle aria-hidden className="size-4 shrink-0 text-danger" />
+            <p className="min-w-0 flex-1 text-sm text-danger">
+              {goneIds.length === 1
+                ? 'One board is gone. It expired or was deleted, and its link no longer works.'
+                : `${goneIds.length} boards are gone. They expired or were deleted, and their links no longer work.`}
+            </p>
+            <Button size="sm" onClick={() => requestForget(goneIds)}>
+              Remove {goneIds.length === 1 ? 'it' : 'them'}
+            </Button>
+          </div>
+        )}
+
+        {checkFailed && (
+          <p className="mt-4 text-xs text-subtle">
+            Could not check which boards are still alive. The times below are from your last visit.
+          </p>
+        )}
+
+        {library === null && (
+          <ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {[0, 1, 2].map((placeholder) => (
+              <li
+                key={placeholder}
+                className="rounded-panel border border-subtle bg-surface-raised p-3"
+              >
+                <Skeleton className="h-28 w-full rounded-card" />
+                <Skeleton className="mt-3 h-4 w-32" />
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {library !== null && entries.length === 0 && (
+          <div className="mt-6 rounded-panel border border-dashed border-strong px-6 py-12 text-center">
+            <h3 className="text-sm font-medium text-fg">No local browser boards yet</h3>
+            <p className="mx-auto mt-2 max-w-[54ch] text-sm text-muted">
+              Create or open a board and it appears here, so you never have to keep the link
+              yourself.
+            </p>
+            <div className="mt-5 flex flex-wrap justify-center gap-2">
+              <Button asChild size="sm">
+                <Link to="/onboarding">Create a board</Link>
               </Button>
               <Button size="sm" onClick={() => fileInput.current?.click()}>
                 <Upload />
-                Import list
+                Import a list
               </Button>
             </div>
-            <p className="mt-3 max-w-[62ch] text-xs text-subtle">
-              Board passwords normally stay in this tab&apos;s session storage in plain text. If the
-              browser blocks session storage, a newly entered password stays in page memory only
-              and is lost on reload. They are not encrypted, are cleared when the tab closes or you
-              lock the board, and are never written to the export file. Keep a separate copy if you
-              need recovery.
-            </p>
-            <p className="mt-2 max-w-[62ch] text-xs text-subtle">
-              Board thumbnails contain only anonymous column and card counts; column labels and
-              card colors are not saved in the library.
-            </p>
           </div>
-        </div>
+        )}
 
-        <Input
-          ref={fileInput}
-          type="file"
-          accept="application/json"
-          className="hidden"
-          aria-hidden
-          tabIndex={-1}
-          onChange={(event) => {
-            const file = event.target.files?.[0]
-            event.target.value = ''
-            if (file) importList(file)
-          }}
-        />
+        {entries.length > 0 && (
+          <ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {entries.map((entry) => (
+              <BoardCard
+                key={entry.id}
+                entry={entry}
+                isGone={goneIds.includes(entry.id)}
+                canClaim={Boolean(user) && !accountBoardIds.has(entry.id)}
+                claiming={claimingId === entry.id}
+                onClaim={() => void handleClaim(entry)}
+                onForget={() => requestForget([entry.id])}
+              />
+            ))}
+          </ul>
+        )}
       </section>
-
-      {notice && (
-        <p role="status" className="mt-4 text-sm text-muted">
-          {notice}
-        </p>
-      )}
-
-      {undoForget && (
-        <div
-          role="status"
-          className="mt-4 flex flex-wrap items-center gap-3 rounded-panel border border-subtle bg-surface px-4 py-3"
-        >
-          <p className="min-w-0 flex-1 text-sm text-muted">
-            {undoForget.forgotten.length === 1
-              ? 'Board removed from this browser.'
-              : `${undoForget.forgotten.length} boards removed from this browser.`}{' '}
-            Undo is available briefly.
-          </p>
-          <Button size="sm" onClick={undo}>
-            Undo
-          </Button>
-        </div>
-      )}
-
-      {goneIds.length > 0 && (
-        <div
-          role="status"
-          className="mt-4 flex flex-wrap items-center gap-3 rounded-panel border border-subtle bg-danger-soft px-4 py-3"
-        >
-          <AlertTriangle aria-hidden className="size-4 shrink-0 text-danger" />
-          <p className="min-w-0 flex-1 text-sm text-danger">
-            {goneIds.length === 1
-              ? 'One board is gone. It expired or was deleted, and its link no longer works.'
-              : `${goneIds.length} boards are gone. They expired or were deleted, and their links no longer work.`}
-          </p>
-          <Button size="sm" onClick={() => requestForget(goneIds)}>
-            Remove {goneIds.length === 1 ? 'it' : 'them'}
-          </Button>
-        </div>
-      )}
-
-      {checkFailed && (
-        <p className="mt-4 text-xs text-subtle">
-          Could not check which boards are still alive. The times below are from your last visit.
-        </p>
-      )}
-
-      {library === null && (
-        <ul className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {[0, 1, 2].map((placeholder) => (
-            <li key={placeholder} className="rounded-panel border border-subtle bg-surface-raised p-3">
-              <Skeleton className="h-28 w-full rounded-card" />
-              <Skeleton className="mt-3 h-4 w-32" />
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {library !== null && entries.length === 0 && (
-        <div className="mt-8 rounded-panel border border-dashed border-strong px-6 py-12 text-center">
-          <h2 className="text-sm font-medium text-fg">No boards saved yet</h2>
-          <p className="mx-auto mt-2 max-w-[54ch] text-sm text-muted">
-            Create or open a board and it appears here, so you never have to keep the link yourself.
-            The list lives in this browser only, and clearing site data erases it.
-          </p>
-          <div className="mt-5 flex flex-wrap justify-center gap-2">
-            <Button asChild size="sm">
-              <Link href="/onboarding">Create a board</Link>
-            </Button>
-            <Button size="sm" onClick={() => fileInput.current?.click()}>
-              <Upload />
-              Import a list
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {entries.length > 0 && (
-        <ul className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {entries.map((entry) => (
-            <BoardCard
-              key={entry.id}
-              entry={entry}
-              isGone={goneIds.includes(entry.id)}
-              onForget={() => requestForget([entry.id])}
-            />
-          ))}
-        </ul>
-      )}
 
       <Modal
         open={pendingForgetIds !== null}
         onClose={() => setPendingForgetIds(null)}
-        title={
-          pendingForgetIds?.length === 1 ? 'Forget this board?' : 'Forget these boards?'
-        }
+        title={pendingForgetIds?.length === 1 ? 'Forget this board?' : 'Forget these boards?'}
         size="sm"
       >
         <p className="text-sm text-muted">

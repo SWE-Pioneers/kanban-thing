@@ -1,51 +1,28 @@
-import type { Metadata } from 'next'
-
-export const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'https://www.kanbanthing.com'
-
-const ogImage = {
-  url: '/opengraph-image',
-  width: 1200,
-  height: 630,
-  alt: 'KanbanThing - Free Online Kanban Board',
+const normalizeOrigin = (value: string | null | undefined): string | null => {
+  const trimmed = value?.trim()
+  if (!trimmed) return null
+  return trimmed.replace(/\/+$/, '')
 }
 
-interface GenerateMetadataProps {
-  title: string
-  description: string
-  path: string
-  type?: 'website' | 'article'
+let runtimePublicBaseUrl: string | null = null
+
+export function setPublicBaseUrl(value: string | null | undefined) {
+  runtimePublicBaseUrl = normalizeOrigin(value)
 }
 
-export function generateMetadata({
-  title,
-  description,
-  path,
-  type = 'website'
-}: GenerateMetadataProps): Metadata {
-  const url = `${baseUrl}${path}`
+export function getShareOrigin(): string {
+  if (runtimePublicBaseUrl) return runtimePublicBaseUrl
 
-  return {
-    title,
-    description,
-    metadataBase: new URL(baseUrl),
-    alternates: {
-      canonical: url,
-    },
-    openGraph: {
-      title,
-      description,
-      url,
-      siteName: 'KanbanThing',
-      type,
-      images: [ogImage],
-    },
-    twitter: {
-      card: 'summary_large_image',
-      site: '@kanbanthing',
-      creator: '@kanbanthing',
-      title,
-      description,
-      images: [ogImage],
-    },
+  const buildEnvUrl = normalizeOrigin(
+    typeof import.meta !== 'undefined' ? import.meta.env?.VITE_BASE_URL : undefined
+  )
+  if (buildEnvUrl) return buildEnvUrl
+
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return window.location.origin.replace(/\/+$/, '')
   }
-} 
+
+  return 'http://127.0.0.1:8787'
+}
+
+export const baseUrl = getShareOrigin()

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { createClient } from '@/lib/supabase/client'
+import { createClient } from '@/lib/api-client'
 import {
   boardPassword,
   forgetBoardPassword,
@@ -7,12 +7,12 @@ import {
   type WriteResult,
 } from '@/lib/board-writes'
 
-export function useBoardAuth(boardId: string | null) {
+export function useBoardAuth(boardId: string | null, authKey?: string | null) {
   const [isAuthenticated, setIsAuthenticated] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [checkFailed, setCheckFailed] = useState(false)
   const [requiresPassword, setRequiresPassword] = useState<boolean | null>(null)
-  const supabase = useMemo(createClient, [])
+  const client = useMemo(createClient, [])
 
   useEffect(() => {
     let cancelled = false
@@ -28,7 +28,7 @@ export function useBoardAuth(boardId: string | null) {
       setCheckFailed(false)
 
       try {
-        const { data: needsPassword, error } = await supabase.rpc('board_requires_password', {
+        const { data: needsPassword, error } = await client.rpc('board_requires_password', {
           board_id_param: boardId,
         })
         if (cancelled) return
@@ -42,8 +42,8 @@ export function useBoardAuth(boardId: string | null) {
           return
         }
 
-        // null means the board does not exist: let board_read report not-found instead of
-        // showing a password form for a board nobody can ever unlock.
+        // null means the board does not exist or is forbidden/passwordless: let board_read report
+        // not-found or forbidden instead of showing a password form nobody can unlock.
         if (needsPassword !== true) {
           forgetBoardPassword(boardId)
           setRequiresPassword(false)
@@ -60,7 +60,7 @@ export function useBoardAuth(boardId: string | null) {
           return
         }
 
-        const { data: status } = await supabase.rpc('board_check_password', {
+        const { data: status } = await client.rpc('board_check_password', {
           board_id_param: boardId,
           password_attempt: stored,
         })
@@ -82,13 +82,13 @@ export function useBoardAuth(boardId: string | null) {
     return () => {
       cancelled = true
     }
-  }, [boardId, supabase])
+  }, [boardId, authKey, client])
 
   const unlock = useCallback(
     async (password: string): Promise<WriteResult> => {
       if (!boardId) return 'not_found'
 
-      const { data, error } = await supabase.rpc('board_check_password', {
+      const { data, error } = await client.rpc('board_check_password', {
         board_id_param: boardId,
         password_attempt: password,
       })
@@ -102,7 +102,7 @@ export function useBoardAuth(boardId: string | null) {
       }
       return status
     },
-    [boardId, supabase]
+    [boardId, client]
   )
 
   const lock = useCallback(() => {

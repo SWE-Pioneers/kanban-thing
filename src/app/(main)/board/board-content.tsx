@@ -1,7 +1,5 @@
-'use client'
-
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   DndContext,
   DragOverlay,
@@ -16,12 +14,13 @@ import {
   type DragStartEvent,
 } from '@dnd-kit/core'
 import { arrayMove } from '@dnd-kit/sortable'
-import { Plus, X } from 'lucide-react'
+import { Lock, LogIn, Plus, X } from 'lucide-react'
 import {
   Backlog,
   CalendarView,
   KanbanBoard,
   Navbar,
+  NotesView,
   PulseView,
   TimelineView,
   ViewSwitcher,
@@ -29,8 +28,9 @@ import {
 import BoardBrief from '@/components/board-brief'
 import CardFilters from '@/components/board/card-filters'
 import CardDetail from '@/components/card-detail'
-import CardEditor from '@/components/card-editor'
+import CardEditor, { type CardEditorData } from '@/components/card-editor'
 import ColumnEditor from '@/components/column-editor'
+import type { BoardView } from '@/components/view-switcher'
 import { CardPreview } from '@/components/sortable-card'
 import { HorizontalScrollArea } from '@/components/horizontal-scroll-area'
 import { PasswordProtection } from '@/components/password-protection'
@@ -54,7 +54,13 @@ import {
   numbered,
   touchedColumns,
 } from '@/components/board/dnd'
-import { createClient } from '@/lib/supabase/client'
+import { useAuth } from '@/contexts/auth-context'
+import {
+  createClient,
+  fetchBoardDirectory,
+  markBoardNotificationsRead,
+  type ApiClient,
+} from '@/lib/api-client'
 import { BACKLOG_NAME, splitBacklog } from '@/lib/backlog'
 import {
   DEFAULT_CARD_FILTERS,
@@ -66,6 +72,7 @@ import { boardRoute } from '@/lib/board-route'
 import { rememberBoard } from '@/lib/board-library'
 import { DEFAULT_LIFESPAN_DAYS } from '@/lib/board-lifespan'
 import {
+  boardPassword,
   cardRow,
   columnRow,
   createBoard,
@@ -75,21 +82,13 @@ import {
   writeMessage,
   type WriteResult,
 } from '@/lib/board-writes'
-import { useAnalytics } from '@/hooks/use-analytics'
 import { useBoardAuth } from '@/hooks/use-board-auth'
-import type { Card, Column } from '@/types'
+import { useBoardRealtime } from '@/hooks/use-board-realtime'
+import { useDocumentTitle } from '@/hooks/use-document-title'
+import type { BoardRole, BoardVisibility, Card, Column, DirectoryUser } from '@/types'
 
-type SupabaseClient = ReturnType<typeof createClient>
-
-interface CardFormData {
-  title: string
-  description: string
-  color: string | null
-  due_date: string | null
-}
-
-const fetchBoard = async (supabase: SupabaseClient, boardId: string) => {
-  const payload = await readBoard(supabase, boardId)
+const fetchBoard = async (client: ApiClient, boardId: string) => {
+  const payload = await readBoard(client, boardId)
   if (payload.status !== 'ok') return payload.status
 
   const { backlog, columns } = splitBacklog(payload.columns)
@@ -100,7 +99,10 @@ function BoardSkeleton() {
   return (
     <div className="flex flex-1 gap-3 px-3 pb-3">
       {[0, 1, 2].map((column) => (
-        <div key={column} className="w-column shrink-0 rounded-panel border border-subtle bg-surface p-2">
+        <div
+          key={column}
+          className="w-column shrink-0 rounded-panel border border-subtle bg-surface p-2"
+        >
           <Skeleton className="mb-2 h-5 w-24" />
           <div className="flex flex-col gap-2">
             {[0, 1, 2, 3].map((card) => (
@@ -126,7 +128,8 @@ function ErrorBanner({ message, onDismiss }: { message: string; onDismiss: () =>
 }
 
 export default function BoardContent() {
-  const route = boardRoute(useSearchParams())
+  const [searchParams] = useSearchParams()
+  const route = boardRoute(searchParams)
 
   if (route.kind === 'read-only') {
     return <ReadOnlyBoard viewToken={route.viewToken} />
@@ -136,11 +139,11 @@ export default function BoardContent() {
 }
 
 function EditableBoard() {
-  const router = useRouter()
-  const searchParams = useSearchParams()
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const boardId = searchParams.get('id')
-  const supabase = useMemo(() => createClient(), [])
-  const { trackEvent } = useAnalytics()
+  const client = useMemo(() => createClient(), [])
+  const { user, openAuthModal, logout } = useAuth()
   const {
     isAuthenticated,
     isLoading: isAuthLoading,
@@ -149,18 +152,23 @@ function EditableBoard() {
     unlock,
     lock,
     setPasswordRequired,
-  } = useBoardAuth(boardId)
+  } = useBoardAuth(boardId, user?.id ?? null)
 
-  const [currentView, setCurrentView] = useState<'kanban' | 'calendar' | 'timeline' | 'pulse'>(
-    'kanban'
-  )
+  const [currentView, setCurrentView] = useState<BoardView>('kanban')
   const [columns, setColumns] = useState<Column[]>([])
   const [cards, setCards] = useState<Card[]>([])
+  const [teamMembers, setTeamMembers] = useState<DirectoryUser[]>([])
+  const [switcherRefreshKey, setSwitcherRefreshKey] = useState(0)
+  const [realtimeVersion, setRealtimeVersion] = useState(0)
   const [backlogColumn, setBacklogColumn] = useState<Column | null>(null)
   const [boardName, setBoardName] = useState('')
-  const [expiresAt, setExpiresAt] = useState<string | undefined>(undefined)
+  const [expiresAt, setExpiresAt] = useState<string | null | undefined>(undefined)
+  const [ownerId, setOwnerId] = useState<string | null>(null)
+  const [visibility, setVisibility] = useState<BoardVisibility>('link')
+  const [role, setRole] = useState<BoardRole | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [boardNotFound, setBoardNotFound] = useState(false)
+  const [boardForbidden, setBoardForbidden] = useState(false)
   const [newBoardName, setNewBoardName] = useState('')
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [cardFilters, setCardFilters] = useState<CardFiltersState>(DEFAULT_CARD_FILTERS)
@@ -175,8 +183,14 @@ function EditableBoard() {
   const [dndContextKey, setDndContextKey] = useState(0)
 
   const dragOrigin = useRef<{ cards: Card[]; columnId: string } | null>(null)
+  const activeCardIdRef = useRef<string | null>(null)
+  const pendingRefreshRef = useRef(false)
   const writeQueue = useRef<Promise<void>>(Promise.resolve())
   const pendingFocusAfterDelete = useRef<DeletionFocusTarget | null>(null)
+
+  const isViewer = role === 'viewer'
+
+  useDocumentTitle(boardName ? `${boardName} | KanbanThing` : 'Board | KanbanThing')
 
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
@@ -216,15 +230,65 @@ function EditableBoard() {
     if (result === 'wrong_password') lock()
   }
 
+  const refreshBoard = useCallback(async () => {
+    if (!boardId || !isAuthenticated) return
+
+    const board = await fetchBoard(client, boardId).catch((error) => {
+      console.error('Board refresh failed:', error)
+      return null
+    })
+    if (board === null) return
+
+    if (typeof board === 'string') {
+      if (board === 'not_found') setBoardNotFound(true)
+      else if (board === 'forbidden') setBoardForbidden(true)
+      else lock()
+      return
+    }
+
+    setBoardName(board.board.name)
+    setExpiresAt(board.board.expires_at ?? null)
+    setOwnerId(board.board.owner_id ?? null)
+    setVisibility(board.board.visibility ?? 'link')
+    setRole(board.board.role ?? null)
+    setBacklogColumn(board.backlog)
+    setColumns(board.columns)
+    setCards(board.cards)
+
+    void fetchBoardDirectory(boardId, boardPassword(boardId))
+      .then((res) => {
+        setTeamMembers(res.users)
+      })
+      .catch(() => {
+        // Keep existing team members on transient directory failure
+      })
+  }, [boardId, client, isAuthenticated, lock])
+
+  const handleBoardUpdated = useCallback(() => {
+    setRealtimeVersion((version) => version + 1)
+    if (activeCardIdRef.current !== null) {
+      pendingRefreshRef.current = true
+      return
+    }
+    void refreshBoard()
+  }, [refreshBoard])
+
+  useBoardRealtime({
+    boardId,
+    enabled: Boolean(boardId && isAuthenticated && !boardNotFound && !boardForbidden),
+    onBoardUpdated: handleBoardUpdated,
+  })
+
   useEffect(() => {
     if (!boardId || !isAuthenticated) return
     let cancelled = false
 
     setIsLoading(true)
     setBoardNotFound(false)
+    setBoardForbidden(false)
 
     const loadBoard = async () => {
-      const board = await fetchBoard(supabase, boardId).catch((error) => {
+      const board = await fetchBoard(client, boardId).catch((error) => {
         console.error('Board load failed:', error)
         return null
       })
@@ -238,13 +302,17 @@ function EditableBoard() {
 
       if (typeof board === 'string') {
         if (board === 'not_found') setBoardNotFound(true)
+        else if (board === 'forbidden') setBoardForbidden(true)
         else lock()
         setIsLoading(false)
         return
       }
 
       setBoardName(board.board.name)
-      setExpiresAt(board.board.expires_at)
+      setExpiresAt(board.board.expires_at ?? null)
+      setOwnerId(board.board.owner_id ?? null)
+      setVisibility(board.board.visibility ?? 'link')
+      setRole(board.board.role ?? null)
       setBacklogColumn(board.backlog)
       setColumns(board.columns)
       setCards(board.cards)
@@ -253,12 +321,30 @@ function EditableBoard() {
       rememberBoard({
         id: boardId,
         name: board.board.name,
-        expiresAt: board.board.expires_at,
+        expiresAt: board.board.expires_at ?? null,
         columns: board.backlog ? [board.backlog, ...board.columns] : board.columns,
         cards: board.cards,
       })
 
-      if (board.backlog) return
+      void fetchBoardDirectory(boardId, boardPassword(boardId))
+        .then((res) => {
+          if (!cancelled) setTeamMembers(res.users)
+        })
+        .catch(() => {
+          if (!cancelled) setTeamMembers([])
+        })
+
+      if (user?.id) {
+        void markBoardNotificationsRead(boardId)
+          .then(() => {
+            if (!cancelled) setSwitcherRefreshKey((key) => key + 1)
+          })
+          .catch(() => {
+            // Non-fatal notification clear error
+          })
+      }
+
+      if (board.backlog || board.board.role === 'viewer') return
 
       const repaired: Column = {
         id: crypto.randomUUID(),
@@ -267,7 +353,7 @@ function EditableBoard() {
         position: -1,
         created_at: new Date().toISOString(),
       }
-      const result = await saveColumns(supabase, boardId, [columnRow(repaired)])
+      const result = await saveColumns(client, boardId, [columnRow(repaired)])
       if (!cancelled && result === 'ok') setBacklogColumn(repaired)
     }
 
@@ -275,7 +361,7 @@ function EditableBoard() {
     return () => {
       cancelled = true
     }
-  }, [boardId, supabase, isAuthenticated, lock])
+  }, [boardId, client, isAuthenticated, lock, user?.id])
 
   useEffect(() => {
     const target = pendingFocusAfterDelete.current
@@ -296,13 +382,13 @@ function EditableBoard() {
 
   const persistCards = (next: Card[], previous: Card[]) =>
     enqueueWrite(async () => {
-      if (!boardId) return
+      if (!boardId || isViewer) return
       const rows = touchedColumns(next, previous).flatMap((columnId) =>
         cardsIn(next, columnId).map(cardRow)
       )
       if (rows.length === 0) return
 
-      const result = await saveCards(supabase, boardId, rows)
+      const result = await saveCards(client, boardId, rows)
       if (result !== 'ok') {
         setCards(previous)
         handleWriteResult(result, 'Could not save that change.')
@@ -310,17 +396,18 @@ function EditableBoard() {
     })
 
   const handleDragStart = ({ active }: DragStartEvent) => {
-    if (active.data.current?.type !== 'card') return
+    if (isViewer || active.data.current?.type !== 'card') return
 
     const card = cards.find((item) => item.id === active.id)
     if (!card) return
 
+    activeCardIdRef.current = card.id
     setActiveCardId(card.id)
     dragOrigin.current = { cards, columnId: card.column_id }
   }
 
   const handleDragOver = ({ active, over, activatorEvent }: DragOverEvent) => {
-    if (!over || active.data.current?.type !== 'card') return
+    if (isViewer || !over || active.data.current?.type !== 'card') return
 
     setCards((current) => {
       const from = columnOf(current, String(active.id), columnIds)
@@ -336,32 +423,53 @@ function EditableBoard() {
     })
   }
 
+  const flushPendingRefresh = () => {
+    if (pendingRefreshRef.current) {
+      pendingRefreshRef.current = false
+      void refreshBoard()
+    }
+  }
+
   const handleDragCancel = () => {
+    activeCardIdRef.current = null
     setActiveCardId(null)
     if (dragOrigin.current) setCards(dragOrigin.current.cards)
     dragOrigin.current = null
+    flushPendingRefresh()
   }
 
   const handleDragEnd = async ({ active, over, activatorEvent }: DragEndEvent) => {
     const origin = dragOrigin.current
     dragOrigin.current = null
+    activeCardIdRef.current = null
     setActiveCardId(null)
+
+    if (isViewer) {
+      flushPendingRefresh()
+      return
+    }
 
     if (!over) {
       if (origin) setCards(origin.cards)
+      flushPendingRefresh()
       return
     }
 
     if (active.data.current?.type === 'column') {
       await reorderColumns(String(active.id), String(over.id))
+      flushPendingRefresh()
       return
     }
 
-    if (!origin) return
+    if (!origin) {
+      flushPendingRefresh()
+      return
+    }
 
     const toColumnId = columnOf(cards, String(over.id), columnIds)
     if (!toColumnId) {
       setCards(origin.cards)
+      flushPendingRefresh()
       return
     }
 
@@ -373,10 +481,11 @@ function EditableBoard() {
     )
     setCards(next)
     await persistCards(next, origin.cards)
+    flushPendingRefresh()
   }
 
   const reorderColumns = async (activeId: string, overId: string) => {
-    if (!boardId) return
+    if (!boardId || isViewer) return
 
     const fromIndex = columns.findIndex((column) => column.id === activeId)
     const toIndex = columns.findIndex(
@@ -391,7 +500,7 @@ function EditableBoard() {
     }))
     setColumns(next)
 
-    const result = await saveColumns(supabase, boardId, next.map(columnRow))
+    const result = await saveColumns(client, boardId, next.map(columnRow))
     if (result !== 'ok') {
       setColumns(previous)
       handleWriteResult(result, 'Could not save the column order.')
@@ -399,6 +508,7 @@ function EditableBoard() {
   }
 
   const moveCardToColumn = async (card: Card, toColumnId: string) => {
+    if (isViewer) return
     const previous = cards
     const next = moveCard(previous, card.id, toColumnId, cardsIn(previous, toColumnId).length)
     setCards(next)
@@ -406,7 +516,7 @@ function EditableBoard() {
   }
 
   const updateCardFields = async (cardId: string, fields: Partial<Card>) => {
-    if (!boardId) return
+    if (!boardId || isViewer) return
 
     const previous = cards
     const next = previous.map((card) => (card.id === cardId ? { ...card, ...fields } : card))
@@ -415,7 +525,7 @@ function EditableBoard() {
     setCards(next)
 
     await enqueueWrite(async () => {
-      const result = await saveCards(supabase, boardId, [cardRow(updated)])
+      const result = await saveCards(client, boardId, [cardRow(updated)])
       if (result !== 'ok') {
         setCards(previous)
         handleWriteResult(result, 'Could not update that card.')
@@ -423,15 +533,18 @@ function EditableBoard() {
     })
   }
 
-  const saveCard = async (data: CardFormData) => {
+  const saveCard = async (data: CardEditorData) => {
     const editor = cardEditor
-    if (!editor || !boardId) return
+    if (!editor || !boardId || isViewer) return
 
     const fields = {
       title: data.title,
       description: data.description || null,
       color: data.color,
       due_date: data.due_date,
+      ...(data.assignees !== undefined ? { assignees: data.assignees } : {}),
+      ...(data.links !== undefined ? { links: data.links } : {}),
+      ...(data.images !== undefined ? { images: data.images } : {}),
     }
 
     if (editor.card) {
@@ -452,14 +565,11 @@ function EditableBoard() {
     }
     setCards((current) => [...current, created])
 
-    const result = await saveCards(supabase, boardId, [cardRow(created)])
+    const result = await saveCards(client, boardId, [cardRow(created)])
     if (result !== 'ok') {
       setCards((current) => current.filter((card) => card.id !== created.id))
       handleWriteResult(result, 'Could not create that card.')
-      return
     }
-
-    trackEvent('create_card', { card_id: created.id, column_id: editor.columnId })
   }
 
   const saveCardDescription = (card: Card, description: string) =>
@@ -467,7 +577,7 @@ function EditableBoard() {
 
   const deleteCard = async (card: Card) => {
     setDeletingCard(null)
-    if (!boardId) return
+    if (!boardId || isViewer) return
 
     const previous = cards
     pendingFocusAfterDelete.current = focusTargetForDeletedCard(previous, card)
@@ -478,7 +588,7 @@ function EditableBoard() {
     setCards(next)
 
     await enqueueWrite(async () => {
-      const result = await saveCards(supabase, boardId, renumbered.map(cardRow), [card.id])
+      const result = await saveCards(client, boardId, renumbered.map(cardRow), [card.id])
       if (result !== 'ok') {
         setCards(previous)
         setLiveMessage(`Could not delete card ${card.title}.`)
@@ -492,7 +602,7 @@ function EditableBoard() {
 
   const saveColumn = async (name: string) => {
     const editor = columnEditor
-    if (!editor || !boardId) return
+    if (!editor || !boardId || isViewer) return
     setColumnEditor(null)
 
     if (editor.column) {
@@ -500,7 +610,7 @@ function EditableBoard() {
       const renamed = { ...editor.column, name }
       setColumns(previous.map((column) => (column.id === renamed.id ? renamed : column)))
 
-      const result = await saveColumns(supabase, boardId, [columnRow(renamed)])
+      const result = await saveColumns(client, boardId, [columnRow(renamed)])
       if (result !== 'ok') {
         setColumns(previous)
         handleWriteResult(result, 'Could not rename that column.')
@@ -517,7 +627,7 @@ function EditableBoard() {
     }
     setColumns((current) => [...current, created])
 
-    const result = await saveColumns(supabase, boardId, [columnRow(created)])
+    const result = await saveColumns(client, boardId, [columnRow(created)])
     if (result !== 'ok') {
       setColumns((current) => current.filter((column) => column.id !== created.id))
       handleWriteResult(result, 'Could not create that column.')
@@ -526,7 +636,7 @@ function EditableBoard() {
 
   const deleteColumn = async (column: Column) => {
     setDeletingColumn(null)
-    if (!boardId) return
+    if (!boardId || isViewer) return
 
     const previousColumns = columns
     const previousCards = cards
@@ -536,7 +646,7 @@ function EditableBoard() {
     setColumns(nextColumns)
     setCards(previousCards.filter((card) => card.column_id !== column.id))
 
-    const result = await saveColumns(supabase, boardId, nextColumns.map(columnRow), [column.id])
+    const result = await saveColumns(client, boardId, nextColumns.map(columnRow), [column.id])
     if (result !== 'ok') {
       setColumns(previousColumns)
       setCards(previousCards)
@@ -548,8 +658,8 @@ function EditableBoard() {
     e.preventDefault()
 
     try {
-      const newBoardId = await createBoard(supabase, newBoardName, '', [], DEFAULT_LIFESPAN_DAYS)
-      router.push(`/board?id=${newBoardId}`)
+      const newBoardId = await createBoard(client, newBoardName, '', [], DEFAULT_LIFESPAN_DAYS)
+      navigate(`/board?id=${newBoardId}`)
     } catch (error) {
       console.error('Error creating board:', error)
       setErrorMessage('Could not create the board.')
@@ -571,12 +681,59 @@ function EditableBoard() {
     return <PasswordProtection unlock={unlock} notice={errorMessage ?? checkFailedNotice} />
   }
 
+  if (boardForbidden) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-4 bg-canvas px-4 text-center">
+        <span
+          aria-hidden
+          className="flex size-11 items-center justify-center rounded-panel border border-subtle bg-surface text-accent"
+        >
+          <Lock className="size-5" />
+        </span>
+        <div>
+          <h1 className="text-xl font-semibold text-fg">Private board</h1>
+          <p className="mt-1.5 max-w-sm text-sm text-muted">
+            {user
+              ? `Signed in as ${user.email}, which does not have permission to view this private board.`
+              : 'This board is private. Sign in with an account that owns or is invited to this board.'}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          {!user ? (
+            <Button variant="primary" onClick={() => openAuthModal('login')}>
+              <LogIn />
+              Sign in
+            </Button>
+          ) : (
+            <>
+              <Button variant="primary" onClick={() => navigate('/boards')}>
+                Go to My Boards
+              </Button>
+              <Button
+                variant="ghost"
+                onClick={async () => {
+                  await logout()
+                  openAuthModal('login')
+                }}
+              >
+                Switch account
+              </Button>
+            </>
+          )}
+          <Button variant="ghost" onClick={() => navigate('/')}>
+            Home
+          </Button>
+        </div>
+      </div>
+    )
+  }
+
   if (boardNotFound) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 bg-canvas px-4 text-center">
         <h1 className="text-xl font-semibold text-fg">Board not found</h1>
         <p className="text-sm text-muted">This board may have expired or never existed.</p>
-        <Button variant="primary" onClick={() => router.push('/')}>
+        <Button variant="primary" onClick={() => navigate('/')}>
           Go to home page
         </Button>
       </div>
@@ -619,14 +776,21 @@ function EditableBoard() {
 
   const activeCard = cards.find((card) => card.id === activeCardId)
   const detailCard = cards.find((card) => card.id === detailCardId)
-  const openCardEditor = (card: Card) => setCardEditor({ columnId: card.column_id, card })
+  const openCardEditor = (card: Card) => {
+    if (!isViewer) setCardEditor({ columnId: card.column_id, card })
+  }
   const cardActions = {
+    readOnly: isViewer,
     moveTargets,
     onOpenCard: (card: Card) => setDetailCardId(card.id),
     onEditCard: openCardEditor,
-    onDeleteCard: setDeletingCard,
+    onDeleteCard: (card: Card) => {
+      if (!isViewer) setDeletingCard(card)
+    },
     onMoveCard: moveCardToColumn,
-    onAddCard: (columnId: string) => setCardEditor({ columnId }),
+    onAddCard: (columnId: string) => {
+      if (!isViewer) setCardEditor({ columnId })
+    },
   }
 
   return (
@@ -636,8 +800,17 @@ function EditableBoard() {
       </p>
       <Navbar
         boardId={boardId}
+        viewerOnly={isViewer}
         boardName={boardName}
         expiresAt={expiresAt}
+        ownerId={ownerId}
+        visibility={visibility}
+        role={role}
+        onAccessUpdated={(patch) => {
+          if (patch.ownerId !== undefined) setOwnerId(patch.ownerId)
+          if (patch.visibility !== undefined) setVisibility(patch.visibility)
+          if (patch.role !== undefined) setRole(patch.role)
+        }}
         onRenamed={setBoardName}
         onPasswordChanged={setPasswordRequired}
         onLock={lock}
@@ -648,6 +821,8 @@ function EditableBoard() {
         backlogColumnId={backlogColumn?.id ?? null}
         columns={allColumns}
         setColumns={setColumns}
+        teamMembers={teamMembers}
+        switcherRefreshKey={switcherRefreshKey}
         onError={setErrorMessage}
       />
 
@@ -655,7 +830,7 @@ function EditableBoard() {
         <ViewSwitcher currentView={currentView} onViewChange={setCurrentView} boardId={boardId} />
       </div>
 
-      {!isLoading && (
+      {!isLoading && currentView !== 'notes' && (
         <CardFilters
           columns={allColumns}
           colors={cardColors}
@@ -666,7 +841,7 @@ function EditableBoard() {
         />
       )}
 
-      <BoardBrief boardId={boardId} />
+      <BoardBrief boardId={boardId} readOnly={isViewer} />
 
       {errorMessage && (
         <div className="px-3 pb-2">
@@ -707,9 +882,9 @@ function EditableBoard() {
               columns={columns}
               cards={filteredCards}
               emptyLabel={hasActiveCardFilters ? 'No matching cards' : 'No cards'}
-              onAddColumn={() => setColumnEditor({})}
-              onRenameColumn={(column) => setColumnEditor({ column })}
-              onDeleteColumn={setDeletingColumn}
+              onAddColumn={() => !isViewer && setColumnEditor({})}
+              onRenameColumn={(column) => !isViewer && setColumnEditor({ column })}
+              onDeleteColumn={(column) => !isViewer && setDeletingColumn(column)}
               {...cardActions}
             />
           </HorizontalScrollArea>
@@ -723,15 +898,23 @@ function EditableBoard() {
           <CalendarView
             cards={filteredCards}
             columns={allColumns}
-            onOpenCard={(card) => setCardEditor({ columnId: card.column_id, card })}
-            onSetDueDate={(card, due_date) => updateCardFields(card.id, { due_date })}
+            onOpenCard={(card) =>
+              isViewer ? setDetailCardId(card.id) : setCardEditor({ columnId: card.column_id, card })
+            }
+            onSetDueDate={(card, due_date) => {
+              if (!isViewer) void updateCardFields(card.id, { due_date })
+            }}
           />
         </div>
       )}
 
       {!isLoading && currentView === 'timeline' && (
         <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 scrollbar-thin">
-          <TimelineView boardId={boardId} filters={cardFilters} />
+          <TimelineView
+            boardId={boardId}
+            filters={cardFilters}
+            realtimeVersion={realtimeVersion}
+          />
         </div>
       )}
 
@@ -741,10 +924,28 @@ function EditableBoard() {
         </div>
       )}
 
+      {!isLoading && currentView === 'notes' && (
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 scrollbar-thin">
+          <NotesView
+            boardId={boardId}
+            cards={cards}
+            columns={allColumns}
+            teamMembers={teamMembers}
+            readOnly={isViewer}
+            isBoardOwner={role === 'owner'}
+            isOwnedBoard={ownerId !== null}
+            realtimeVersion={realtimeVersion}
+            onOpenCard={(card) => setDetailCardId(card.id)}
+            onError={setErrorMessage}
+          />
+        </div>
+      )}
+
       {detailCard && (
         <CardDetail
           card={detailCard}
           columnName={nameOfColumn(detailCard.column_id)}
+          readOnly={isViewer}
           onClose={() => setDetailCardId(null)}
           onEdit={(card) => {
             setDetailCardId(null)
@@ -758,30 +959,36 @@ function EditableBoard() {
         />
       )}
 
-      {cardEditor && (
+      {cardEditor && !isViewer && (
         <CardEditor
           isOpen
           onClose={() => setCardEditor(null)}
           onSave={saveCard}
           isEditing={!!cardEditor.card}
           columnName={nameOfColumn(cardEditor.columnId)}
+          teamMembers={teamMembers}
           initialData={
             cardEditor.card && {
               title: cardEditor.card.title,
               description: cardEditor.card.description ?? '',
               color: cardEditor.card.color,
               due_date: cardEditor.card.due_date,
+              assignees: cardEditor.card.assignees,
+              links: cardEditor.card.links,
+              images: cardEditor.card.images,
             }
           }
         />
       )}
 
-      <ColumnEditor
-        isOpen={columnEditor !== null}
-        initialName={columnEditor?.column?.name}
-        onClose={() => setColumnEditor(null)}
-        onSave={saveColumn}
-      />
+      {!isViewer && (
+        <ColumnEditor
+          isOpen={columnEditor !== null}
+          initialName={columnEditor?.column?.name}
+          onClose={() => setColumnEditor(null)}
+          onSave={saveColumn}
+        />
+      )}
 
       <Modal
         open={deletingCard !== null}

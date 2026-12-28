@@ -1,0 +1,928 @@
+import { Hono, type Context } from 'hono'
+import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
+import { z } from 'zod'
+import {
+  addMemberSchema,
+  claimBoardSchema,
+  createNoteSchema,
+  loginSchema,
+  registerSchema,
+  requestOtpSchema,
+  rpcSchemas,
+  updateNoteSchema,
+  verifyOtpSchema,
+  visibilityUpdateSchema,
+  type RpcName,
+  type User,
+  type WriteResult,
+} from '../shared/contracts'
+import type { SqlDriver } from './db/sql-driver'
+import { createMcpServer } from './mcp/server'
+import {
+  AuthError,
+  AuthService,
+  buildClearSessionCookie,
+  buildSessionCookie,
+  parseSessionCookie,
+} from './services/auth'
+import { KanbanService } from './services/kanban'
+
+export interface AppRuntimeEnv {
+  APP_BASE_URL?: string
+  CLI_LATEST_VERSION?: string
+  CLI_MINIMUM_VERSION?: string
+  CLI_MESSAGE?: string
+  ADMIN_OTP_WEBHOOK_URL?: string
+}
+
+export interface CreateAppOptions {
+  getDriver: (c: Context) => SqlDriver
+  getEnv?: (c: Context) => AppRuntimeEnv
+  onBoardMutated?: (event: {
+    boardId: string
+    actorId: string | null
+    reason: string
+  }) => void | Promise<void>
+}
+
+const FALLBACK_CLI_VERSION = '0.1.0'
+const UUID_PARAM_SCHEMA = z.string().uuid()
+const CLI_VERSION_REGEX = /^\d+\.\d+\.\d+(-[a-z0-9.]+)?$/i
+
+function getCliVersionInfo(env: AppRuntimeEnv) {
+  return {
+    latest: env.CLI_LATEST_VERSION || FALLBACK_CLI_VERSION,
+    minimum: env.CLI_MINIMUM_VERSION || FALLBACK_CLI_VERSION,
+    message: env.CLI_MESSAGE || null,
+  }
+}
+
+function extractDownloadCount(payload: unknown): number {
+  const count = (payload as { downloads?: unknown } | null)?.downloads
+  return typeof count === 'number' && Number.isFinite(count) && count > 0 ? count : 0
+}
+
+async function fetchNpmDownloads(period: 'last-week' | 'last-month'): Promise<number> {
+  try {
+    const response = await fetch(`https://api.npmjs.org/downloads/point/${period}/kanbanthing`, {
+      signal: AbortSignal.timeout(3000),
+    })
+    if (!response.ok) return 0
+    return extractDownloadCount(await response.json())
+  } catch {
+    return 0
+  }
+}
+
+async function readJsonBody(c: Context): Promise<{ ok: true; body: unknown } | { ok: false }> {
+  const text = await c.req.text()
+  if (text.trim().length === 0) {
+    return { ok: true, body: {} }
+  }
+  try {
+    return { ok: true, body: JSON.parse(text) as unknown }
+  } catch {
+    return { ok: false }
+  }
+}
+
+function statusCodeForWriteResult(result: WriteResult): 200 | 401 | 403 | 404 {
+  switch (result) {
+    case 'ok':
+      return 200
+    case 'wrong_password':
+      return 401
+    case 'forbidden':
+      return 403
+    case 'not_found':
+      return 404
+  }
+}
+
+function errorMessageForWriteResult(result: Exclude<WriteResult, 'ok'>): string {
+  switch (result) {
+    case 'wrong_password':
+      return 'Incorrect board password.'
+    case 'forbidden':
+      return 'You do not have permission for this action.'
+    case 'not_found':
+      return 'Board not found.'
+  }
+}
+
+export function createApp(options: CreateAppOptions): Hono {
+  const app = new Hono()
+
+  const envOf = (c: Context): AppRuntimeEnv => options.getEnv?.(c) ?? {}
+
+  const resolveActor = async (c: Context, auth: AuthService): Promise<User | null> => {
+    const token = parseSessionCookie(c.req.header('cookie'))
+    return auth.getSessionUser(token)
+  }
+
+  const emitBoardMutated = (
+    c: Context,
+    event: { boardId: string; actorId: string | null; reason: string }
+  ): void => {
+    if (!options.onBoardMutated) return
+    const p = Promise.resolve(options.onBoardMutated(event)).catch((err: unknown) => {
+      console.error('onBoardMutated error:', err)
+    })
+    try {
+      c.executionCtx?.waitUntil(p)
+    } catch {
+      // No ExecutionContext in Node runtime
+    }
+  }
+
+  // Security headers on every response
+  app.use('*', async (c, next) => {
+    await next()
+    c.header('X-Content-Type-Options', 'nosniff')
+    c.header('X-Frame-Options', 'DENY')
+    c.header('Referrer-Policy', 'strict-origin-when-cross-origin')
+  })
+
+  // Structured error handler — never leaks SQL or stack traces to clients
+  app.onError((err, c) => {
+    if (err instanceof AuthError) {
+      return c.json(
+        { error: err.message, code: err.code },
+        err.status as 400 | 401 | 403 | 404 | 409
+      )
+    }
+
+    console.error(
+      JSON.stringify({
+        level: 'error',
+        method: c.req.method,
+        path: c.req.path,
+        message: err instanceof Error ? err.message : 'Unknown error',
+      })
+    )
+
+    return c.json({ error: 'Internal server error' }, 500)
+  })
+
+  // -------------------------------------------------------------------------
+  // Health Check
+  // -------------------------------------------------------------------------
+
+  app.get('/api/health', async (c) => {
+    const driver = options.getDriver(c)
+    await driver.queryOne<{ ok: number }>('SELECT 1 AS ok')
+    return c.json({
+      status: 'ok',
+      driver: driver.driverName,
+      dialect: driver.dialect,
+      timestamp: new Date().toISOString(),
+    })
+  })
+
+  // -------------------------------------------------------------------------
+  // Authentication
+  // -------------------------------------------------------------------------
+
+  app.post('/api/auth/register', async (c) => {
+    const json = await readJsonBody(c)
+    if (!json.ok) return c.json({ error: 'Invalid JSON body' }, 400)
+
+    const parsed = registerSchema.safeParse(json.body)
+    if (!parsed.success) {
+      return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
+    }
+
+    const auth = new AuthService(options.getDriver(c))
+    const { user, rawToken } = await auth.register({
+      email: parsed.data.email,
+      name: parsed.data.name,
+      password: parsed.data.password,
+      phone: parsed.data.phone,
+    })
+
+    c.header(
+      'Set-Cookie',
+      buildSessionCookie(rawToken, c.req.url, c.req.header('x-forwarded-proto'))
+    )
+    return c.json({ user }, 201)
+  })
+
+  app.post('/api/auth/request-otp', async (c) => {
+    const json = await readJsonBody(c)
+    if (!json.ok) return c.json({ error: 'Invalid JSON body' }, 400)
+
+    const parsed = requestOtpSchema.safeParse(json.body)
+    if (!parsed.success) {
+      return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
+    }
+
+    const auth = new AuthService(options.getDriver(c))
+    const result = await auth.requestRegistrationOtp(parsed.data, envOf(c))
+
+    if (result.status === 'bootstrapped') {
+      c.header(
+        'Set-Cookie',
+        buildSessionCookie(result.rawToken, c.req.url, c.req.header('x-forwarded-proto'))
+      )
+      return c.json({ status: 'bootstrapped', user: result.user }, 201)
+    }
+
+    return c.json(result, 202)
+  })
+
+  app.post('/api/auth/verify-otp', async (c) => {
+    const json = await readJsonBody(c)
+    if (!json.ok) return c.json({ error: 'Invalid JSON body' }, 400)
+
+    const parsed = verifyOtpSchema.safeParse(json.body)
+    if (!parsed.success) {
+      return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
+    }
+
+    const auth = new AuthService(options.getDriver(c))
+    const { user, rawToken } = await auth.verifyRegistrationOtp(parsed.data)
+
+    c.header(
+      'Set-Cookie',
+      buildSessionCookie(rawToken, c.req.url, c.req.header('x-forwarded-proto'))
+    )
+    return c.json({ user }, 201)
+  })
+
+  app.post('/api/auth/login', async (c) => {
+    const json = await readJsonBody(c)
+    if (!json.ok) return c.json({ error: 'Invalid JSON body' }, 400)
+
+    const parsed = loginSchema.safeParse(json.body)
+    if (!parsed.success) {
+      return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
+    }
+
+    const auth = new AuthService(options.getDriver(c))
+    const { user, rawToken } = await auth.login({
+      email: parsed.data.email,
+      identifier: parsed.data.identifier,
+      password: parsed.data.password,
+    })
+
+    c.header(
+      'Set-Cookie',
+      buildSessionCookie(rawToken, c.req.url, c.req.header('x-forwarded-proto'))
+    )
+    return c.json({ user }, 200)
+  })
+
+  app.post('/api/auth/logout', async (c) => {
+    const auth = new AuthService(options.getDriver(c))
+    const token = parseSessionCookie(c.req.header('cookie'))
+    await auth.logout(token)
+    c.header(
+      'Set-Cookie',
+      buildClearSessionCookie(c.req.url, c.req.header('x-forwarded-proto'))
+    )
+    return c.json({ ok: true })
+  })
+
+  const resolvePublicBaseUrl = (c: Context): string | null => {
+    const raw = envOf(c).APP_BASE_URL?.trim()
+    if (!raw) return null
+    return raw.replace(/\/+$/, '')
+  }
+
+  app.get('/api/config', (c) => {
+    return c.json({ public_base_url: resolvePublicBaseUrl(c) })
+  })
+
+  app.get('/api/auth/me', async (c) => {
+    const auth = new AuthService(options.getDriver(c))
+    const user = await resolveActor(c, auth)
+    const bootstrapRequired = (await auth.countUsers()) === 0
+    return c.json({
+      user,
+      bootstrap_required: bootstrapRequired,
+      public_base_url: resolvePublicBaseUrl(c),
+    })
+  })
+
+  app.get('/api/admin/otps', async (c) => {
+    const auth = new AuthService(options.getDriver(c))
+    const actor = await resolveActor(c, auth)
+    if (!actor) return c.json({ error: 'Authentication required' }, 401)
+
+    const otps = await auth.listAdminOtps(actor)
+    return c.json({ otps })
+  })
+
+  // -------------------------------------------------------------------------
+  // Account Boards, RBAC & History Endpoints
+  // -------------------------------------------------------------------------
+
+  const handleListMyBoards = async (c: Context) => {
+    const driver = options.getDriver(c)
+    const user = await resolveActor(c, new AuthService(driver))
+    if (!user) return c.json({ error: 'Authentication required' }, 401)
+
+    const kanban = new KanbanService(driver)
+    const boards = await kanban.listMyBoards(user)
+    return c.json({ boards })
+  }
+
+  app.get('/api/boards', handleListMyBoards)
+  app.get('/api/boards/mine', handleListMyBoards)
+
+  app.get('/api/boards/switcher', async (c) => {
+    const driver = options.getDriver(c)
+    const user = await resolveActor(c, new AuthService(driver))
+    if (!user) return c.json({ error: 'Authentication required' }, 401)
+
+    const kanban = new KanbanService(driver)
+    const result = await kanban.listSwitcherBoards(user)
+    return c.json(result)
+  })
+
+  app.get('/api/boards/:id/directory', async (c) => {
+    const boardIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('id'))
+    if (!boardIdParsed.success) return c.json({ error: 'Invalid board id' }, 400)
+
+    const driver = options.getDriver(c)
+    const actor = await resolveActor(c, new AuthService(driver))
+    if (!actor) return c.json({ error: 'Authentication required' }, 401)
+    const passwordAttempt = c.req.header('x-board-password') ?? ''
+
+    const kanban = new KanbanService(driver)
+    const res = await kanban.listDirectory(boardIdParsed.data, actor, passwordAttempt)
+    if (res.status !== 'ok') {
+      return c.json(
+        { status: res.status, error: errorMessageForWriteResult(res.status) },
+        statusCodeForWriteResult(res.status)
+      )
+    }
+    return c.json({ users: res.users })
+  })
+
+  app.get('/api/boards/:id/notifications', async (c) => {
+    const boardIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('id'))
+    if (!boardIdParsed.success) return c.json({ error: 'Invalid board id' }, 400)
+
+    const driver = options.getDriver(c)
+    const user = await resolveActor(c, new AuthService(driver))
+    if (!user) return c.json({ error: 'Authentication required' }, 401)
+
+    const kanban = new KanbanService(driver)
+    const notifications = await kanban.listBoardNotifications(boardIdParsed.data, user)
+    return c.json({ notifications })
+  })
+
+  app.post('/api/boards/:id/notifications/read', async (c) => {
+    const boardIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('id'))
+    if (!boardIdParsed.success) return c.json({ error: 'Invalid board id' }, 400)
+
+    const driver = options.getDriver(c)
+    const user = await resolveActor(c, new AuthService(driver))
+    if (!user) return c.json({ error: 'Authentication required' }, 401)
+
+    const kanban = new KanbanService(driver)
+    const result = await kanban.markBoardNotificationsRead(boardIdParsed.data, user)
+    return c.json(result)
+  })
+
+  app.get('/api/boards/:id/notes', async (c) => {
+    const boardIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('id'))
+    if (!boardIdParsed.success) return c.json({ error: 'Invalid board id' }, 400)
+
+    const driver = options.getDriver(c)
+    const actor = await resolveActor(c, new AuthService(driver))
+    const passwordAttempt = c.req.header('x-board-password') ?? ''
+
+    const kanban = new KanbanService(driver)
+    const res = await kanban.listBoardNotes(boardIdParsed.data, actor, passwordAttempt)
+    if (res.status !== 'ok') {
+      return c.json(
+        { status: res.status, error: errorMessageForWriteResult(res.status) },
+        statusCodeForWriteResult(res.status)
+      )
+    }
+    return c.json({ notes: res.notes })
+  })
+
+  app.post('/api/boards/:id/notes', async (c) => {
+    const boardIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('id'))
+    if (!boardIdParsed.success) return c.json({ error: 'Invalid board id' }, 400)
+
+    const json = await readJsonBody(c)
+    if (!json.ok) return c.json({ error: 'Invalid JSON body' }, 400)
+
+    const parsed = createNoteSchema.safeParse(json.body)
+    if (!parsed.success) {
+      return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
+    }
+
+    const driver = options.getDriver(c)
+    const actor = await resolveActor(c, new AuthService(driver))
+    const passwordAttempt = c.req.header('x-board-password') ?? ''
+
+    const kanban = new KanbanService(driver)
+    const res = await kanban.createBoardNote(
+      boardIdParsed.data,
+      actor,
+      passwordAttempt,
+      parsed.data
+    )
+    if (res.status !== 'ok') {
+      if (res.status === 'invalid_card') {
+        return c.json({ status: 'invalid_card', error: 'Linked card does not belong to this board.' }, 400)
+      }
+      return c.json(
+        { status: res.status, error: errorMessageForWriteResult(res.status) },
+        statusCodeForWriteResult(res.status)
+      )
+    }
+    emitBoardMutated(c, {
+      boardId: boardIdParsed.data,
+      actorId: actor?.id ?? null,
+      reason: 'note_created',
+    })
+    return c.json(res, 201)
+  })
+
+  app.patch('/api/boards/:id/notes/:noteId', async (c) => {
+    const boardIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('id'))
+    const noteIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('noteId'))
+    if (!boardIdParsed.success || !noteIdParsed.success) {
+      return c.json({ error: 'Invalid id parameter' }, 400)
+    }
+
+    const json = await readJsonBody(c)
+    if (!json.ok) return c.json({ error: 'Invalid JSON body' }, 400)
+
+    const parsed = updateNoteSchema.safeParse(json.body)
+    if (!parsed.success) {
+      return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
+    }
+
+    const driver = options.getDriver(c)
+    const actor = await resolveActor(c, new AuthService(driver))
+    const passwordAttempt = c.req.header('x-board-password') ?? ''
+
+    const kanban = new KanbanService(driver)
+    const res = await kanban.updateBoardNote(
+      boardIdParsed.data,
+      noteIdParsed.data,
+      actor,
+      passwordAttempt,
+      parsed.data
+    )
+    if (res.status !== 'ok') {
+      if (res.status === 'invalid_card') {
+        return c.json({ status: 'invalid_card', error: 'Linked card does not belong to this board.' }, 400)
+      }
+      if (res.status === 'note_not_found') {
+        return c.json({ status: 'not_found', error: 'Note not found.' }, 404)
+      }
+      return c.json(
+        { status: res.status, error: errorMessageForWriteResult(res.status) },
+        statusCodeForWriteResult(res.status)
+      )
+    }
+    emitBoardMutated(c, {
+      boardId: boardIdParsed.data,
+      actorId: actor?.id ?? null,
+      reason: 'note_updated',
+    })
+    return c.json(res, 200)
+  })
+
+  app.delete('/api/boards/:id/notes/:noteId', async (c) => {
+    const boardIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('id'))
+    const noteIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('noteId'))
+    if (!boardIdParsed.success || !noteIdParsed.success) {
+      return c.json({ error: 'Invalid id parameter' }, 400)
+    }
+
+    const driver = options.getDriver(c)
+    const actor = await resolveActor(c, new AuthService(driver))
+    const passwordAttempt = c.req.header('x-board-password') ?? ''
+
+    const kanban = new KanbanService(driver)
+    const status = await kanban.deleteBoardNote(
+      boardIdParsed.data,
+      noteIdParsed.data,
+      actor,
+      passwordAttempt
+    )
+    if (status === 'ok') {
+      emitBoardMutated(c, {
+        boardId: boardIdParsed.data,
+        actorId: actor?.id ?? null,
+        reason: 'note_deleted',
+      })
+    }
+    return c.json(
+      status === 'ok'
+        ? { status, ok: true }
+        : { status, ok: false, error: errorMessageForWriteResult(status) },
+      statusCodeForWriteResult(status)
+    )
+  })
+
+  app.post('/api/boards/:id/claim', async (c) => {
+    const boardIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('id'))
+    if (!boardIdParsed.success) return c.json({ error: 'Invalid board id' }, 400)
+
+    const driver = options.getDriver(c)
+    const user = await resolveActor(c, new AuthService(driver))
+    if (!user) return c.json({ error: 'Authentication required' }, 401)
+
+    const json = await readJsonBody(c)
+    if (!json.ok) return c.json({ error: 'Invalid JSON body' }, 400)
+
+    const parsed = claimBoardSchema.safeParse(json.body)
+    if (!parsed.success) {
+      return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
+    }
+
+    const kanban = new KanbanService(driver)
+    const status = await kanban.claimBoard(boardIdParsed.data, user, parsed.data.password_attempt)
+    return c.json(
+      status === 'ok'
+        ? { status, ok: true }
+        : { status, ok: false, error: errorMessageForWriteResult(status) },
+      statusCodeForWriteResult(status)
+    )
+  })
+
+  app.patch('/api/boards/:id/visibility', async (c) => {
+    const boardIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('id'))
+    if (!boardIdParsed.success) return c.json({ error: 'Invalid board id' }, 400)
+
+    const driver = options.getDriver(c)
+    const user = await resolveActor(c, new AuthService(driver))
+    if (!user) return c.json({ error: 'Authentication required' }, 401)
+
+    const json = await readJsonBody(c)
+    if (!json.ok) return c.json({ error: 'Invalid JSON body' }, 400)
+
+    const parsed = visibilityUpdateSchema.safeParse(json.body)
+    if (!parsed.success) {
+      return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
+    }
+
+    const kanban = new KanbanService(driver)
+    const status = await kanban.updateBoardVisibility(
+      boardIdParsed.data,
+      user,
+      parsed.data.visibility
+    )
+    if (status === 'ok') {
+      emitBoardMutated(c, {
+        boardId: boardIdParsed.data,
+        actorId: user.id,
+        reason: 'visibility_changed',
+      })
+    }
+    return c.json(
+      status === 'ok'
+        ? { status, visibility: parsed.data.visibility }
+        : { status, error: errorMessageForWriteResult(status) },
+      statusCodeForWriteResult(status)
+    )
+  })
+
+  app.get('/api/boards/:id/members', async (c) => {
+    const boardIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('id'))
+    if (!boardIdParsed.success) return c.json({ error: 'Invalid board id' }, 400)
+
+    const driver = options.getDriver(c)
+    const user = await resolveActor(c, new AuthService(driver))
+    if (!user) return c.json({ error: 'Authentication required' }, 401)
+
+    const kanban = new KanbanService(driver)
+    const res = await kanban.listBoardMembers(boardIdParsed.data, user)
+    if (res.status !== 'ok') {
+      return c.json(
+        { status: res.status, error: errorMessageForWriteResult(res.status) },
+        res.status === 'not_found' ? 404 : 403
+      )
+    }
+    return c.json(res)
+  })
+
+  app.post('/api/boards/:id/members', async (c) => {
+    const boardIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('id'))
+    if (!boardIdParsed.success) return c.json({ error: 'Invalid board id' }, 400)
+
+    const driver = options.getDriver(c)
+    const user = await resolveActor(c, new AuthService(driver))
+    if (!user) return c.json({ error: 'Authentication required' }, 401)
+
+    const json = await readJsonBody(c)
+    if (!json.ok) return c.json({ error: 'Invalid JSON body' }, 400)
+
+    const parsed = addMemberSchema.safeParse(json.body)
+    if (!parsed.success) {
+      return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
+    }
+
+    const kanban = new KanbanService(driver)
+    const res = await kanban.addBoardMember(
+      boardIdParsed.data,
+      user,
+      parsed.data.email,
+      parsed.data.role
+    )
+    if (res.status !== 'ok') {
+      if (res.status === 'user_not_found') {
+        return c.json({ status: 'user_not_found', error: 'No account found with that email.' }, 404)
+      }
+      return c.json(
+        { status: res.status, error: errorMessageForWriteResult(res.status) },
+        res.status === 'not_found' ? 404 : 403
+      )
+    }
+    emitBoardMutated(c, {
+      boardId: boardIdParsed.data,
+      actorId: user.id,
+      reason: 'member_added',
+    })
+    return c.json(res, 201)
+  })
+
+  app.delete('/api/boards/:id/members/:userId', async (c) => {
+    const boardIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('id'))
+    const userIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('userId'))
+    if (!boardIdParsed.success || !userIdParsed.success) {
+      return c.json({ error: 'Invalid id parameter' }, 400)
+    }
+
+    const driver = options.getDriver(c)
+    const user = await resolveActor(c, new AuthService(driver))
+    if (!user) return c.json({ error: 'Authentication required' }, 401)
+
+    const kanban = new KanbanService(driver)
+    const status = await kanban.removeBoardMember(boardIdParsed.data, user, userIdParsed.data)
+    if (status === 'ok') {
+      emitBoardMutated(c, {
+        boardId: boardIdParsed.data,
+        actorId: user.id,
+        reason: 'member_removed',
+      })
+    }
+    return c.json(
+      status === 'ok'
+        ? { status, ok: true }
+        : { status, ok: false, error: errorMessageForWriteResult(status) },
+      statusCodeForWriteResult(status)
+    )
+  })
+
+  app.get('/api/boards/:id/history', async (c) => {
+    const boardIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('id'))
+    if (!boardIdParsed.success) return c.json({ error: 'Invalid board id' }, 400)
+
+    const driver = options.getDriver(c)
+    const actor = await resolveActor(c, new AuthService(driver))
+    const passwordAttempt = c.req.header('x-board-password') ?? ''
+    const limitParam = Number(c.req.query('limit') ?? '50')
+    const limit = Number.isFinite(limitParam) ? limitParam : 50
+    const before = c.req.query('before') || undefined
+
+    const kanban = new KanbanService(driver)
+    const res = await kanban.getBoardHistory(
+      boardIdParsed.data,
+      actor,
+      passwordAttempt,
+      limit,
+      before
+    )
+
+    if (res.status !== 'ok') {
+      return c.json(
+        { status: res.status, error: errorMessageForWriteResult(res.status) },
+        statusCodeForWriteResult(res.status)
+      )
+    }
+    return c.json(res)
+  })
+
+  // -------------------------------------------------------------------------
+  // Unified RPC Gateway (All 18 Contracts)
+  // -------------------------------------------------------------------------
+
+  app.post('/api/rpc/:fn', async (c) => {
+    const fnName = c.req.param('fn')
+    if (!(fnName in rpcSchemas)) {
+      return c.json({ error: 'Unknown RPC' }, 404)
+    }
+
+    const rpc = fnName as RpcName
+    const json = await readJsonBody(c)
+    if (!json.ok) return c.json({ error: 'Invalid JSON body' }, 400)
+
+    const driver = options.getDriver(c)
+    const actor = await resolveActor(c, new AuthService(driver))
+    const kanban = new KanbanService(driver)
+
+    switch (rpc) {
+      case 'board_create': {
+        const parsed = rpcSchemas.board_create.safeParse(json.body)
+        if (!parsed.success) return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
+        return c.json({ data: await kanban.boardCreate(parsed.data, actor) })
+      }
+      case 'board_read': {
+        const parsed = rpcSchemas.board_read.safeParse(json.body)
+        if (!parsed.success) return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
+        return c.json({ data: await kanban.boardRead(parsed.data, actor) })
+      }
+      case 'board_save_cards': {
+        const parsed = rpcSchemas.board_save_cards.safeParse(json.body)
+        if (!parsed.success) return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
+        const data = await kanban.boardSaveCards(parsed.data, actor)
+        if (data === 'ok') {
+          emitBoardMutated(c, {
+            boardId: parsed.data.board_id_param,
+            actorId: actor?.id ?? null,
+            reason: 'cards_saved',
+          })
+        }
+        return c.json({ data })
+      }
+      case 'board_save_columns': {
+        const parsed = rpcSchemas.board_save_columns.safeParse(json.body)
+        if (!parsed.success) return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
+        const data = await kanban.boardSaveColumns(parsed.data, actor)
+        if (data === 'ok') {
+          emitBoardMutated(c, {
+            boardId: parsed.data.board_id_param,
+            actorId: actor?.id ?? null,
+            reason: 'columns_saved',
+          })
+        }
+        return c.json({ data })
+      }
+      case 'board_rename': {
+        const parsed = rpcSchemas.board_rename.safeParse(json.body)
+        if (!parsed.success) return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
+        const data = await kanban.boardRename(parsed.data, actor)
+        if (data === 'ok') {
+          emitBoardMutated(c, {
+            boardId: parsed.data.board_id_param,
+            actorId: actor?.id ?? null,
+            reason: 'board_renamed',
+          })
+        }
+        return c.json({ data })
+      }
+      case 'board_delete': {
+        const parsed = rpcSchemas.board_delete.safeParse(json.body)
+        if (!parsed.success) return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
+        const data = await kanban.boardDelete(parsed.data, actor)
+        if (data === 'ok') {
+          emitBoardMutated(c, {
+            boardId: parsed.data.board_id_param,
+            actorId: actor?.id ?? null,
+            reason: 'board_deleted',
+          })
+        }
+        return c.json({ data })
+      }
+      case 'board_set_password': {
+        const parsed = rpcSchemas.board_set_password.safeParse(json.body)
+        if (!parsed.success) return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
+        return c.json({ data: await kanban.boardSetPassword(parsed.data, actor) })
+      }
+      case 'board_requires_password': {
+        const parsed = rpcSchemas.board_requires_password.safeParse(json.body)
+        if (!parsed.success) return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
+        return c.json({ data: await kanban.boardRequiresPassword(parsed.data, actor) })
+      }
+      case 'board_check_password': {
+        const parsed = rpcSchemas.board_check_password.safeParse(json.body)
+        if (!parsed.success) return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
+        return c.json({ data: await kanban.boardCheckPassword(parsed.data, actor) })
+      }
+      case 'board_duplicate': {
+        const parsed = rpcSchemas.board_duplicate.safeParse(json.body)
+        if (!parsed.success) return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
+        return c.json({ data: await kanban.boardDuplicate(parsed.data, actor) })
+      }
+      case 'board_brief': {
+        const parsed = rpcSchemas.board_brief.safeParse(json.body)
+        if (!parsed.success) return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
+        return c.json({ data: await kanban.boardBrief(parsed.data, actor) })
+      }
+      case 'board_set_brief': {
+        const parsed = rpcSchemas.board_set_brief.safeParse(json.body)
+        if (!parsed.success) return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
+        const data = await kanban.boardSetBrief(parsed.data, actor)
+        if (data === 'ok') {
+          emitBoardMutated(c, {
+            boardId: parsed.data.board_id_param,
+            actorId: actor?.id ?? null,
+            reason: 'brief_updated',
+          })
+        }
+        return c.json({ data })
+      }
+      case 'board_summary': {
+        const parsed = rpcSchemas.board_summary.safeParse(json.body)
+        if (!parsed.success) return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
+        return c.json({ data: await kanban.boardSummary(parsed.data, actor) })
+      }
+      case 'board_read_shared': {
+        const parsed = rpcSchemas.board_read_shared.safeParse(json.body)
+        if (!parsed.success) return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
+        return c.json({ data: await kanban.boardReadShared(parsed.data) })
+      }
+      case 'board_view_token': {
+        const parsed = rpcSchemas.board_view_token.safeParse(json.body)
+        if (!parsed.success) return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
+        return c.json({ data: await kanban.boardViewToken(parsed.data, actor) })
+      }
+      case 'board_revoke_view_token': {
+        const parsed = rpcSchemas.board_revoke_view_token.safeParse(json.body)
+        if (!parsed.success) return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
+        return c.json({ data: await kanban.boardRevokeViewToken(parsed.data, actor) })
+      }
+      case 'cli_usage_totals': {
+        const parsed = rpcSchemas.cli_usage_totals.safeParse(json.body)
+        if (!parsed.success) return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
+        return c.json({ data: await kanban.cliUsageTotals() })
+      }
+      case 'bump_cli_check': {
+        const parsed = rpcSchemas.bump_cli_check.safeParse(json.body)
+        if (!parsed.success) return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
+        return c.json({ data: await kanban.bumpCliCheck(parsed.data) })
+      }
+    }
+  })
+
+  // -------------------------------------------------------------------------
+  // Public Stats & CLI Endpoints
+  // -------------------------------------------------------------------------
+
+  app.get('/api/stats', async (c) => {
+    const kanban = new KanbanService(options.getDriver(c))
+    const stats = await kanban.getGlobalStats()
+    return c.json(stats)
+  })
+
+  app.get('/api/cli/stats', async (c) => {
+    const kanban = new KanbanService(options.getDriver(c))
+    const env = envOf(c)
+
+    const [lastWeek, lastMonth, totals] = await Promise.all([
+      fetchNpmDownloads('last-week'),
+      fetchNpmDownloads('last-month'),
+      kanban.cliUsageTotals().catch(() => ({ total_checks: 0, checks_30d: 0 })),
+    ])
+
+    c.header('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=86400')
+    return c.json({
+      downloads: { lastWeek, lastMonth },
+      checks: { total: totals.total_checks, last30Days: totals.checks_30d },
+      latest: getCliVersionInfo(env).latest,
+    })
+  })
+
+  app.get('/api/cli/version', async (c) => {
+    const env = envOf(c)
+    const version = c.req.query('v') ?? null
+
+    if (version && CLI_VERSION_REGEX.test(version)) {
+      const kanban = new KanbanService(options.getDriver(c))
+      await kanban.bumpCliCheck({ version_param: version }).catch(() => {
+        /* non-fatal telemetry failure */
+      })
+    }
+
+    c.header('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=3600')
+    return c.json(getCliVersionInfo(env))
+  })
+
+  // -------------------------------------------------------------------------
+  // MCP Streamable HTTP Endpoint
+  // -------------------------------------------------------------------------
+
+  app.post('/mcp', async (c) => {
+    const driver = options.getDriver(c)
+    const actor = await resolveActor(c, new AuthService(driver))
+    const kanban = new KanbanService(driver)
+    const env = envOf(c)
+    const baseUrl = env.APP_BASE_URL || new URL(c.req.url).origin
+
+    const server = createMcpServer(kanban, actor, baseUrl)
+    const transport = new WebStandardStreamableHTTPServerTransport({
+      sessionIdGenerator: undefined,
+      enableJsonResponse: true,
+    })
+
+    await server.connect(transport)
+    try {
+      return await transport.handleRequest(c.req.raw)
+    } finally {
+      await server.close()
+    }
+  })
+
+  return app
+}

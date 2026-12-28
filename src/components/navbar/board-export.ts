@@ -1,5 +1,5 @@
 import { saveAs } from 'file-saver'
-import { createClient } from '@/lib/supabase/client'
+import { createClient } from '@/lib/api-client'
 import { columnRow, readBoard } from '@/lib/board-writes'
 import type { Card, Column } from '@/types'
 

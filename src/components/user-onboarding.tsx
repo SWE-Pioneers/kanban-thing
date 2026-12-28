@@ -1,12 +1,17 @@
-'use client'
-
-import { useEffect, useState } from 'react'
-import { useRouter } from 'next/navigation'
-import { createClient } from '@/lib/supabase/client'
-import { createBoard, rememberBoardPassword } from '@/lib/board-writes'
-import { Button, Input, Select } from '@/components/ui'
-import { DEFAULT_LIFESPAN_DAYS, LIFESPAN_OPTIONS, expiryDateFor } from '@/lib/board-lifespan'
+import { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import PasswordValidator from 'password-validator'
+import { createClient } from '@/lib/api-client'
+import { createBoard, rememberBoardPassword } from '@/lib/board-writes'
+import {
+  DEFAULT_LIFESPAN_DAYS,
+  LIFESPAN_OPTIONS,
+  expiryDateFor,
+  lifespanOptionLabel,
+} from '@/lib/board-lifespan'
+import { Button, Input, Select } from '@/components/ui'
+import { useAuth } from '@/contexts/auth-context'
+import type { BoardVisibility } from '@/types'
 
 const passwordSchema = new PasswordValidator()
   .min(6)
@@ -27,23 +32,17 @@ const PASSWORD_ERRORS: Record<string, string> = {
 const DEFAULT_COLUMNS = ['To Do', 'In Progress', 'Done']
 
 export default function UserOnboarding() {
+  const { user } = useAuth()
   const [boardName, setBoardName] = useState('')
   const [password, setPassword] = useState('')
   const [lifespanDays, setLifespanDays] = useState(DEFAULT_LIFESPAN_DAYS)
+  const [visibility, setVisibility] = useState<BoardVisibility>('link')
   const [nameError, setNameError] = useState('')
   const [passwordError, setPasswordError] = useState('')
   const [submitError, setSubmitError] = useState('')
   const [isCreating, setIsCreating] = useState(false)
-  const router = useRouter()
-  const supabase = createClient()
-
-  // location.search, not useSearchParams: that hook would force the form to client-render.
-  useEffect(() => {
-    window.gtag?.('event', 'page_view', {
-      page_path: '/onboarding',
-      page_search: new URLSearchParams(window.location.search).toString(),
-    })
-  }, [])
+  const navigate = useNavigate()
+  const client = useMemo(createClient, [])
 
   const validatePassword = (value: string) => {
     const failed = passwordSchema.validate(value, { list: true }) as string[]
@@ -66,14 +65,19 @@ export default function UserOnboarding() {
 
     setIsCreating(true)
     try {
-      const boardId = await createBoard(supabase, name, password, DEFAULT_COLUMNS, lifespanDays)
+      const boardId = await createBoard(
+        client,
+        name,
+        password,
+        DEFAULT_COLUMNS,
+        lifespanDays,
+        user ? visibility : undefined
+      )
 
       rememberBoardPassword(boardId, password)
       localStorage.setItem('kanban_user_id', boardId)
 
-      window.gtag?.('event', 'create_board', { board_id: boardId, board_name: name })
-
-      router.replace(`/board?id=${boardId}`)
+      navigate(`/board?id=${boardId}`, { replace: true })
     } catch (error) {
       console.error('Error creating board:', error)
       setSubmitError('Could not create the board. Please try again.')
@@ -89,7 +93,9 @@ export default function UserOnboarding() {
       >
         <h1 className="text-md font-semibold text-fg">Create your board</h1>
         <p className="mt-1 text-xs text-muted">
-          No account needed. The password is how you and your team get back in.
+          {user
+            ? `Signed in as ${user.name}. This board will be saved to your account.`
+            : 'No account needed. The password is how you and your team get back in.'}
         </p>
 
         <div className="mt-4">
@@ -150,17 +156,45 @@ export default function UserOnboarding() {
           >
             {LIFESPAN_OPTIONS.map((option) => (
               <option key={option} value={option}>
-                {option} days
+                {lifespanOptionLabel(option)}
               </option>
             ))}
           </Select>
           <p className="mt-1 min-h-4 text-xs text-subtle">
-            Expires {expiryDateFor(lifespanDays)}. Boards cannot be renewed, so export anything you
-            need to keep before then.
+            {lifespanDays === 0
+              ? 'Permanent board — never expires unless you delete it.'
+              : `Expires ${expiryDateFor(lifespanDays)}. Export or duplicate anything you need before then.`}
           </p>
         </div>
 
-        <Button type="submit" variant="primary" size="lg" className="mt-2 w-full" disabled={isCreating}>
+        {user && (
+          <div className="mt-3">
+            <label
+              htmlFor="board-visibility"
+              className="block text-xs font-medium text-muted mb-1.5"
+            >
+              Visibility
+            </label>
+            <Select
+              id="board-visibility"
+              value={visibility}
+              onChange={(e) => setVisibility(e.target.value as BoardVisibility)}
+              disabled={isCreating}
+            >
+              <option value="private">Private — only you and invited members</option>
+              <option value="link">Anyone with link &amp; password</option>
+              <option value="public">Public — open access via link</option>
+            </Select>
+          </div>
+        )}
+
+        <Button
+          type="submit"
+          variant="primary"
+          size="lg"
+          className="mt-4 w-full"
+          disabled={isCreating}
+        >
           {isCreating ? 'Creating board' : 'Create board'}
         </Button>
 

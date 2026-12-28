@@ -1,5 +1,5 @@
 import type { Dispatch, SetStateAction } from 'react'
-import { createClient } from '@/lib/supabase/client'
+import { createClient } from '@/lib/api-client'
 import { cardRow, readBoard, saveCards, writeMessage } from '@/lib/board-writes'
 import { dayToDueDate, dueDateToDay } from '@/lib/date-utils'
 import { Card, Column } from '@/types'

@@ -1,7 +1,5 @@
-"use client"
-
 import { useEffect, useState, type ReactNode } from "react"
-import Link from "next/link"
+import { Link } from "react-router-dom"
 import { motion, useReducedMotion } from "framer-motion"
 import {
   ArrowRight,
@@ -14,6 +12,7 @@ import {
 } from "lucide-react"
 import { siBluesky, siX } from "simple-icons"
 import { Button } from "@/components/ui/button"
+import { AccountMenu } from "@/components/account-menu"
 import { BrandCycle } from "@/components/brand-cycle"
 import { CliBanner } from "@/components/cli-banner"
 import { DemoBoard } from "@/components/demo-board"
@@ -80,41 +79,45 @@ function SiteHeader() {
     <header className="border-b border-subtle">
       <div className="mx-auto flex w-full max-w-4xl items-center justify-between px-6 py-4">
         <Link
-          href="/"
+          to="/"
           className="focus-ring rounded text-sm font-semibold text-fg"
         >
           KanbanThing
         </Link>
-        <nav aria-label="Main" className="flex items-center gap-4">
-          {savedBoards > 0 && (
-            <Link
-              href="/boards"
-              className="focus-ring whitespace-nowrap rounded text-sm text-muted transition-colors duration-fast hover:text-fg"
-            >
-              My boards{" "}
-              <span className="font-mono tabular-nums text-subtle">({savedBoards})</span>
-            </Link>
-          )}
+        <nav aria-label="Main" className="flex items-center gap-3 sm:gap-4">
           <Link
-            href="/guides"
+            to="/boards"
+            className="focus-ring whitespace-nowrap rounded text-sm text-muted transition-colors duration-fast hover:text-fg"
+          >
+            My boards
+            {savedBoards > 0 && (
+              <>
+                {" "}
+                <span className="font-mono tabular-nums text-subtle">({savedBoards})</span>
+              </>
+            )}
+          </Link>
+          <Link
+            to="/guides"
             className="focus-ring hidden rounded text-sm text-muted transition-colors duration-fast hover:text-fg sm:inline"
           >
             Guides
           </Link>
           <Link
-            href="/agents"
+            to="/agents"
             className="focus-ring hidden rounded text-sm text-muted transition-colors duration-fast hover:text-fg sm:inline"
           >
             AI agents
           </Link>
           <Link
-            href="/about"
+            to="/about"
             className="focus-ring hidden rounded text-sm text-muted transition-colors duration-fast hover:text-fg sm:inline"
           >
             About
           </Link>
+          <AccountMenu />
           <Button asChild size="sm">
-            <Link href="/onboarding">Create board</Link>
+            <Link to="/onboarding">Create board</Link>
           </Button>
         </nav>
       </div>
@@ -174,15 +177,15 @@ function Hero() {
         </p>
         <div className="mt-8 flex flex-wrap items-center gap-3">
           <Button asChild variant="primary" size="lg">
-            <Link href="/onboarding">Create a board</Link>
+            <Link to="/onboarding">Create a board</Link>
           </Button>
           <Button asChild variant="ghost" size="lg">
-            <Link href="/about">What it does</Link>
+            <Link to="/about">What it does</Link>
           </Button>
         </div>
 
         <Link
-          href="/agents"
+          to="/agents"
           className="focus-ring group mt-6 inline-flex items-start gap-2 rounded text-sm text-subtle transition-colors duration-fast hover:text-fg"
         >
           <BrandCycle className="size-4 shrink-0 translate-y-0.5" />
@@ -409,7 +412,7 @@ function Features() {
               anyone holding the link and the password works on the same board,
               or a{" "}
               <Link
-                href="/guides/read-only-board-links"
+                to="/guides/read-only-board-links"
                 className="focus-ring rounded underline underline-offset-4 hover:text-fg"
               >
                 read-only link
@@ -424,7 +427,7 @@ function Features() {
             <Feature icon={<Columns3 />} title="Columns and a backlog">
               Add, rename and{" "}
               <Link
-                href="/guides/kanban-columns"
+                to="/guides/kanban-columns"
                 className="focus-ring rounded underline underline-offset-4 hover:text-fg"
               >
                 reorder columns
@@ -546,7 +549,7 @@ function ClosingCta() {
             the 60 days are up.
           </p>
           <Button asChild variant="primary" size="lg" className="mt-8">
-            <Link href="/onboarding">Create a board</Link>
+            <Link to="/onboarding">Create a board</Link>
           </Button>
         </Reveal>
       </div>
@@ -595,7 +598,7 @@ function SiteFooter() {
 function FooterLink({ href, children }: { href: string; children: ReactNode }) {
   return (
     <Link
-      href={href}
+      to={href}
       className="focus-ring rounded text-xs text-muted transition-colors duration-fast hover:text-fg"
     >
       {children}

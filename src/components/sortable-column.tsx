@@ -34,8 +34,9 @@ export function SortableColumn({
   onDeleteColumn,
   ...actions
 }: SortableColumnProps) {
+  const readOnly = Boolean(actions.readOnly)
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
-    useSortable({ id: column.id, data: { type: 'column' } })
+    useSortable({ id: column.id, data: { type: 'column' }, disabled: readOnly })
 
   return (
     <section
@@ -51,15 +52,17 @@ export function SortableColumn({
       )}
     >
       <header data-column-head className="flex items-center gap-2 px-2 py-2">
-        <IconButton
-          ref={setActivatorNodeRef}
-          label={`Reorder ${column.name}`}
-          size="sm"
-          icon={<GripVertical />}
-          className="-ml-1 cursor-grab active:cursor-grabbing"
-          {...attributes}
-          {...listeners}
-        />
+        {!readOnly && (
+          <IconButton
+            ref={setActivatorNodeRef}
+            label={`Reorder ${column.name}`}
+            size="sm"
+            icon={<GripVertical />}
+            className="-ml-1 cursor-grab active:cursor-grabbing"
+            {...attributes}
+            {...listeners}
+          />
+        )}
         <h2
           data-column-name
           className="min-w-0 flex-1 truncate text-xs font-medium uppercase tracking-wide text-muted"
@@ -69,38 +72,42 @@ export function SortableColumn({
         <span data-column-count className="font-mono text-2xs tabular-nums">
           {cards.length}
         </span>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <IconButton label={`Options for ${column.name}`} size="sm" icon={<MoreHorizontal />} />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onSelect={() => onAddCard(column.id)}>
-              <Plus />
-              Add card
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => onRenameColumn(column)}>
-              <Pencil />
-              Rename
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem destructive onSelect={() => onDeleteColumn(column)}>
-              <Trash2 />
-              Delete column
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        {!readOnly && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <IconButton label={`Options for ${column.name}`} size="sm" icon={<MoreHorizontal />} />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => onAddCard(column.id)}>
+                <Plus />
+                Add card
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => onRenameColumn(column)}>
+                <Pencil />
+                Rename
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem destructive onSelect={() => onDeleteColumn(column)}>
+                <Trash2 />
+                Delete column
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </header>
 
       <CardList columnId={column.id} cards={cards} emptyLabel={emptyLabel} {...actions} />
 
-      <button
-        onClick={() => onAddCard(column.id)}
-        data-add-card-for={column.id}
-        className="touch-target focus-ring m-2 mt-0 flex items-center gap-1.5 rounded-control px-2 py-1.5 text-xs text-subtle hover:bg-surface-hover hover:text-fg"
-      >
-        <Plus className="size-3.5" />
-        Add card
-      </button>
+      {!readOnly && (
+        <button
+          onClick={() => onAddCard(column.id)}
+          data-add-card-for={column.id}
+          className="touch-target focus-ring m-2 mt-0 flex items-center gap-1.5 rounded-control px-2 py-1.5 text-xs text-subtle hover:bg-surface-hover hover:text-fg"
+        >
+          <Plus className="size-3.5" />
+          Add card
+        </button>
+      )}
     </section>
   )
 }

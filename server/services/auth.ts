@@ -1,0 +1,677 @@
+import type { AdminOtpItem, User, UserRole } from '../../shared/contracts'
+import type { SqlDriver } from '../db/sql-driver'
+import {
+  generateToken,
+  hashPassword,
+  hexToBytes,
+  sha256Hex,
+  timingSafeEqualBytes,
+  verifyPassword,
+} from '../security/crypto'
+
+export const SESSION_COOKIE_NAME = 'kt_session'
+export const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30 // 30 days
+const OTP_TTL_MS = 15 * 60 * 1000 // 15 minutes
+const OTP_MAX_ATTEMPTS = 5
+
+// Valid PBKDF2-SHA256 hash format used when an identifier does not exist to equalize login timing.
+const DUMMY_PASSWORD_HASH =
+  'pbkdf2_sha256$100000$00112233445566778899aabbccddeeff$00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff'
+
+export type AuthErrorCode =
+  | 'EMAIL_EXISTS'
+  | 'PHONE_EXISTS'
+  | 'INVALID_CREDENTIALS'
+  | 'UNAUTHORIZED'
+  | 'FORBIDDEN'
+  | 'INVALID_OTP'
+  | 'OTP_EXPIRED'
+  | 'OTP_CONSUMED'
+  | 'OTP_TOO_MANY_ATTEMPTS'
+  | 'OTP_NOT_FOUND'
+
+export class AuthError extends Error {
+  readonly code: AuthErrorCode
+  readonly status: number
+
+  constructor(code: AuthErrorCode, message: string, status: number) {
+    super(message)
+    this.name = 'AuthError'
+    this.code = code
+    this.status = status
+  }
+}
+
+export interface RegisterInput {
+  email: string
+  name: string
+  password: string
+  phone?: string | null
+}
+
+export interface RequestOtpInput {
+  email: string
+  name: string
+  phone: string
+  password: string
+}
+
+export interface VerifyOtpInput {
+  request_id: string
+  code: string
+}
+
+export interface LoginInput {
+  email?: string
+  identifier?: string
+  password: string
+}
+
+export type RequestOtpResult =
+  | { status: 'bootstrapped'; user: User; rawToken: string }
+  | { status: 'otp_sent'; request_id: string; expires_at: string; message: string }
+
+interface UserRow {
+  id: string
+  email: string
+  name: string
+  phone: string | null
+  phone_verified: number | boolean | null
+  password_hash: string
+  role: UserRole
+  created_at: string
+}
+
+interface SessionUserRow {
+  session_id: string
+  expires_at: string
+  user_id: string
+  email: string
+  name: string
+  phone: string | null
+  phone_verified: number | boolean | null
+  role: UserRole
+  created_at: string
+}
+
+interface OtpRequestRow {
+  id: string
+  phone: string
+  email: string
+  name: string
+  password_hash: string
+  code_hash: string
+  admin_code: string
+  purpose: string
+  attempts: number | string
+  expires_at: string
+  consumed_at: string | null
+  created_at: string
+}
+
+function normalizePhone(phone: string | null | undefined): string | null {
+  if (!phone) return null
+  const cleaned = phone.trim().replace(/[\s()-]+/g, '')
+  return cleaned.length > 0 ? cleaned : null
+}
+
+function mapUser(row: {
+  id: string
+  email: string
+  name: string
+  phone: string | null
+  phone_verified: number | boolean | null
+  role: UserRole
+  created_at: string
+}): User {
+  return {
+    id: row.id,
+    email: row.email,
+    name: row.name,
+    phone: row.phone ?? null,
+    phone_verified: Boolean(Number(row.phone_verified ?? 0)),
+    role: row.role,
+    created_at: row.created_at,
+  }
+}
+
+function generateSixDigitOtp(): string {
+  const max = 1_000_000
+  const limit = Math.floor(0x1_0000_0000 / max) * max
+  const buf = new Uint32Array(1)
+  let value = 0
+  do {
+    crypto.getRandomValues(buf)
+    value = buf[0]
+  } while (value >= limit)
+  return String(value % max).padStart(6, '0')
+}
+
+export class AuthService {
+  constructor(private readonly db: SqlDriver) {}
+
+  async countUsers(): Promise<number> {
+    const row = await this.db.queryOne<{ total: number | string }>(
+      'SELECT COUNT(*) AS total FROM users'
+    )
+    return Number(row?.total ?? 0)
+  }
+
+  async register(input: RegisterInput): Promise<{ user: User; rawToken: string }>
+  async register(
+    email: string,
+    name: string,
+    password: string,
+    phone?: string | null
+  ): Promise<{ user: User; rawToken: string }>
+  async register(
+    emailOrInput: string | RegisterInput,
+    nameArg?: string,
+    passwordArg?: string,
+    phoneArg?: string | null
+  ): Promise<{ user: User; rawToken: string }> {
+    const input: RegisterInput =
+      typeof emailOrInput === 'string'
+        ? {
+            email: emailOrInput,
+            name: nameArg ?? '',
+            password: passwordArg ?? '',
+            phone: phoneArg ?? null,
+          }
+        : emailOrInput
+
+    const normalizedEmail = input.email.trim().toLowerCase()
+    const normalizedName = input.name.trim()
+    const normalizedPhone = normalizePhone(input.phone)
+
+    await this.assertEmailAndPhoneAvailable(normalizedEmail, normalizedPhone)
+
+    const isFirstUser = (await this.countUsers()) === 0
+    const role: UserRole = isFirstUser ? 'admin' : 'user'
+    const phoneVerifiedInt = isFirstUser && normalizedPhone ? 1 : 0
+
+    const now = new Date().toISOString()
+    const userId = crypto.randomUUID()
+    const passwordHash = await hashPassword(input.password)
+
+    try {
+      await this.db.execute(
+        `INSERT INTO users (id, email, name, phone, phone_verified, password_hash, role, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          userId,
+          normalizedEmail,
+          normalizedName,
+          normalizedPhone,
+          phoneVerifiedInt,
+          passwordHash,
+          role,
+          now,
+        ]
+      )
+    } catch (err) {
+      throw mapUniqueConflict(err) ?? err
+    }
+
+    const rawToken = await this.createSession(userId, now)
+    const user: User = {
+      id: userId,
+      email: normalizedEmail,
+      name: normalizedName,
+      phone: normalizedPhone,
+      phone_verified: Boolean(phoneVerifiedInt),
+      role,
+      created_at: now,
+    }
+
+    return { user, rawToken }
+  }
+
+  async requestRegistrationOtp(
+    input: RequestOtpInput,
+    env?: { ADMIN_OTP_WEBHOOK_URL?: string }
+  ): Promise<RequestOtpResult> {
+    const normalizedEmail = input.email.trim().toLowerCase()
+    const normalizedName = input.name.trim()
+    const normalizedPhone = normalizePhone(input.phone)
+
+    if (!normalizedPhone) {
+      throw new AuthError('INVALID_CREDENTIALS', 'A valid phone number is required.', 400)
+    }
+
+    await this.assertEmailAndPhoneAvailable(normalizedEmail, normalizedPhone)
+
+    // First-user Admin Bootstrap: immediately create verified admin account
+    if ((await this.countUsers()) === 0) {
+      const now = new Date().toISOString()
+      const userId = crypto.randomUUID()
+      const passwordHash = await hashPassword(input.password)
+
+      try {
+        await this.db.execute(
+          `INSERT INTO users (id, email, name, phone, phone_verified, password_hash, role, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          [userId, normalizedEmail, normalizedName, normalizedPhone, 1, passwordHash, 'admin', now]
+        )
+      } catch (err) {
+        throw mapUniqueConflict(err) ?? err
+      }
+
+      const rawToken = await this.createSession(userId, now)
+      const user: User = {
+        id: userId,
+        email: normalizedEmail,
+        name: normalizedName,
+        phone: normalizedPhone,
+        phone_verified: true,
+        role: 'admin',
+        created_at: now,
+      }
+
+      return { status: 'bootstrapped', user, rawToken }
+    }
+
+    // Subsequent employee accounts require admin-mediated 6-digit OTP
+    const code = generateSixDigitOtp()
+    const passwordHash = await hashPassword(input.password)
+    const codeHash = await sha256Hex(code)
+    const now = new Date().toISOString()
+    const expiresAt = new Date(Date.now() + OTP_TTL_MS).toISOString()
+    const requestId = crypto.randomUUID()
+
+    await this.db.execute(
+      `INSERT INTO otp_requests
+        (id, phone, email, name, password_hash, code_hash, admin_code, purpose, attempts, expires_at, consumed_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
+      [
+        requestId,
+        normalizedPhone,
+        normalizedEmail,
+        normalizedName,
+        passwordHash,
+        codeHash,
+        code,
+        'register',
+        0,
+        expiresAt,
+        now,
+      ]
+    )
+
+    console.log(
+      JSON.stringify({
+        level: 'info',
+        event: 'admin_otp_issued',
+        phone: normalizedPhone,
+        email: normalizedEmail,
+        name: normalizedName,
+        code,
+        expires_at: expiresAt,
+      })
+    )
+
+    const webhookUrl = env?.ADMIN_OTP_WEBHOOK_URL?.trim()
+    if (webhookUrl) {
+      try {
+        await fetch(webhookUrl, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            text: `KanbanThing verification code for ${normalizedName} (${normalizedPhone} / ${normalizedEmail}): ${code} (expires ${expiresAt})`,
+            phone: normalizedPhone,
+            email: normalizedEmail,
+            name: normalizedName,
+            code,
+            expires_at: expiresAt,
+          }),
+          signal: AbortSignal.timeout(3000),
+        })
+      } catch {
+        // Best-effort webhook delivery; never break OTP issuance
+      }
+    }
+
+    return {
+      status: 'otp_sent',
+      request_id: requestId,
+      expires_at: expiresAt,
+      message:
+        'Verification code sent to administrator. Ask your admin for the 6-digit code to complete sign up.',
+    }
+  }
+
+  async verifyRegistrationOtp(
+    input: VerifyOtpInput
+  ): Promise<{ user: User; rawToken: string }> {
+    const row = await this.db.queryOne<OtpRequestRow>(
+      `SELECT id, phone, email, name, password_hash, code_hash, admin_code, purpose, attempts, expires_at, consumed_at, created_at
+       FROM otp_requests
+       WHERE id = ?`,
+      [input.request_id]
+    )
+
+    if (!row) {
+      throw new AuthError('OTP_NOT_FOUND', 'Verification request not found.', 400)
+    }
+
+    if (row.consumed_at !== null) {
+      throw new AuthError('OTP_CONSUMED', 'This verification code has already been used.', 400)
+    }
+
+    if (Date.parse(row.expires_at) <= Date.now()) {
+      throw new AuthError(
+        'OTP_EXPIRED',
+        'This verification code has expired. Please request a new one.',
+        400
+      )
+    }
+
+    if (Number(row.attempts) >= OTP_MAX_ATTEMPTS) {
+      throw new AuthError(
+        'OTP_TOO_MANY_ATTEMPTS',
+        'Too many invalid attempts. Please request a new verification code.',
+        400
+      )
+    }
+
+    const candidateHash = await sha256Hex(input.code.trim())
+    const candidateBytes = hexToBytes(candidateHash)
+    const expectedBytes = hexToBytes(row.code_hash)
+    const valid =
+      candidateBytes !== null &&
+      expectedBytes !== null &&
+      timingSafeEqualBytes(candidateBytes, expectedBytes)
+
+    if (!valid) {
+      await this.db.execute(
+        'UPDATE otp_requests SET attempts = attempts + 1 WHERE id = ? AND consumed_at IS NULL',
+        [row.id]
+      )
+      throw new AuthError('INVALID_OTP', 'Invalid verification code.', 400)
+    }
+
+    await this.assertEmailAndPhoneAvailable(row.email, row.phone)
+
+    const now = new Date().toISOString()
+    const consumed = await this.db.execute(
+      'UPDATE otp_requests SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL AND attempts < ?',
+      [now, row.id, OTP_MAX_ATTEMPTS]
+    )
+    if (consumed.changes === 0) {
+      throw new AuthError('OTP_CONSUMED', 'This verification code has already been used.', 400)
+    }
+
+    const userId = crypto.randomUUID()
+    try {
+      await this.db.execute(
+        `INSERT INTO users (id, email, name, phone, phone_verified, password_hash, role, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [userId, row.email, row.name, row.phone, 1, row.password_hash, 'user', now]
+      )
+    } catch (err) {
+      throw mapUniqueConflict(err) ?? err
+    }
+
+    const rawToken = await this.createSession(userId, now)
+    const user: User = {
+      id: userId,
+      email: row.email,
+      name: row.name,
+      phone: row.phone,
+      phone_verified: true,
+      role: 'user',
+      created_at: now,
+    }
+
+    return { user, rawToken }
+  }
+
+  async login(input: LoginInput): Promise<{ user: User; rawToken: string }>
+  async login(identifier: string, password: string): Promise<{ user: User; rawToken: string }>
+  async login(
+    identifierOrInput: string | LoginInput,
+    passwordArg?: string
+  ): Promise<{ user: User; rawToken: string }> {
+    const input: LoginInput =
+      typeof identifierOrInput === 'string'
+        ? { identifier: identifierOrInput, password: passwordArg ?? '' }
+        : identifierOrInput
+
+    const rawIdentifier = (input.identifier ?? input.email ?? '').trim()
+    const normalizedEmail = rawIdentifier.toLowerCase()
+    const normalizedPhone = normalizePhone(rawIdentifier) ?? ''
+
+    const row = await this.db.queryOne<UserRow>(
+      `SELECT id, email, name, phone, phone_verified, password_hash, role, created_at
+       FROM users
+       WHERE LOWER(email) = ? OR (phone IS NOT NULL AND phone = ?)`,
+      [normalizedEmail, normalizedPhone]
+    )
+
+    if (!row) {
+      // Equalize timing to avoid leaking whether an email or phone is registered.
+      await verifyPassword(input.password, DUMMY_PASSWORD_HASH)
+      throw new AuthError('INVALID_CREDENTIALS', 'Invalid email/phone or password.', 401)
+    }
+
+    const valid = await verifyPassword(input.password, row.password_hash)
+    if (!valid) {
+      throw new AuthError('INVALID_CREDENTIALS', 'Invalid email/phone or password.', 401)
+    }
+
+    const now = new Date().toISOString()
+    const rawToken = await this.createSession(row.id, now)
+    return { user: mapUser(row), rawToken }
+  }
+
+  async listAdminOtps(actor: User): Promise<AdminOtpItem[]> {
+    if (actor.role !== 'admin') {
+      throw new AuthError('FORBIDDEN', 'Admin access required.', 403)
+    }
+
+    const rows = await this.db.query<{
+      id: string
+      phone: string
+      email: string
+      name: string
+      admin_code: string
+      purpose: string
+      expires_at: string
+      consumed_at: string | null
+      created_at: string
+    }>(
+      `SELECT id, phone, email, name, admin_code, purpose, expires_at, consumed_at, created_at
+       FROM otp_requests
+       ORDER BY created_at DESC
+       LIMIT 30`
+    )
+
+    return rows.map((row) => ({
+      id: row.id,
+      phone: row.phone,
+      email: row.email,
+      name: row.name,
+      code: row.admin_code,
+      purpose: row.purpose === 'login' ? 'login' : 'register',
+      expires_at: row.expires_at,
+      consumed_at: row.consumed_at,
+      created_at: row.created_at,
+    }))
+  }
+
+  async getSessionUser(rawToken: string | null | undefined): Promise<User | null> {
+    if (!rawToken || rawToken.trim().length === 0) {
+      return null
+    }
+
+    const tokenHash = await sha256Hex(rawToken)
+    const row = await this.db.queryOne<SessionUserRow>(
+      `SELECT
+        s.id AS session_id,
+        s.expires_at AS expires_at,
+        u.id AS user_id,
+        u.email AS email,
+        u.name AS name,
+        u.phone AS phone,
+        u.phone_verified AS phone_verified,
+        u.role AS role,
+        u.created_at AS created_at
+      FROM sessions s
+      JOIN users u ON u.id = s.user_id
+      WHERE s.token_hash = ?`,
+      [tokenHash]
+    )
+
+    if (!row) {
+      return null
+    }
+
+    if (Date.parse(row.expires_at) <= Date.now()) {
+      await this.db.execute('DELETE FROM sessions WHERE id = ?', [row.session_id])
+      return null
+    }
+
+    return mapUser({
+      id: row.user_id,
+      email: row.email,
+      name: row.name,
+      phone: row.phone,
+      phone_verified: row.phone_verified,
+      role: row.role,
+      created_at: row.created_at,
+    })
+  }
+
+  async logout(rawToken: string | null | undefined): Promise<void> {
+    if (!rawToken || rawToken.trim().length === 0) {
+      return
+    }
+    const tokenHash = await sha256Hex(rawToken)
+    await this.db.execute('DELETE FROM sessions WHERE token_hash = ?', [tokenHash])
+  }
+
+  private async assertEmailAndPhoneAvailable(
+    normalizedEmail: string,
+    normalizedPhone: string | null
+  ): Promise<void> {
+    const existingEmail = await this.db.queryOne<{ id: string }>(
+      'SELECT id FROM users WHERE LOWER(email) = ?',
+      [normalizedEmail]
+    )
+    if (existingEmail) {
+      throw new AuthError('EMAIL_EXISTS', 'An account with this email already exists.', 409)
+    }
+
+    if (normalizedPhone) {
+      const existingPhone = await this.db.queryOne<{ id: string }>(
+        'SELECT id FROM users WHERE phone = ?',
+        [normalizedPhone]
+      )
+      if (existingPhone) {
+        throw new AuthError(
+          'PHONE_EXISTS',
+          'An account with this phone number already exists.',
+          409
+        )
+      }
+    }
+  }
+
+  private async createSession(userId: string, nowIso: string): Promise<string> {
+    const rawToken = generateToken(32)
+    const tokenHash = await sha256Hex(rawToken)
+    const sessionId = crypto.randomUUID()
+    const expiresAt = new Date(Date.now() + SESSION_TTL_SECONDS * 1000).toISOString()
+
+    await this.db.execute(
+      'INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)',
+      [sessionId, userId, tokenHash, expiresAt, nowIso]
+    )
+
+    return rawToken
+  }
+}
+
+function isUniqueConstraintError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false
+  const record = err as { code?: unknown; message?: unknown }
+  if (record.code === '23505' || record.code === 'SQLITE_CONSTRAINT_UNIQUE') {
+    return true
+  }
+  const msg = typeof record.message === 'string' ? record.message : ''
+  return /unique constraint failed|duplicate key value violates unique constraint/i.test(msg)
+}
+
+function mapUniqueConflict(err: unknown): AuthError | null {
+  if (!isUniqueConstraintError(err)) return null
+  const msg =
+    err && typeof err === 'object' && typeof (err as { message?: unknown }).message === 'string'
+      ? (err as { message: string }).message
+      : ''
+  if (/phone/i.test(msg)) {
+    return new AuthError('PHONE_EXISTS', 'An account with this phone number already exists.', 409)
+  }
+  return new AuthError('EMAIL_EXISTS', 'An account with this email already exists.', 409)
+}
+
+function isHttpsRequest(requestUrl: string, forwardedProto?: string | null): boolean {
+  if (forwardedProto) {
+    const first = forwardedProto.split(',')[0]?.trim().toLowerCase()
+    if (first === 'https') return true
+  }
+  try {
+    return new URL(requestUrl).protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+export function buildSessionCookie(
+  rawToken: string,
+  requestUrl: string,
+  forwardedProto?: string | null
+): string {
+  const parts = [
+    `${SESSION_COOKIE_NAME}=${rawToken}`,
+    'HttpOnly',
+    'SameSite=Lax',
+    'Path=/',
+    `Max-Age=${SESSION_TTL_SECONDS}`,
+  ]
+  if (isHttpsRequest(requestUrl, forwardedProto)) {
+    parts.push('Secure')
+  }
+  return parts.join('; ')
+}
+
+export function buildClearSessionCookie(
+  requestUrl: string,
+  forwardedProto?: string | null
+): string {
+  const parts = [
+    `${SESSION_COOKIE_NAME}=`,
+    'HttpOnly',
+    'SameSite=Lax',
+    'Path=/',
+    'Max-Age=0',
+  ]
+  if (isHttpsRequest(requestUrl, forwardedProto)) {
+    parts.push('Secure')
+  }
+  return parts.join('; ')
+}
+
+export function parseSessionCookie(cookieHeader: string | null | undefined): string | null {
+  if (!cookieHeader) return null
+  const pairs = cookieHeader.split(';')
+  for (const pair of pairs) {
+    const eqIndex = pair.indexOf('=')
+    if (eqIndex === -1) continue
+    const name = pair.slice(0, eqIndex).trim()
+    if (name === SESSION_COOKIE_NAME) {
+      const value = pair.slice(eqIndex + 1).trim()
+      return value.length > 0 ? value : null
+    }
+  }
+  return null
+}

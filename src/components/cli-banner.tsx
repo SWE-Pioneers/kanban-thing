@@ -1,7 +1,5 @@
-"use client"
-
 import { useEffect, useSyncExternalStore } from "react"
-import Link from "next/link"
+import { Link } from "react-router-dom"
 import { ArrowRight, Terminal, X } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { IconButton } from "@/components/ui/icon-button"
@@ -87,7 +85,7 @@ export function CliBanner() {
       <CopyRow label="MCP" value={MCP_URL} />
 
       <Link
-        href="/cli"
+        to="/cli"
         className="focus-ring mt-3 inline-flex items-center gap-1 rounded text-sm text-accent transition-colors duration-fast hover:text-accent-hover"
       >
         Read the docs

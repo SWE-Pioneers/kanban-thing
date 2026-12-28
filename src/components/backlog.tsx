@@ -38,14 +38,16 @@ export default function Backlog({ columnId, cards, emptyLabel, onAddCard, ...act
 
       <CardList columnId={columnId} cards={cards} emptyLabel={emptyLabel} {...actions} />
 
-      <button
-        onClick={() => onAddCard(columnId)}
-        data-add-card-for={columnId}
-        className="touch-target focus-ring m-2 mt-0 flex items-center gap-1.5 rounded-control px-2 py-1.5 text-xs text-subtle hover:bg-surface-hover hover:text-fg"
-      >
-        <Plus className="size-3.5" />
-        Add card
-      </button>
+      {!actions.readOnly && (
+        <button
+          onClick={() => onAddCard(columnId)}
+          data-add-card-for={columnId}
+          className="touch-target focus-ring m-2 mt-0 flex items-center gap-1.5 rounded-control px-2 py-1.5 text-xs text-subtle hover:bg-surface-hover hover:text-fg"
+        >
+          <Plus className="size-3.5" />
+          Add card
+        </button>
+      )}
     </section>
   )
 }

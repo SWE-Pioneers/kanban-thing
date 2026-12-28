@@ -1,14 +1,14 @@
-'use client'
-
 import {
   CalendarClock,
   Copy,
   Download,
+  History,
   Lock,
   MoreHorizontal,
   Palette,
   Pencil,
   Trash2,
+  Users,
 } from 'lucide-react'
 import {
   DropdownMenu,
@@ -20,7 +20,11 @@ import {
 } from '@/components/ui'
 
 interface BoardMenuProps {
+  canEdit?: boolean
+  canManage?: boolean
   onAppearance: () => void
+  onHistory?: () => void
+  onAccess?: () => void
   onRename: () => void
   onDuplicate: () => void
   onSetPassword: () => void
@@ -33,7 +37,11 @@ interface BoardMenuProps {
 }
 
 export function BoardMenu({
+  canEdit = true,
+  canManage = canEdit,
   onAppearance,
+  onHistory,
+  onAccess,
   onRename,
   onDuplicate,
   onSetPassword,
@@ -54,19 +62,37 @@ export function BoardMenu({
           <Palette />
           Appearance
         </DropdownMenuItem>
+        {onHistory && (
+          <DropdownMenuItem onSelect={onHistory}>
+            <History />
+            Board history
+          </DropdownMenuItem>
+        )}
+        {onAccess && (
+          <DropdownMenuItem onSelect={onAccess}>
+            <Users />
+            Access &amp; members
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={onRename}>
-          <Pencil />
-          Rename board
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={onDuplicate}>
-          <Copy />
-          Duplicate board…
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={onSetPassword}>
-          <Lock />
-          Board password
-        </DropdownMenuItem>
+        {canEdit && (
+          <>
+            <DropdownMenuItem onSelect={onRename}>
+              <Pencil />
+              Rename board
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={onDuplicate}>
+              <Copy />
+              Duplicate board…
+            </DropdownMenuItem>
+            {canManage && (
+              <DropdownMenuItem onSelect={onSetPassword}>
+                <Lock />
+                Board password
+              </DropdownMenuItem>
+            )}
+          </>
+        )}
         {canLock && (
           <DropdownMenuItem onSelect={onLock}>
             <Lock />
@@ -86,11 +112,15 @@ export function BoardMenu({
           <Download />
           Export as CSV
         </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem destructive onSelect={onDelete}>
-          <Trash2 />
-          Delete board
-        </DropdownMenuItem>
+        {canManage && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem destructive onSelect={onDelete}>
+              <Trash2 />
+              Delete board
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   )

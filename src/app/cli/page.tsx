@@ -1,20 +1,13 @@
 import type { ReactNode } from "react"
-import type { Metadata } from "next"
-import Link from "next/link"
-import { baseUrl, generateMetadata } from "@/lib/metadata"
+import { Link } from "react-router-dom"
+import { baseUrl } from "@/lib/metadata"
+import { useDocumentTitle } from "@/hooks/use-document-title"
 import { Button } from "@/components/ui/button"
 import { CliStats } from "@/components/cli-stats"
 import { CliTable } from "@/components/cli-table"
 import { CodeBlock } from "@/components/code-block"
 import { McpClients } from "@/components/mcp-clients"
 import { PageNav } from "@/components/page-nav"
-
-export const metadata: Metadata = generateMetadata({
-  title: "Kanban Board CLI and MCP Server",
-  description:
-    "kanbanthing is a command line client for KanbanThing. Create boards and add, list and move cards from a shell, or point an AI agent at the hosted MCP server.",
-  path: "/cli",
-})
 
 const structuredData = {
   "@context": "https://schema.org",
@@ -88,6 +81,7 @@ const EXIT_CODES: [string, string][] = [
 ]
 
 export default function CliPage() {
+  useDocumentTitle("Kanban Board CLI and MCP Server | KanbanThing")
   return (
     <div className="min-h-screen bg-canvas">
       <script
@@ -97,13 +91,13 @@ export default function CliPage() {
       <header className="border-b border-subtle">
         <div className="mx-auto flex w-full max-w-5xl items-center justify-between px-6 py-4">
           <Link
-            href="/"
+            to="/"
             className="focus-ring rounded text-sm font-semibold text-fg"
           >
             KanbanThing
           </Link>
           <Button asChild size="sm">
-            <Link href="/onboarding">Create board</Link>
+            <Link to="/onboarding">Create board</Link>
           </Button>
         </div>
       </header>
@@ -169,7 +163,7 @@ kanban mv "Write the spec" Done`}</CodeBlock>
               <p className="mt-4 text-md text-muted">
                 There is an{" "}
                 <Link
-                  href="/agents"
+                  to="/agents"
                   className="focus-ring rounded text-accent underline underline-offset-4"
                 >
                   installable skill and a longer setup guide for agents
@@ -229,7 +223,7 @@ kanban ls --json`}</CodeBlock>
             </Section>
 
             <Button asChild variant="ghost" className="mt-10">
-              <Link href="/">Back to home</Link>
+              <Link to="/">Back to home</Link>
             </Button>
           </div>
         </div>

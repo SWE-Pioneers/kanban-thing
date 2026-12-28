@@ -31,6 +31,13 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.example
+.dev.vars
+
+# build & local runtime state
+/dist/
+/.wrangler/
+/data/
 
 # vercel
 .vercel
@@ -42,6 +49,7 @@ next-env.d.ts
 *.sql
 !db/*.sql
 !db/tests/**/*.sql
+!migrations/**/*.sql
 
 metadata.json
 src/lib/supabase/add_board_password.sql

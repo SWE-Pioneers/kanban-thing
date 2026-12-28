@@ -1,0 +1,582 @@
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { z } from 'zod'
+import type { Card, Column, User, WriteResult } from '../../shared/contracts'
+import type { KanbanService } from '../services/kanban'
+
+const DEFAULT_COLUMNS = ['To Do', 'In Progress', 'Done']
+
+/** 32 characters exactly, so the byte-to-character mapping carries no modulo bias. */
+const PASSWORD_ALPHABET = 'abcdefghjkmnopqrstuvwxyz23456789'
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+function generatedPassword(): string {
+  return Array.from(
+    crypto.getRandomValues(new Uint8Array(12)),
+    (byte) => PASSWORD_ALPHABET[byte % PASSWORD_ALPHABET.length]
+  ).join('')
+}
+
+function dayToDueDate(day: string): string {
+  return `${day}T00:00:00.000Z`
+}
+
+function isRealDay(day: string): boolean {
+  const [year, month, date] = day.split('-').map(Number)
+  const parsed = new Date(Date.UTC(year, month - 1, date))
+  return (
+    parsed.getUTCFullYear() === year &&
+    parsed.getUTCMonth() === month - 1 &&
+    parsed.getUTCDate() === date
+  )
+}
+
+export function parseBoardId(value: string): string | null {
+  const trimmed = value.trim()
+  if (UUID_REGEX.test(trimmed)) return trimmed.toLowerCase()
+
+  const fromUrl = trimmed.match(/[?&]id=([^&#\s]+)/)?.[1]
+  return fromUrl && UUID_REGEX.test(fromUrl) ? fromUrl.toLowerCase() : null
+}
+
+function publicCard(card: Card) {
+  return {
+    id: card.id,
+    column_id: card.column_id,
+    title: card.title,
+    description: card.description ?? null,
+    color: card.color ?? null,
+    due_date: card.due_date ?? null,
+    position: card.position,
+    created_at: card.created_at,
+  }
+}
+
+function publicColumn(column: Column) {
+  return {
+    id: column.id,
+    name: column.name,
+    position: column.position,
+  }
+}
+
+function publicBoard(
+  board: {
+    id: string
+    name: string
+    created_at: string
+    expires_at: string | null
+    requires_password: boolean
+  },
+  baseUrl: string
+) {
+  const normalizedBase = baseUrl.replace(/\/+$/, '')
+  return {
+    id: board.id,
+    name: board.name,
+    created_at: board.created_at,
+    expires_at: board.expires_at,
+    requires_password: board.requires_password,
+    url: `${normalizedBase}/board?id=${board.id}`,
+  }
+}
+
+function findColumn(columns: Column[], ref: string): Column | null {
+  const wanted = ref.trim().toLowerCase()
+  return (
+    columns.find((column) => column.id.toLowerCase() === wanted) ??
+    columns.find((column) => column.name.toLowerCase() === wanted) ??
+    null
+  )
+}
+
+function nextPosition(cards: Card[], columnId: string): number {
+  return cards
+    .filter((card) => card.column_id === columnId)
+    .reduce((next, card) => Math.max(next, card.position + 1), 0)
+}
+
+const boardIdInput = z
+  .string()
+  .min(1)
+  .max(300)
+  .describe('The board UUID, or the board URL the user shared. Never invent one.')
+
+const passwordInput = z
+  .string()
+  .max(100)
+  .describe('The board password, if the board is protected.')
+
+const columnRefInput = z.string().trim().min(1).max(100)
+const cardIdInput = z.string().regex(UUID_REGEX, 'card_id must be a UUID')
+const cardTitleInput = z.string().trim().min(1).max(200)
+const cardDescriptionInput = z.string().max(4000)
+
+const dueDateInput = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'due_date must be YYYY-MM-DD')
+  .refine(isRealDay, 'due_date is not a real calendar day')
+
+const colorInput = z.string().regex(/^#[0-9a-f]{6}$/i, 'color must be a #rrggbb hex colour')
+const limitInput = z.number().int().min(1).max(200)
+
+const boardArgs = { board_id: boardIdInput, password: passwordInput.optional() }
+
+const result = (payload: Record<string, unknown>) => ({
+  content: [{ type: 'text' as const, text: JSON.stringify(payload, null, 2) }],
+  structuredContent: payload,
+})
+
+class McpUserError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'McpUserError'
+  }
+}
+
+function safeTool<TArgs, TResult>(
+  handler: (args: TArgs) => Promise<TResult>
+): (args: TArgs) => Promise<TResult> {
+  return async (args: TArgs) => {
+    try {
+      return await handler(args)
+    } catch (err) {
+      if (err instanceof McpUserError) {
+        throw err
+      }
+      console.error(
+        JSON.stringify({
+          level: 'error',
+          source: 'mcp',
+          message: err instanceof Error ? err.message : 'Unknown error',
+        })
+      )
+      throw new Error('Internal server error')
+    }
+  }
+}
+
+function accessError(status: Exclude<WriteResult, 'ok'>): Error {
+  if (status === 'not_found') {
+    return new McpUserError('No board with that id. It may have expired and been deleted.')
+  }
+  if (status === 'forbidden') {
+    return new McpUserError('You do not have permission to access or modify this board.')
+  }
+  return new McpUserError(
+    'This board is password protected. Supply the current board password as `password`.'
+  )
+}
+
+function columnOrThrow(columns: Column[], ref: string): Column {
+  const column = findColumn(columns, ref)
+  if (column) return column
+  throw new McpUserError(
+    `No column "${ref}" on this board. Columns: ${columns.map((entry) => entry.name).join(', ')}`
+  )
+}
+
+function cardOrThrow(cards: Card[], cardId: string): Card {
+  const card = cards.find((entry) => entry.id === cardId)
+  if (card) return card
+  throw new McpUserError('No card with that id on this board. Call list_cards for the current ids.')
+}
+
+function writtenOrThrow(write: WriteResult): void {
+  if (write !== 'ok') throw accessError(write)
+}
+
+export function createMcpServer(
+  kanban: KanbanService,
+  actor: User | null = null,
+  baseUrl: string = 'http://localhost:8787'
+): McpServer {
+  const server = new McpServer(
+    { name: 'kanbanthing', version: '1.0.0' },
+    {
+      instructions:
+        'Drive a KanbanThing board. Every tool needs a board_id the user supplied - either a board UUID or a board URL. Ask the user for the link rather than guessing. Boards with a password need it passed as `password` on every call.',
+    }
+  )
+
+  const loadBoard = async ({ board_id, password }: { board_id: string; password?: string }) => {
+    const boardId = parseBoardId(board_id)
+    if (!boardId) throw new McpUserError('board_id must be a board UUID or a KanbanThing board URL.')
+
+    const read = await kanban.boardRead(
+      { board_id_param: boardId, password_attempt: password ?? '', include_history: false },
+      actor
+    )
+    if (read.status !== 'ok') throw accessError(read.status)
+
+    return { boardId, board: read.board, columns: read.columns, cards: read.cards }
+  }
+
+  server.registerTool(
+    'create_board',
+    {
+      title: 'Create a Kanban board',
+      description:
+        'Create a new KanbanThing board and return its id, shareable URL and password. Every anonymous board is password protected: pass `password` to choose one, otherwise a random password is generated and returned. Pass lifespan_days=0 (default) for a permanent board.',
+      inputSchema: {
+        name: z.string().trim().min(1).max(100).describe('Board name shown to everyone.'),
+        password: passwordInput
+          .optional()
+          .describe('Board password. A random one is generated and returned if omitted.'),
+        columns: z
+          .array(columnRefInput)
+          .max(10)
+          .optional()
+          .describe(`Columns left to right after Backlog. Defaults to ${DEFAULT_COLUMNS.join(', ')}.`),
+        lifespan_days: z
+          .number()
+          .int()
+          .min(0)
+          .max(3650)
+          .optional()
+          .describe('Days until the board expires, or 0 for permanent (default).'),
+      },
+      annotations: {
+        title: 'Create a Kanban board',
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    safeTool(async ({ name, password, columns, lifespan_days }) => {
+      const boardPassword = password ?? generatedPassword()
+      const boardId = await kanban.boardCreate(
+        {
+          name_param: name,
+          password_param: boardPassword,
+          extra_columns: columns ?? DEFAULT_COLUMNS,
+          days_param: lifespan_days ?? 0,
+        },
+        actor
+      )
+      const board = await kanban.boardRead(
+        { board_id_param: boardId, password_attempt: boardPassword, include_history: false },
+        actor
+      )
+      if (board.status !== 'ok') {
+        throw new McpUserError('The board was created but could not be read back.')
+      }
+
+      return result({
+        board: publicBoard(board.board, baseUrl),
+        password: boardPassword,
+        columns: board.columns.map(publicColumn),
+      })
+    })
+  )
+
+  server.registerTool(
+    'get_board',
+    {
+      title: 'Get a board',
+      description:
+        'Read a board by id: its name, expiry, columns and how many cards each column holds.',
+      inputSchema: boardArgs,
+      annotations: {
+        title: 'Get a board',
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    safeTool(async (args) => {
+      const board = await loadBoard(args)
+      return result({
+        board: publicBoard(board.board, baseUrl),
+        columns: board.columns.map((column) => ({
+          ...publicColumn(column),
+          card_count: board.cards.filter((card) => card.column_id === column.id).length,
+        })),
+      })
+    })
+  )
+
+  server.registerTool(
+    'list_columns',
+    {
+      title: 'List columns',
+      description: 'List the columns on a board, left to right, with their ids.',
+      inputSchema: boardArgs,
+      annotations: {
+        title: 'List columns',
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    safeTool(async (args) => {
+      const board = await loadBoard(args)
+      return result({ columns: board.columns.map(publicColumn) })
+    })
+  )
+
+  server.registerTool(
+    'list_cards',
+    {
+      title: 'List cards',
+      description: 'List the cards on a board, optionally only those in one column.',
+      inputSchema: {
+        ...boardArgs,
+        column: columnRefInput.optional().describe('Column name or id. Omit for every column.'),
+        limit: limitInput.optional().describe('Maximum cards to return. Defaults to 100.'),
+      },
+      annotations: {
+        title: 'List cards',
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    safeTool(async ({ column, limit, ...args }) => {
+      const board = await loadBoard(args)
+      const wanted = column ? columnOrThrow(board.columns, column) : null
+      const cards = board.cards.filter((card) => !wanted || card.column_id === wanted.id)
+
+      return result({
+        total: cards.length,
+        cards: cards.slice(0, limit ?? 100).map(publicCard),
+      })
+    })
+  )
+
+  server.registerTool(
+    'create_card',
+    {
+      title: 'Create a card',
+      description: 'Add a card to a column on a board. Lands in Backlog when no column is given.',
+      inputSchema: {
+        ...boardArgs,
+        title: cardTitleInput.describe('Card title.'),
+        column: columnRefInput.optional().describe('Column name or id. Defaults to Backlog.'),
+        description: cardDescriptionInput.optional(),
+        due_date: dueDateInput.optional().describe('Due day as YYYY-MM-DD.'),
+        color: colorInput.optional().describe('Card colour as #rrggbb.'),
+      },
+      annotations: {
+        title: 'Create a card',
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    safeTool(async ({ title, column, description, due_date, color, ...args }) => {
+      const board = await loadBoard(args)
+      const target = columnOrThrow(board.columns, column ?? 'Backlog')
+
+      const card = {
+        id: crypto.randomUUID(),
+        column_id: target.id,
+        title,
+        description: description ?? null,
+        color: color ?? null,
+        due_date: due_date ? dayToDueDate(due_date) : null,
+        position: nextPosition(board.cards, target.id),
+      }
+
+      writtenOrThrow(
+        await kanban.boardSaveCards(
+          {
+            board_id_param: board.boardId,
+            password_attempt: args.password ?? '',
+            cards_param: [card],
+            delete_ids: [],
+          },
+          actor
+        )
+      )
+
+      return result({ card, column: target.name })
+    })
+  )
+
+  server.registerTool(
+    'move_card',
+    {
+      title: 'Move a card',
+      description: 'Move a card to another column on the same board, at the end of that column.',
+      inputSchema: {
+        ...boardArgs,
+        card_id: cardIdInput.describe('Card id from list_cards.'),
+        column: columnRefInput.describe('Destination column name or id.'),
+      },
+      annotations: {
+        title: 'Move a card',
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    safeTool(async ({ card_id, column, ...args }) => {
+      const board = await loadBoard(args)
+      const card = cardOrThrow(board.cards, card_id)
+      const target = columnOrThrow(board.columns, column)
+
+      if (card.column_id === target.id) {
+        return result({ card: publicCard(card), column: target.name, moved: false })
+      }
+
+      const moved = {
+        ...publicCard(card),
+        column_id: target.id,
+        position: nextPosition(board.cards, target.id),
+      }
+      writtenOrThrow(
+        await kanban.boardSaveCards(
+          {
+            board_id_param: board.boardId,
+            password_attempt: args.password ?? '',
+            cards_param: [moved],
+            delete_ids: [],
+          },
+          actor
+        )
+      )
+
+      return result({ card: moved, column: target.name, moved: true })
+    })
+  )
+
+  server.registerTool(
+    'update_card',
+    {
+      title: 'Update a card',
+      description:
+        'Change a card title, description, due date or colour. Pass null to clear a field. Use move_card to change column.',
+      inputSchema: {
+        ...boardArgs,
+        card_id: cardIdInput.describe('Card id from list_cards.'),
+        title: cardTitleInput.optional(),
+        description: cardDescriptionInput.nullable().optional(),
+        due_date: dueDateInput.nullable().optional().describe('Due day as YYYY-MM-DD, or null.'),
+        color: colorInput.nullable().optional().describe('Card colour as #rrggbb, or null.'),
+      },
+      annotations: {
+        title: 'Update a card',
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    safeTool(async ({ card_id, title, description, due_date, color, ...args }) => {
+      const edits = { title, description, due_date, color }
+      if (Object.values(edits).every((value) => value === undefined)) {
+        throw new McpUserError('Pass at least one of title, description, due_date or color.')
+      }
+
+      const board = await loadBoard(args)
+      const card = cardOrThrow(board.cards, card_id)
+
+      const updated = {
+        ...publicCard(card),
+        title: title ?? card.title,
+        description: description === undefined ? card.description : description,
+        color: color === undefined ? card.color : color,
+        due_date: due_date === undefined ? card.due_date : due_date && dayToDueDate(due_date),
+      }
+      writtenOrThrow(
+        await kanban.boardSaveCards(
+          {
+            board_id_param: board.boardId,
+            password_attempt: args.password ?? '',
+            cards_param: [updated],
+            delete_ids: [],
+          },
+          actor
+        )
+      )
+
+      return result({ card: updated })
+    })
+  )
+
+  server.registerTool(
+    'delete_card',
+    {
+      title: 'Delete a card',
+      description: 'Permanently delete a card from a board. This cannot be undone.',
+      inputSchema: { ...boardArgs, card_id: cardIdInput.describe('Card id from list_cards.') },
+      annotations: {
+        title: 'Delete a card',
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    safeTool(async ({ card_id, ...args }) => {
+      const board = await loadBoard(args)
+      const card = cardOrThrow(board.cards, card_id)
+
+      writtenOrThrow(
+        await kanban.boardSaveCards(
+          {
+            board_id_param: board.boardId,
+            password_attempt: args.password ?? '',
+            cards_param: [],
+            delete_ids: [card.id],
+          },
+          actor
+        )
+      )
+
+      return result({ deleted: { id: card.id, title: card.title } })
+    })
+  )
+
+  server.registerTool(
+    'get_board_history',
+    {
+      title: 'Get board history',
+      description: 'Read the audit event history of a board (creations, moves, updates, deletions).',
+      inputSchema: {
+        ...boardArgs,
+        limit: limitInput.optional().describe('Maximum events to return (1-200). Defaults to 50.'),
+        before: z
+          .string()
+          .optional()
+          .describe('ISO-8601 timestamp cursor to paginate older events.'),
+      },
+      annotations: {
+        title: 'Get board history',
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    safeTool(async ({ board_id, password, limit, before }) => {
+      const boardId = parseBoardId(board_id)
+      if (!boardId) {
+        throw new McpUserError('board_id must be a board UUID or a KanbanThing board URL.')
+      }
+
+      const history = await kanban.getBoardHistory(
+        boardId,
+        actor,
+        password ?? '',
+        limit ?? 50,
+        before
+      )
+      if (history.status !== 'ok') throw accessError(history.status)
+
+      return result({
+        events: history.events,
+        hasMore: history.hasMore,
+      })
+    })
+  )
+
+  return server
+}

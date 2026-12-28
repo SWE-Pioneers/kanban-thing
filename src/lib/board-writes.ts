@@ -1,9 +1,7 @@
-import type { createClient } from '@/lib/supabase/client'
-import type { BoardRead, Card, Column } from '@/types'
+import type { ApiClient } from '@/lib/api-client'
+import type { BoardRead, BoardVisibility, Card, CardRowInput, Column, WriteResult } from '@/types'
 
-type SupabaseClient = ReturnType<typeof createClient>
-
-export type WriteResult = 'ok' | 'wrong_password' | 'not_found'
+export type { WriteResult }
 
 const passwordKey = (boardId: string) => `board_password_${boardId}`
 const accessKey = (boardId: string) => `board_access_${boardId}`
@@ -116,34 +114,38 @@ export const writeMessage = (result: WriteResult, fallback: string) => {
     return 'The board password is no longer correct. Reload the board and unlock it again.'
   }
   if (result === 'not_found') return 'This board no longer exists.'
+  if (result === 'forbidden') return 'You do not have permission to edit this board.'
   return fallback
 }
 
 const call = async (
-  supabase: SupabaseClient,
+  client: ApiClient,
   fn: string,
   args: Record<string, unknown>
 ): Promise<WriteResult> => {
-  const { data, error } = await supabase.rpc(fn, args)
+  const { data, error } = await client.rpc(fn, args)
   if (error) throw error
   return data as WriteResult
 }
 
-type CardRow = Pick<
-  Card,
-  'id' | 'column_id' | 'title' | 'description' | 'color' | 'due_date' | 'position'
->
+type CardRow = CardRowInput
 type ColumnRow = Pick<Column, 'id' | 'name' | 'position'>
 
-export const cardRow = (card: Card): CardRow => ({
-  id: card.id,
-  column_id: card.column_id,
-  title: card.title,
-  description: card.description ?? null,
-  color: card.color ?? null,
-  due_date: card.due_date ?? null,
-  position: card.position,
-})
+export const cardRow = (card: Card): CardRow => {
+  const row: CardRow = {
+    id: card.id,
+    column_id: card.column_id,
+    title: card.title,
+    description: card.description ?? null,
+    color: card.color ?? null,
+    due_date: card.due_date ?? null,
+    position: card.position,
+  }
+  if (card.assignees !== undefined) row.assignees = card.assignees
+  if (card.links !== undefined) row.links = card.links
+  if (card.images !== undefined) row.images = card.images
+  return row
+}
 
 export const columnRow = (column: Column): ColumnRow => ({
   id: column.id,
@@ -152,11 +154,11 @@ export const columnRow = (column: Column): ColumnRow => ({
 })
 
 export const readBoard = async (
-  supabase: SupabaseClient,
+  client: ApiClient,
   boardId: string,
   includeHistory = false
 ): Promise<BoardRead> => {
-  const { data, error } = await supabase.rpc('board_read', {
+  const { data, error } = await client.rpc('board_read', {
     board_id_param: boardId,
     password_attempt: boardPassword(boardId),
     include_history: includeHistory,
@@ -166,12 +168,12 @@ export const readBoard = async (
 }
 
 export const saveCards = (
-  supabase: SupabaseClient,
+  client: ApiClient,
   boardId: string,
   cards: CardRow[],
   deleteIds: string[] = []
 ) =>
-  call(supabase, 'board_save_cards', {
+  call(client, 'board_save_cards', {
     board_id_param: boardId,
     password_attempt: boardPassword(boardId),
     cards_param: cards,
@@ -179,56 +181,60 @@ export const saveCards = (
   })
 
 export const saveColumns = (
-  supabase: SupabaseClient,
+  client: ApiClient,
   boardId: string,
   columns: ColumnRow[],
   deleteIds: string[] = []
 ) =>
-  call(supabase, 'board_save_columns', {
+  call(client, 'board_save_columns', {
     board_id_param: boardId,
     password_attempt: boardPassword(boardId),
     columns_param: columns,
     delete_ids: deleteIds,
   })
 
-export const renameBoard = (supabase: SupabaseClient, boardId: string, name: string) =>
-  call(supabase, 'board_rename', {
+export const renameBoard = (client: ApiClient, boardId: string, name: string) =>
+  call(client, 'board_rename', {
     board_id_param: boardId,
     password_attempt: boardPassword(boardId),
     new_name: name,
   })
 
-export const deleteBoard = (supabase: SupabaseClient, boardId: string) =>
-  call(supabase, 'board_delete', {
+export const deleteBoard = (client: ApiClient, boardId: string) =>
+  call(client, 'board_delete', {
     board_id_param: boardId,
     password_attempt: boardPassword(boardId),
   })
 
 export const setBoardPassword = (
-  supabase: SupabaseClient,
+  client: ApiClient,
   boardId: string,
   currentPassword: string,
   newPassword: string
 ) =>
-  call(supabase, 'board_set_password', {
+  call(client, 'board_set_password', {
     board_id_param: boardId,
     current_password: currentPassword,
     new_password: newPassword,
   })
 
 export const createBoard = async (
-  supabase: SupabaseClient,
+  client: ApiClient,
   name: string,
   password: string,
   extraColumns: string[],
-  days: number
+  days = 0,
+  visibility?: BoardVisibility
 ): Promise<string> => {
-  const { data, error } = await supabase.rpc('board_create', {
+  const args: Record<string, unknown> = {
     name_param: name,
     password_param: password || null,
     extra_columns: extraColumns,
     days_param: days,
-  })
+  }
+  if (visibility) args.visibility_param = visibility
+
+  const { data, error } = await client.rpc('board_create', args)
   if (error || !data) throw error ?? new Error('Board creation failed')
   return data as string
 }

@@ -1,15 +1,32 @@
 'use client'
 
-import { Pencil, Trash2 } from 'lucide-react'
+import { format } from 'date-fns'
+import { ExternalLink, Link2, Pencil, Trash2, User, Users } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import { Badge, Button, Modal, ModalFooter } from '@/components/ui'
 import { formatDueDate, isDueSoon } from '@/lib/date-utils'
 import { parseChecklist, toggleChecklistItem, withoutChecklist } from '@/lib/checklist'
 import type { Card } from '@/types'
 
+function initialsFor(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean)
+  if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase()
+  return (parts[0] ?? '?').slice(0, 2).toUpperCase()
+}
+
+function isSafeHttpUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
 interface CardDetailProps {
   card: Card
   columnName: string
+  readOnly?: boolean
   onClose: () => void
   onEdit: (card: Card) => void
   onDelete: (card: Card) => void
@@ -19,6 +36,7 @@ interface CardDetailProps {
 export default function CardDetail({
   card,
   columnName,
+  readOnly = false,
   onClose,
   onEdit,
   onDelete,
@@ -28,6 +46,14 @@ export default function CardDetail({
   const checklist = parseChecklist(description)
   const done = checklist.filter((item) => item.checked).length
   const prose = withoutChecklist(description).trim()
+  const assignees = card.assignees ?? []
+  const links = card.links ?? []
+  const creatorName = card.created_by_name?.trim() || null
+  const createdDate = card.created_at ? new Date(card.created_at) : null
+  const createdAtLabel =
+    createdDate && !Number.isNaN(createdDate.getTime())
+      ? format(createdDate, 'MMM d, yyyy HH:mm')
+      : null
 
   return (
     <Modal open onClose={onClose} title={card.title} size="lg">
@@ -40,6 +66,85 @@ export default function CardDetail({
             </Badge>
           )}
         </div>
+
+        {(creatorName || createdAtLabel) && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+            {creatorName && (
+              <span className="inline-flex items-center gap-1.5">
+                <User aria-hidden className="size-3.5 text-subtle" />
+                <span>Created by {creatorName}</span>
+              </span>
+            )}
+            {createdAtLabel && (
+              <time dateTime={card.created_at} className="font-mono text-2xs tabular-nums text-subtle">
+                {createdAtLabel}
+              </time>
+            )}
+          </div>
+        )}
+
+        {assignees.length > 0 && (
+          <div>
+            <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted">
+              <Users aria-hidden className="size-3.5" />
+              <span>Assignees</span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {assignees.map((assignee) => (
+                <span
+                  key={assignee.user_id}
+                  className="inline-flex items-center gap-1.5 rounded-control border border-subtle bg-surface px-2 py-1 text-xs text-fg"
+                >
+                  <span
+                    aria-hidden
+                    className="flex size-4 shrink-0 items-center justify-center rounded-full bg-accent-soft font-mono text-2xs font-semibold text-accent"
+                  >
+                    {initialsFor(assignee.name)}
+                  </span>
+                  <span>{assignee.name}</span>
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {links.length > 0 && (
+          <div>
+            <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted">
+              <Link2 aria-hidden className="size-3.5" />
+              <span>Links</span>
+            </div>
+            <ul className="space-y-1.5">
+              {links.map((link) => {
+                const safe = isSafeHttpUrl(link.url)
+                return (
+                  <li key={link.id}>
+                    {safe ? (
+                      <a
+                        href={link.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="focus-ring flex items-center gap-2 rounded-control border border-subtle bg-surface px-2.5 py-1.5 text-xs text-fg transition-colors duration-fast hover:border-strong hover:bg-surface-hover"
+                      >
+                        <Link2 aria-hidden className="size-3.5 shrink-0 text-accent" />
+                        <span className="min-w-0 flex-1 truncate font-medium">{link.label}</span>
+                        <span className="hidden max-w-[14rem] truncate text-2xs text-subtle sm:inline">
+                          {link.url}
+                        </span>
+                        <ExternalLink aria-hidden className="size-3 shrink-0 text-muted" />
+                      </a>
+                    ) : (
+                      <span className="flex items-center gap-2 rounded-control border border-subtle bg-surface px-2.5 py-1.5 text-xs text-muted">
+                        <Link2 aria-hidden className="size-3.5 shrink-0" />
+                        <span className="truncate">{link.label}</span>
+                      </span>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+        )}
 
         {checklist.length > 0 && (
           <div>
@@ -56,9 +161,12 @@ export default function CardDetail({
                     <input
                       type="checkbox"
                       checked={item.checked}
-                      onChange={() =>
-                        onSaveDescription(card, toggleChecklistItem(description, item.index))
-                      }
+                      disabled={readOnly}
+                      onChange={() => {
+                        if (!readOnly) {
+                          void onSaveDescription(card, toggleChecklistItem(description, item.index))
+                        }
+                      }}
                       className="focus-ring mt-0.5 size-3.5 shrink-0 accent-accent"
                     />
                     <span className={item.checked ? 'text-subtle line-through' : undefined}>
@@ -81,17 +189,21 @@ export default function CardDetail({
       </div>
 
       <ModalFooter>
-        <Button variant="danger" onClick={() => onDelete(card)} className="mr-auto">
-          <Trash2 />
-          Delete card
-        </Button>
+        {!readOnly && (
+          <Button variant="danger" onClick={() => onDelete(card)} className="mr-auto">
+            <Trash2 />
+            Delete card
+          </Button>
+        )}
         <Button variant="ghost" onClick={onClose}>
           Close
         </Button>
-        <Button variant="primary" onClick={() => onEdit(card)}>
-          <Pencil />
-          Edit
-        </Button>
+        {!readOnly && (
+          <Button variant="primary" onClick={() => onEdit(card)}>
+            <Pencil />
+            Edit
+          </Button>
+        )}
       </ModalFooter>
     </Modal>
   )

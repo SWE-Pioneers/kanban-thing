@@ -1,15 +1,5 @@
-import type { Metadata } from "next"
-import Link from "next/link"
-import { generateMetadata } from "@/lib/metadata"
+import { Link } from "react-router-dom"
 import { GuidePage } from "../guide-page"
-
-export const metadata: Metadata = generateMetadata({
-  title: "Personal Kanban: A Board for One Person",
-  description:
-    "How to run a kanban board on your own: which columns to use, why the work-in-progress limit is the whole point, and what a weekly review should cover.",
-  path: "/guides/personal-kanban",
-  type: "article",
-})
 
 export default function PersonalKanbanGuide() {
   return (
@@ -76,7 +66,7 @@ export default function PersonalKanbanGuide() {
         people, because those are exactly the items that fall out of your head
         and resurface as a problem three weeks later. The general rule of thumb
         is in{" "}
-        <Link href="/guides/kanban-columns">the guide to choosing columns</Link>
+        <Link to="/guides/kanban-columns">the guide to choosing columns</Link>
         .
       </p>
       <p>
@@ -207,7 +197,7 @@ export default function PersonalKanbanGuide() {
         If you want the record, export to JSON or CSV from the board menu before
         the date. And keep the link somewhere: boards are not listed anywhere
         and cannot be searched for, so the only route back in is the link plus
-        the password. The board list at <Link href="/boards">/boards</Link>{" "}
+        the password. The board list at <Link to="/boards">/boards</Link>{" "}
         remembers boards you have opened, but it lives in one browser and
         clearing site data wipes it.
       </p>
@@ -233,7 +223,7 @@ export default function PersonalKanbanGuide() {
         For everything else — a job hunt, a house move, a side project, a
         dissertation — one board with four columns and an honest limit on Doing
         does most of what a heavier tool would, without an account.{" "}
-        <Link href="/about">What the tool does and does not do</Link> is the
+        <Link to="/about">What the tool does and does not do</Link> is the
         short version.
       </p>
     </GuidePage>

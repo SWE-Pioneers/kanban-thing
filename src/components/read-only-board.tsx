@@ -1,13 +1,13 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import Link from 'next/link'
+import { Link } from 'react-router-dom'
 import { Eye } from 'lucide-react'
 import { Badge, Button, Skeleton } from '@/components/ui'
 import { BoardExpirationTimer } from '@/components/board-expiration-timer'
 import { useHoursLeft } from '@/hooks/use-board-expiration'
 import Navbar from '@/components/navbar'
-import { createClient } from '@/lib/supabase/client'
+import { createClient } from '@/lib/api-client'
 import { splitBacklog } from '@/lib/backlog'
 import { formatDueDate, isDueSoon } from '@/lib/date-utils'
 import { cn } from '@/lib/utils'
@@ -16,7 +16,7 @@ import { HorizontalScrollArea } from '@/components/horizontal-scroll-area'
 
 interface SharedBoard {
   status: string
-  board: { name: string; expires_at: string }
+  board: { name: string; expires_at: string | null }
   columns: Omit<Column, 'board_id'>[]
   cards: Card[]
 }
@@ -100,7 +100,7 @@ function ReadOnlyColumn({
 }
 
 export default function ReadOnlyBoard({ viewToken }: { viewToken: string }) {
-  const supabase = useMemo(createClient, [])
+  const client = useMemo(createClient, [])
   const [board, setBoard] = useState<SharedBoard | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const hoursLeft = useHoursLeft(board?.board.expires_at ?? null)
@@ -109,7 +109,7 @@ export default function ReadOnlyBoard({ viewToken }: { viewToken: string }) {
     let cancelled = false
 
     const loadSharedBoard = async () => {
-      const { data } = await supabase.rpc('board_read_shared', { view_token_param: viewToken })
+      const { data } = await client.rpc('board_read_shared', { view_token_param: viewToken })
       if (cancelled) return
 
       const shared = data as SharedBoard | null
@@ -121,7 +121,7 @@ export default function ReadOnlyBoard({ viewToken }: { viewToken: string }) {
     return () => {
       cancelled = true
     }
-  }, [viewToken, supabase])
+  }, [viewToken, client])
 
   if (isLoading) {
     return (
@@ -151,7 +151,7 @@ export default function ReadOnlyBoard({ viewToken }: { viewToken: string }) {
         <h1 className="text-xl font-semibold text-fg">Board not found</h1>
         <p className="text-sm text-muted">This board may have expired or never existed.</p>
         <Button asChild variant="primary">
-          <Link href="/">Go to home page</Link>
+          <Link to="/">Go to home page</Link>
         </Button>
       </div>
     )

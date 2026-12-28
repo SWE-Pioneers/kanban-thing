@@ -1,0 +1,391 @@
+import type {
+  AdminOtpItem,
+  BoardEvent,
+  BoardMember,
+  BoardNote,
+  BoardRole,
+  BoardSwitcherItem,
+  BoardVisibility,
+  DirectoryUser,
+  MyBoardSummary,
+  User,
+} from '@shared/contracts'
+
+export interface RpcResponse<T = unknown> {
+  data: T | null
+  error: Error | null
+}
+
+export interface ApiClient {
+  rpc<T = unknown>(fn: string, args?: Record<string, unknown>): Promise<RpcResponse<T>>
+}
+
+export class ApiError extends Error {
+  status: number
+  code?: string
+
+  constructor(message: string, status: number, code?: string) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.code = code
+  }
+}
+
+async function parseJsonSafe(res: Response): Promise<unknown> {
+  const text = await res.text()
+  if (!text) return null
+  try {
+    return JSON.parse(text)
+  } catch {
+    return text
+  }
+}
+
+function errorMessageFrom(payload: unknown, fallback: string): string {
+  if (typeof payload === 'object' && payload !== null) {
+    const record = payload as Record<string, unknown>
+    if (typeof record.error === 'string' && record.error) return record.error
+    if (typeof record.message === 'string' && record.message) return record.message
+  }
+  return fallback
+}
+
+async function requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers)
+  if (init.body !== undefined && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json')
+  }
+
+  const res = await fetch(url, {
+    ...init,
+    headers,
+    credentials: 'include',
+  })
+
+  const payload = await parseJsonSafe(res)
+  if (!res.ok) {
+    const code =
+      typeof payload === 'object' && payload !== null && typeof (payload as Record<string, unknown>).code === 'string'
+        ? ((payload as Record<string, unknown>).code as string)
+        : undefined
+    throw new ApiError(errorMessageFrom(payload, `Request failed (${res.status})`), res.status, code)
+  }
+
+  return payload as T
+}
+
+export function createClient(): ApiClient {
+  return {
+    async rpc<T = unknown>(fn: string, args: Record<string, unknown> = {}): Promise<RpcResponse<T>> {
+      try {
+        const res = await fetch(`/api/rpc/${encodeURIComponent(fn)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify(args ?? {}),
+        })
+
+        const payload = await parseJsonSafe(res)
+        if (!res.ok) {
+          return {
+            data: null,
+            error: new ApiError(errorMessageFrom(payload, `RPC ${fn} failed (${res.status})`), res.status),
+          }
+        }
+
+        if (typeof payload === 'object' && payload !== null && 'data' in payload && Object.keys(payload).every((k) => k === 'data' || k === 'error')) {
+          const wrapped = payload as { data?: T; error?: string | null }
+          if (wrapped.error) {
+            return { data: null, error: new Error(String(wrapped.error)) }
+          }
+          return { data: (wrapped.data ?? null) as T | null, error: null }
+        }
+
+        return { data: payload as T, error: null }
+      } catch (err) {
+        return {
+          data: null,
+          error: err instanceof Error ? err : new Error(String(err)),
+        }
+      }
+    },
+  }
+}
+
+export type RequestOtpResponse =
+  | { status: 'bootstrapped'; user: User }
+  | { status: 'otp_sent'; request_id: string; expires_at: string; message: string }
+
+export async function authMe(): Promise<{
+  user: User | null
+  bootstrap_required: boolean
+  public_base_url: string | null
+}> {
+  try {
+    const data = await requestJson<{
+      user?: User | null
+      bootstrap_required?: boolean
+      public_base_url?: string | null
+    }>('/api/auth/me')
+    return {
+      user: data?.user ?? null,
+      bootstrap_required: Boolean(data?.bootstrap_required),
+      public_base_url: data?.public_base_url ?? null,
+    }
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) {
+      return { user: null, bootstrap_required: false, public_base_url: null }
+    }
+    throw err
+  }
+}
+
+export async function authRegister(input: {
+  email: string
+  name: string
+  phone?: string
+  password: string
+}): Promise<{ user: User }> {
+  return requestJson<{ user: User }>('/api/auth/register', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+export async function authRequestOtp(input: {
+  name: string
+  email: string
+  phone: string
+  password: string
+}): Promise<RequestOtpResponse> {
+  return requestJson<RequestOtpResponse>('/api/auth/request-otp', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+export async function authVerifyOtp(input: {
+  request_id: string
+  code: string
+}): Promise<{ user: User }> {
+  return requestJson<{ user: User }>('/api/auth/verify-otp', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+export async function authLogin(input: {
+  identifier?: string
+  email?: string
+  password: string
+}): Promise<{ user: User }> {
+  return requestJson<{ user: User }>('/api/auth/login', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+export async function authLogout(): Promise<void> {
+  await requestJson<unknown>('/api/auth/logout', {
+    method: 'POST',
+  })
+}
+
+export async function fetchAdminOtps(): Promise<{ otps: AdminOtpItem[] }> {
+  const data = await requestJson<{ otps?: AdminOtpItem[] }>('/api/admin/otps')
+  return { otps: data?.otps ?? [] }
+}
+
+export async function fetchMyBoards(): Promise<{ boards: MyBoardSummary[] }> {
+  const data = await requestJson<{ boards?: MyBoardSummary[] }>('/api/boards/mine')
+  return { boards: data?.boards ?? [] }
+}
+
+export async function claimBoard(
+  boardId: string,
+  passwordAttempt = ''
+): Promise<{ status?: string; ok?: boolean }> {
+  return requestJson<{ status?: string; ok?: boolean }>(
+    `/api/boards/${encodeURIComponent(boardId)}/claim`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ password_attempt: passwordAttempt }),
+    }
+  )
+}
+
+export async function updateBoardVisibility(
+  boardId: string,
+  visibility: BoardVisibility
+): Promise<{ visibility: BoardVisibility }> {
+  return requestJson<{ visibility: BoardVisibility }>(
+    `/api/boards/${encodeURIComponent(boardId)}/visibility`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ visibility }),
+    }
+  )
+}
+
+export async function fetchBoardMembers(boardId: string): Promise<{ members: BoardMember[] }> {
+  const data = await requestJson<{ members?: BoardMember[] }>(
+    `/api/boards/${encodeURIComponent(boardId)}/members`
+  )
+  return { members: data?.members ?? [] }
+}
+
+export async function addBoardMember(
+  boardId: string,
+  email: string,
+  role: Exclude<BoardRole, 'owner'> = 'editor'
+): Promise<{ member: BoardMember }> {
+  return requestJson<{ member: BoardMember }>(
+    `/api/boards/${encodeURIComponent(boardId)}/members`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ email, role }),
+    }
+  )
+}
+
+export async function removeBoardMember(
+  boardId: string,
+  userId: string
+): Promise<{ ok?: boolean }> {
+  return requestJson<{ ok?: boolean }>(
+    `/api/boards/${encodeURIComponent(boardId)}/members/${encodeURIComponent(userId)}`,
+    {
+      method: 'DELETE',
+    }
+  )
+}
+
+export async function fetchBoardHistory(
+  boardId: string,
+  options?: { limit?: number; before?: string; password?: string }
+): Promise<{ events: BoardEvent[]; hasMore: boolean }> {
+  const params = new URLSearchParams()
+  if (options?.limit !== undefined) params.set('limit', String(options.limit))
+  if (options?.before) params.set('before', options.before)
+
+  const headers: Record<string, string> = {}
+  if (options?.password) {
+    headers['X-Board-Password'] = options.password
+  }
+
+  const query = params.toString()
+  const url = `/api/boards/${encodeURIComponent(boardId)}/history${query ? `?${query}` : ''}`
+  const data = await requestJson<{ events?: BoardEvent[]; hasMore?: boolean; has_more?: boolean }>(
+    url,
+    { headers }
+  )
+  return {
+    events: data?.events ?? [],
+    hasMore: Boolean(data?.hasMore ?? data?.has_more),
+  }
+}
+
+function boardPasswordHeaders(password?: string): Record<string, string> {
+  return password ? { 'X-Board-Password': password } : {}
+}
+
+export async function fetchBoardDirectory(
+  boardId: string,
+  password?: string
+): Promise<{ users: DirectoryUser[] }> {
+  const data = await requestJson<{ users?: DirectoryUser[] }>(
+    `/api/boards/${encodeURIComponent(boardId)}/directory`,
+    { headers: boardPasswordHeaders(password) }
+  )
+  return { users: data?.users ?? [] }
+}
+
+export async function fetchSwitcherBoards(): Promise<{
+  boards: BoardSwitcherItem[]
+  total_unread: number
+}> {
+  const data = await requestJson<{ boards?: BoardSwitcherItem[]; total_unread?: number }>(
+    '/api/boards/switcher'
+  )
+  const boards = data?.boards ?? []
+  const total_unread =
+    typeof data?.total_unread === 'number'
+      ? data.total_unread
+      : boards.reduce((sum, board) => sum + (board.unread_count ?? 0), 0)
+  return { boards, total_unread }
+}
+
+export async function markBoardNotificationsRead(boardId: string): Promise<{ ok?: boolean }> {
+  return requestJson<{ ok?: boolean }>(
+    `/api/boards/${encodeURIComponent(boardId)}/notifications/read`,
+    { method: 'POST' }
+  )
+}
+
+export async function fetchBoardNotes(
+  boardId: string,
+  password?: string
+): Promise<{ notes: BoardNote[] }> {
+  const data = await requestJson<{ notes?: BoardNote[] }>(
+    `/api/boards/${encodeURIComponent(boardId)}/notes`,
+    { headers: boardPasswordHeaders(password) }
+  )
+  return { notes: data?.notes ?? [] }
+}
+
+export async function createBoardNote(
+  boardId: string,
+  payload: {
+    title: string
+    body: string
+    card_id?: string | null
+    author_name?: string
+    tagged_user_ids?: string[]
+  },
+  password?: string
+): Promise<{ note: BoardNote }> {
+  return requestJson<{ note: BoardNote }>(
+    `/api/boards/${encodeURIComponent(boardId)}/notes`,
+    {
+      method: 'POST',
+      headers: boardPasswordHeaders(password),
+      body: JSON.stringify(payload),
+    }
+  )
+}
+
+export async function updateBoardNote(
+  boardId: string,
+  noteId: string,
+  payload: {
+    title?: string
+    body?: string
+    card_id?: string | null
+    tagged_user_ids?: string[]
+  },
+  password?: string
+): Promise<{ note: BoardNote }> {
+  return requestJson<{ note: BoardNote }>(
+    `/api/boards/${encodeURIComponent(boardId)}/notes/${encodeURIComponent(noteId)}`,
+    {
+      method: 'PATCH',
+      headers: boardPasswordHeaders(password),
+      body: JSON.stringify(payload),
+    }
+  )
+}
+
+export async function deleteBoardNote(
+  boardId: string,
+  noteId: string,
+  password?: string
+): Promise<{ ok?: boolean }> {
+  return requestJson<{ ok?: boolean }>(
+    `/api/boards/${encodeURIComponent(boardId)}/notes/${encodeURIComponent(noteId)}`,
+    {
+      method: 'DELETE',
+      headers: boardPasswordHeaders(password),
+    }
+  )
+}

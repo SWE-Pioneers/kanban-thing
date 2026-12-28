@@ -1,33 +1,53 @@
 'use client'
 
 import { useState, useEffect, useRef } from 'react'
-import { Ban } from 'lucide-react'
+import { Ban, Image as ImageIcon, Link2, Plus, Users, X } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
-import { Button, IconButton, Input, Modal, ModalFooter, Textarea } from '@/components/ui'
+import { Badge, Button, IconButton, Input, Modal, ModalFooter, Textarea } from '@/components/ui'
 import DueDatePicker from '@/components/due-date-picker'
 import { dayToDueDate, dueDateToDay } from '@/lib/date-utils'
 import { LABEL_COLORS, LABEL_COLOR_NAMES } from '@/lib/colors'
 import { cn } from '@/lib/utils'
+import type { CardAssignee, CardImage, CardLink, DirectoryUser } from '@/types'
 
 const CUSTOM_COLOR_PATTERN = /^#(?:[A-Fa-f0-9]{3}|[A-Fa-f0-9]{6})$/
+
+function initialsFor(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean)
+  if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase()
+  return (parts[0] ?? '?').slice(0, 2).toUpperCase()
+}
+
+function parseHttpUrl(raw: string): URL | null {
+  try {
+    const parsed = new URL(raw.trim())
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+export interface CardEditorData {
+  title: string
+  description: string
+  color: string | null
+  due_date: string | null
+  assignees?: CardAssignee[]
+  links?: CardLink[]
+  images?: CardImage[]
+}
 
 interface CardEditorProps {
   isOpen: boolean
   onClose: () => void
-  onSave: (data: {
-    title: string
-    description: string
-    color: string | null
-    due_date: string | null
-  }) => void
+  onSave: (data: CardEditorData) => void | Promise<void>
   columnName?: string
-  initialData?: {
-    title: string
-    description: string
-    color: string | null
-    due_date: string | null
-  }
+  initialData?: CardEditorData
   isEditing?: boolean
+  teamMembers?: DirectoryUser[]
 }
 
 export default function CardEditor({
@@ -37,11 +57,18 @@ export default function CardEditor({
   columnName,
   initialData,
   isEditing,
+  teamMembers = [],
 }: CardEditorProps) {
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [color, setColor] = useState('')
   const [dueDate, setDueDate] = useState('')
+  const [assignees, setAssignees] = useState<CardAssignee[]>([])
+  const [links, setLinks] = useState<CardLink[]>([])
+  const [images, setImages] = useState<CardImage[]>([])
+  const [linkLabel, setLinkLabel] = useState('')
+  const [linkUrl, setLinkUrl] = useState('')
+  const [linkError, setLinkError] = useState('')
   const [isPreview, setIsPreview] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [titleError, setTitleError] = useState('')
@@ -57,11 +84,60 @@ export default function CardEditor({
     setDescription(initialData?.description || '')
     setColor(initialData?.color || '')
     setDueDate(initialData?.due_date ? dueDateToDay(initialData.due_date) : '')
+    setAssignees(initialData?.assignees ?? [])
+    setLinks(initialData?.links ?? [])
+    setImages(initialData?.images ?? [])
+    setLinkLabel('')
+    setLinkUrl('')
+    setLinkError('')
     setIsPreview(false)
     setTitleError('')
     setColorError('')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen])
+
+  const toggleAssignee = (member: { user_id: string; name: string; email?: string }) => {
+    setAssignees((current) => {
+      const exists = current.some((item) => item.user_id === member.user_id)
+      if (exists) {
+        return current.filter((item) => item.user_id !== member.user_id)
+      }
+      return [
+        ...current,
+        {
+          user_id: member.user_id,
+          name: member.name,
+          ...(member.email ? { email: member.email } : {}),
+        },
+      ]
+    })
+  }
+
+  const handleAddLink = () => {
+    const trimmedUrl = linkUrl.trim()
+    const parsed = parseHttpUrl(trimmedUrl)
+    if (!parsed) {
+      setLinkError('Link URL must start with http:// or https://')
+      return
+    }
+
+    const label = linkLabel.trim() || parsed.hostname
+    setLinks((current) => [
+      ...current,
+      {
+        id: crypto.randomUUID(),
+        label,
+        url: trimmedUrl,
+      },
+    ])
+    setLinkLabel('')
+    setLinkUrl('')
+    setLinkError('')
+  }
+
+  const handleRemoveLink = (id: string) => {
+    setLinks((current) => current.filter((item) => item.id !== id))
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -86,6 +162,9 @@ export default function CardEditor({
         description,
         color: normalizedColor || null,
         due_date: dueDate ? dayToDueDate(dueDate) : null,
+        assignees,
+        links,
+        images,
       })
       onClose()
     } catch (error) {
@@ -94,6 +173,13 @@ export default function CardEditor({
       setIsSaving(false)
     }
   }
+
+  const selectableMembers = [
+    ...teamMembers,
+    ...assignees
+      .filter((a) => !teamMembers.some((m) => m.user_id === a.user_id))
+      .map((a) => ({ user_id: a.user_id, name: a.name, email: a.email ?? '', phone: null })),
+  ]
 
   const modalTitle = isEditing ? 'Edit card' : columnName ? `Add card to ${columnName}` : 'Add card'
 
@@ -214,6 +300,130 @@ export default function CardEditor({
             <DueDatePicker id="card-due-date" value={dueDate} onChange={setDueDate} />
           </div>
 
+          <div>
+            <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted">
+              <Users aria-hidden className="size-3.5" />
+              <span>Assignees</span>
+            </div>
+            {selectableMembers.length > 0 ? (
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Assignees">
+                {selectableMembers.map((member) => {
+                  const selected = assignees.some((item) => item.user_id === member.user_id)
+                  return (
+                    <button
+                      key={member.user_id}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => toggleAssignee(member)}
+                      className={cn(
+                        'focus-ring inline-flex items-center gap-1.5 rounded-control border px-2 py-1 text-xs transition-colors duration-fast',
+                        selected
+                          ? 'border-accent bg-accent-soft text-accent'
+                          : 'border-subtle bg-surface text-muted hover:border-strong hover:text-fg'
+                      )}
+                    >
+                      <span
+                        aria-hidden
+                        className={cn(
+                          'flex size-4 shrink-0 items-center justify-center rounded-full font-mono text-2xs font-semibold',
+                          selected ? 'bg-accent text-accent-fg' : 'bg-surface-hover text-fg'
+                        )}
+                      >
+                        {initialsFor(member.name)}
+                      </span>
+                      <span>{member.name}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            ) : (
+              <p className="text-xs text-subtle">
+                No teammates available yet. Verified team members will appear here to assign.
+              </p>
+            )}
+          </div>
+
+          <div>
+            <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted">
+              <Link2 aria-hidden className="size-3.5" />
+              <span>Attached links</span>
+            </div>
+
+            {links.length > 0 && (
+              <ul aria-label="Attached links" className="mb-2 space-y-1.5">
+                {links.map((link) => (
+                  <li
+                    key={link.id}
+                    className="flex items-center gap-2 rounded-control border border-subtle bg-surface px-2.5 py-1.5 text-xs"
+                  >
+                    <Link2 aria-hidden className="size-3.5 shrink-0 text-accent" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-medium text-fg">{link.label}</p>
+                      <p className="truncate text-2xs text-subtle">{link.url}</p>
+                    </div>
+                    <IconButton
+                      label={`Remove link ${link.label}`}
+                      size="sm"
+                      icon={<X />}
+                      onClick={() => handleRemoveLink(link.id)}
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1.4fr_auto]">
+              <Input
+                aria-label="Link label"
+                value={linkLabel}
+                onChange={(e) => setLinkLabel(e.target.value)}
+                placeholder="Label (optional)"
+              />
+              <Input
+                aria-label="Link URL"
+                value={linkUrl}
+                onChange={(e) => {
+                  setLinkUrl(e.target.value)
+                  if (linkError) setLinkError('')
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    handleAddLink()
+                  }
+                }}
+                placeholder="https://..."
+                aria-invalid={Boolean(linkError)}
+                aria-describedby="card-link-error"
+              />
+              <Button type="button" size="sm" onClick={handleAddLink} className="h-9 sm:h-auto">
+                <Plus />
+                Add link
+              </Button>
+            </div>
+            <p id="card-link-error" role="alert" className="mt-1 min-h-4 text-xs text-danger">
+              {linkError}
+            </p>
+          </div>
+
+          <div>
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted">
+                <ImageIcon aria-hidden className="size-3.5" />
+                Attach images
+              </span>
+              <Badge variant="neutral">Disabled — coming soon</Badge>
+            </div>
+            <button
+              type="button"
+              disabled
+              aria-disabled="true"
+              className="flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-control border border-dashed border-subtle bg-surface px-3 py-3 text-xs text-subtle opacity-60"
+            >
+              <ImageIcon aria-hidden className="size-4" />
+              <span>Attach images (coming soon)</span>
+            </button>
+          </div>
         </div>
 
         <ModalFooter>

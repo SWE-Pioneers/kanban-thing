@@ -1,14 +1,7 @@
-import type { Metadata } from "next"
-import Link from "next/link"
-import { baseUrl, generateMetadata } from "@/lib/metadata"
+import { Link } from "react-router-dom"
+import { baseUrl } from "@/lib/metadata"
+import { useDocumentTitle } from "@/hooks/use-document-title"
 import { Button } from "@/components/ui/button"
-
-export const metadata: Metadata = generateMetadata({
-  title: "Terms of Service",
-  description:
-    "Read the terms of service for KanbanThing. Learn about the usage terms, limitations, and disclaimers for our Kanban board application.",
-  path: "/terms",
-})
 
 const structuredData = {
   "@context": "https://schema.org",
@@ -19,6 +12,7 @@ const structuredData = {
 }
 
 export default function TermsPage() {
+  useDocumentTitle("Terms of Service | KanbanThing")
   return (
     <div className="min-h-screen bg-canvas">
       <script
@@ -28,13 +22,13 @@ export default function TermsPage() {
       <header className="border-b border-subtle">
         <div className="mx-auto flex w-full max-w-3xl items-center justify-between px-6 py-4">
           <Link
-            href="/"
+            to="/"
             className="focus-ring rounded text-sm font-semibold text-fg"
           >
             KanbanThing
           </Link>
           <Button asChild size="sm">
-            <Link href="/onboarding">Create board</Link>
+            <Link to="/onboarding">Create board</Link>
           </Button>
         </div>
       </header>
@@ -95,7 +89,7 @@ export default function TermsPage() {
         </div>
 
         <Button asChild variant="ghost" className="mt-10">
-          <Link href="/">Back to home</Link>
+          <Link to="/">Back to home</Link>
         </Button>
       </main>
     </div>

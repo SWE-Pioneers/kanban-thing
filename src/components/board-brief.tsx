@@ -4,8 +4,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, Pencil, Plus } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import { Button, IconButton, Modal, ModalFooter, Textarea } from '@/components/ui'
-import { createClient } from '@/lib/supabase/client'
+import { createClient } from '@/lib/api-client'
 import { boardPassword } from '@/lib/board-writes'
+import type { BoardBriefResult, WriteResult } from '@/types'
 
 const BRIEF_MAX_LENGTH = 4000
 
@@ -14,10 +15,17 @@ const collapsedKey = (boardId: string) => `kanbanthing.brief.collapsed.${boardId
 const SAVE_ERRORS: Record<string, string> = {
   wrong_password: 'The stored board password is no longer correct.',
   not_found: 'This board no longer exists.',
+  forbidden: 'You do not have permission to edit this board brief.',
 }
 
-export default function BoardBrief({ boardId }: { boardId: string }) {
-  const supabase = useMemo(() => createClient(), [])
+export default function BoardBrief({
+  boardId,
+  readOnly = false,
+}: {
+  boardId: string
+  readOnly?: boolean
+}) {
+  const client = useMemo(() => createClient(), [])
   const [brief, setBrief] = useState<string | null | undefined>(undefined)
   const [isLoading, setIsLoading] = useState(true)
   const [isCollapsed, setIsCollapsed] = useState(false)
@@ -36,7 +44,7 @@ export default function BoardBrief({ boardId }: { boardId: string }) {
     setIsCollapsed(localStorage.getItem(collapsedKey(boardId)) === '1')
 
     const load = async () => {
-      const { data, error } = await supabase.rpc('board_brief', {
+      const { data, error } = await client.rpc<BoardBriefResult>('board_brief', {
         board_id_param: boardId,
         password_attempt: boardPassword(boardId),
       })
@@ -50,7 +58,7 @@ export default function BoardBrief({ boardId }: { boardId: string }) {
     return () => {
       cancelled = true
     }
-  }, [boardId, supabase])
+  }, [boardId, client])
 
   useEffect(() => {
     if (saveError === 'Brief is required' && !isPreview) briefRef.current?.focus()
@@ -80,7 +88,7 @@ export default function BoardBrief({ boardId }: { boardId: string }) {
     setIsSaving(true)
     setSaveError('')
 
-    const { data, error } = await supabase.rpc('board_set_brief', {
+    const { data, error } = await client.rpc<WriteResult>('board_set_brief', {
       board_id_param: boardId,
       password_attempt: boardPassword(boardId),
       brief_param: draft,
@@ -88,7 +96,7 @@ export default function BoardBrief({ boardId }: { boardId: string }) {
     setIsSaving(false)
 
     if (error || data !== 'ok') {
-      setSaveError(SAVE_ERRORS[data] ?? 'Could not save the board brief.')
+      setSaveError((data ? SAVE_ERRORS[data] : undefined) ?? 'Could not save the board brief.')
       return
     }
 
@@ -98,6 +106,7 @@ export default function BoardBrief({ boardId }: { boardId: string }) {
 
   if (isLoading) return <div className="h-9 px-3 pb-2" />
   if (brief === undefined) return null
+  if (brief === null && readOnly) return null
 
   return (
     <div className="px-3 pb-2">
@@ -122,13 +131,15 @@ export default function BoardBrief({ boardId }: { boardId: string }) {
             <h2 className="min-w-0 flex-1 truncate text-xs font-medium uppercase tracking-wide text-muted">
               About this board
             </h2>
-            <IconButton
-              label="Edit board brief"
-              size="sm"
-              icon={<Pencil />}
-              className="opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
-              onClick={openEditor}
-            />
+            {!readOnly && (
+              <IconButton
+                label="Edit board brief"
+                size="sm"
+                icon={<Pencil />}
+                className="opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+                onClick={openEditor}
+              />
+            )}
           </div>
           {!isCollapsed && (
             <div className="prose max-h-48 max-w-none overflow-y-auto break-words px-2 pb-2 text-sm scrollbar-thin">

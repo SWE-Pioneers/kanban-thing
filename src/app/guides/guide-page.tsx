@@ -1,8 +1,9 @@
 import type { ReactNode } from "react"
-import Link from "next/link"
+import { Link } from "react-router-dom"
 import { Button } from "@/components/ui/button"
 import { PageNav } from "@/components/page-nav"
 import { baseUrl } from "@/lib/metadata"
+import { useDocumentTitle } from "@/hooks/use-document-title"
 
 interface GuidePageProps {
   title: string
@@ -50,6 +51,7 @@ export function GuidePage({
   published,
   children,
 }: GuidePageProps) {
+  useDocumentTitle(`${title} | KanbanThing`, lead)
   return (
     <div className="min-h-screen bg-canvas">
       <script
@@ -63,13 +65,13 @@ export function GuidePage({
       <header className="border-b border-subtle">
         <div className="mx-auto flex w-full max-w-5xl items-center justify-between px-6 py-4">
           <Link
-            href="/"
+            to="/"
             className="focus-ring rounded text-sm font-semibold text-fg"
           >
             KanbanThing
           </Link>
           <Button asChild size="sm">
-            <Link href="/onboarding">Create board</Link>
+            <Link to="/onboarding">Create board</Link>
           </Button>
         </div>
       </header>
@@ -79,7 +81,7 @@ export function GuidePage({
           <ol className="flex flex-wrap items-center gap-2 text-xs text-subtle">
             <li>
               <Link
-                href="/"
+                to="/"
                 className="focus-ring rounded transition-colors duration-fast hover:text-fg"
               >
                 Home
@@ -88,7 +90,7 @@ export function GuidePage({
             <li aria-hidden>/</li>
             <li>
               <Link
-                href="/guides"
+                to="/guides"
                 className="focus-ring rounded transition-colors duration-fast hover:text-fg"
               >
                 Guides
@@ -116,10 +118,10 @@ export function GuidePage({
 
             <div className="mt-12 flex flex-wrap items-center gap-3 border-t border-subtle pt-8">
               <Button asChild variant="primary">
-                <Link href="/onboarding">Create a board</Link>
+                <Link to="/onboarding">Create a board</Link>
               </Button>
               <Button asChild variant="ghost">
-                <Link href="/guides">All guides</Link>
+                <Link to="/guides">All guides</Link>
               </Button>
             </div>
           </div>

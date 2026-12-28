@@ -1,0 +1,2 @@
+ALTER TABLE cards ADD COLUMN created_by_id TEXT REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE cards ADD COLUMN created_by_name TEXT;

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { differenceInDays, format, formatDistanceToNow } from 'date-fns'
 import { ArrowRight, Check, Copy } from 'lucide-react'
 
-import { createClient } from '@/lib/supabase/client'
+import { createClient } from '@/lib/api-client'
 import { readBoard } from '@/lib/board-writes'
 import { DEFAULT_CARD_FILTERS, filterCards, type CardFilters } from '@/lib/card-filters'
 import { dueDateToDay, formatDueDate } from '@/lib/date-utils'

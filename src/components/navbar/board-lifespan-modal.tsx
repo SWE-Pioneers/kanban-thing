@@ -1,12 +1,11 @@
-'use client'
-
 import { Button, Modal, ModalFooter } from '@/components/ui'
 import { daysUntil, formatExpiryDate } from '@/lib/board-lifespan'
 
 interface BoardLifespanModalProps {
   open: boolean
   onClose: () => void
-  expiresAt: string | null
+  /** `undefined` while loading, `null` for a permanent board, or an ISO expiry timestamp. */
+  expiresAt: string | null | undefined
 }
 
 const expiryLine = (expiresAt: string) => {
@@ -20,19 +19,33 @@ const expiryLine = (expiresAt: string) => {
 }
 
 export function BoardLifespanModal({ open, onClose, expiresAt }: BoardLifespanModalProps) {
+  const isPermanent = expiresAt === null
+
   return (
     <Modal open={open} onClose={onClose} title="Board lifespan" size="sm">
       <p className="text-sm text-fg">
-        {expiresAt ? expiryLine(expiresAt) : 'Loading expiry date…'}
+        {expiresAt === undefined
+          ? 'Loading lifespan…'
+          : isPermanent
+            ? 'Permanent — this board never expires.'
+            : expiryLine(expiresAt)}
       </p>
-      <p className="mt-2 text-sm text-muted">
-        A board lives for the span it was created with, up to 60 days. That date cannot be moved.
-        On it, this board and every card on it are deleted permanently.
-      </p>
-      <p className="mt-2 text-sm text-muted">
-        To keep this work, export the board, or duplicate it into a fresh board that starts its own
-        60 days.
-      </p>
+      {isPermanent ? (
+        <p className="mt-2 text-sm text-muted">
+          This board stays available indefinitely until you delete it. You can still export a copy as
+          JSON or CSV at any time.
+        </p>
+      ) : (
+        <>
+          <p className="mt-2 text-sm text-muted">
+            Temporary boards live for the span they were created with. On the expiry date, this
+            board and every card on it are deleted permanently.
+          </p>
+          <p className="mt-2 text-sm text-muted">
+            To keep this work, export the board, or duplicate it into a fresh permanent board.
+          </p>
+        </>
+      )}
       <ModalFooter>
         <Button onClick={onClose}>Close</Button>
       </ModalFooter>

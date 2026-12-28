@@ -1,13 +1,16 @@
 import { format } from 'date-fns'
 
-export const LIFESPAN_OPTIONS = [14, 28, 60]
-export const DEFAULT_LIFESPAN_DAYS = 60
+export const LIFESPAN_OPTIONS = [0, 14, 28, 60]
+export const DEFAULT_LIFESPAN_DAYS = 0
 export const EXPIRY_WARNING_HOURS = 24 * 7
+
+export const lifespanOptionLabel = (days: number) =>
+  days === 0 ? 'Permanent — never expires' : `${days} days`
 
 export const formatExpiryDate = (date: Date) => format(date, 'd MMMM yyyy')
 
 export const expiryDateFor = (days: number) =>
-  formatExpiryDate(new Date(Date.now() + days * 86400000))
+  days <= 0 ? 'Never' : formatExpiryDate(new Date(Date.now() + days * 86400000))
 
 export const daysUntil = (expiresAt: string) =>
   Math.max(0, Math.floor((new Date(expiresAt).getTime() - Date.now()) / 86400000))

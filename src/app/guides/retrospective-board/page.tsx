@@ -1,15 +1,5 @@
-import type { Metadata } from "next"
-import Link from "next/link"
-import { generateMetadata } from "@/lib/metadata"
+import { Link } from "react-router-dom"
 import { GuidePage } from "../guide-page"
-
-export const metadata: Metadata = generateMetadata({
-  title: "How to Run a Retrospective on a Kanban Board",
-  description:
-    "A practical setup for a sprint retrospective on a shared board: which columns to use, how to gather input before the meeting, and how to end with owned actions.",
-  path: "/guides/retrospective-board",
-  type: "article",
-})
 
 export default function RetrospectiveBoardGuide() {
   return (
@@ -84,7 +74,7 @@ export default function RetrospectiveBoardGuide() {
         final column is for committed actions and nothing else, so that at the
         end of the hour you can look at one column and know what changed. More
         on the general principle in the{" "}
-        <Link href="/guides/kanban-columns">guide to choosing columns</Link>.
+        <Link to="/guides/kanban-columns">guide to choosing columns</Link>.
       </p>
 
       <h2>Gather the material before the meeting, not during it</h2>
@@ -161,7 +151,7 @@ export default function RetrospectiveBoardGuide() {
         link from the Share menu instead of the edit link: it needs no password,
         opens the same columns and cards read-only, and can be revoked later.
         The differences are covered in{" "}
-        <Link href="/guides/read-only-board-links">
+        <Link to="/guides/read-only-board-links">
           the guide to edit links and read-only links
         </Link>
         .

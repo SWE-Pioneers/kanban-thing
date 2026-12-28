@@ -4,7 +4,7 @@ import BoardBrief from '@/components/board-brief'
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }))
 
-vi.mock('@/lib/supabase/client', () => ({
+vi.mock('@/lib/api-client', () => ({
   createClient: () => ({ rpc }),
 }))
 

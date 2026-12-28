@@ -31,7 +31,7 @@ const { shared, rpcCalls } = vi.hoisted(() => {
 })
 
 vi.mock('@/components/navbar', () => ({ default: () => null }))
-vi.mock('@/lib/supabase/client', () => ({
+vi.mock('@/lib/api-client', () => ({
   createClient: () => ({
     rpc: async (fn: string, args: Record<string, unknown>) => {
       rpcCalls.push({ fn, args })

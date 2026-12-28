@@ -1,0 +1,460 @@
+import { z } from 'zod'
+
+// ---------------------------------------------------------------------------
+// Domain Types (Single Source of Truth across Client, Worker, and Node VPS)
+// ---------------------------------------------------------------------------
+
+export type BoardVisibility = 'private' | 'link' | 'public'
+export type BoardRole = 'owner' | 'editor' | 'viewer'
+export type UserRole = 'user' | 'admin'
+
+export type WriteResult = 'ok' | 'wrong_password' | 'not_found' | 'forbidden'
+
+export type BoardEventEntityType = 'board' | 'column' | 'card' | 'member' | 'note'
+export type BoardEventAction =
+  | 'created'
+  | 'updated'
+  | 'moved'
+  | 'deleted'
+  | 'renamed'
+  | 'password_changed'
+  | 'duplicated'
+  | 'brief_updated'
+  | 'visibility_changed'
+  | 'member_added'
+  | 'member_removed'
+
+export interface User {
+  id: string
+  email: string
+  name: string
+  phone: string | null
+  phone_verified: boolean
+  role: UserRole
+  created_at: string
+}
+
+export interface DirectoryUser {
+  user_id: string
+  name: string
+  email: string
+  phone: string | null
+}
+
+export interface BoardMember {
+  user_id: string
+  email: string
+  name: string
+  role: BoardRole
+  created_at: string
+}
+
+export interface CardAssignee {
+  user_id: string
+  name: string
+  email?: string
+}
+
+export interface CardLink {
+  id: string
+  label: string
+  url: string
+}
+
+export interface CardImage {
+  id: string
+  name: string
+  url: string
+}
+
+export interface Card {
+  id: string
+  title: string
+  description: string | null
+  color: string | null
+  due_date: string | null
+  position: number
+  column_id: string
+  created_at: string
+  created_by_id?: string | null
+  created_by_name?: string | null
+  assignees?: CardAssignee[]
+  links?: CardLink[]
+  images?: CardImage[]
+}
+
+export interface Column {
+  id: string
+  board_id: string
+  name: string
+  position: number
+  created_at: string
+}
+
+export interface Board {
+  id: string
+  name: string
+  created_at: string
+  expires_at: string | null
+  visibility?: BoardVisibility
+  owner_id?: string | null
+}
+
+export interface CardHistory {
+  id: string
+  card_id: string
+  from_column: string
+  to_column: string
+  timestamp: string
+}
+
+export interface BoardEvent {
+  id: string
+  board_id: string
+  actor_id: string | null
+  actor_name: string
+  entity_type: BoardEventEntityType
+  entity_id: string | null
+  action: BoardEventAction
+  summary: string
+  diff: Record<string, unknown> | null
+  created_at: string
+}
+
+export interface BoardNote {
+  id: string
+  board_id: string
+  card_id: string | null
+  card_title: string | null
+  author_id: string | null
+  author_name: string
+  title: string
+  body: string
+  tagged_user_ids: string[]
+  tagged_users: DirectoryUser[]
+  created_at: string
+  updated_at: string
+}
+
+export interface BoardNotification {
+  id: string
+  board_id: string
+  user_id: string
+  actor_id: string | null
+  actor_name: string
+  source_type: 'note' | 'card'
+  source_id: string
+  message: string
+  read_at: string | null
+  created_at: string
+}
+
+export interface BoardSwitcherItem {
+  id: string
+  name: string
+  visibility: BoardVisibility
+  role: BoardRole | null
+  requires_password: boolean
+  expires_at: string | null
+  unread_count: number
+}
+
+export interface AdminOtpItem {
+  id: string
+  phone: string
+  email: string
+  name: string
+  code: string
+  purpose: 'register' | 'login'
+  expires_at: string
+  consumed_at: string | null
+  created_at: string
+}
+
+export interface MyBoardSummary {
+  id: string
+  name: string
+  visibility: BoardVisibility
+  role: BoardRole
+  expires_at: string | null
+  created_at: string
+  updated_at: string
+  requires_password: boolean
+  column_count: number
+  card_count: number
+  unread_count?: number
+  preview: { cardCount: number }[]
+}
+
+export type BoardRead =
+  | { status: 'wrong_password' | 'not_found' | 'forbidden' }
+  | {
+      status: 'ok'
+      board: {
+        id: string
+        created_at: string
+        name: string
+        expires_at: string | null
+        requires_password: boolean
+        visibility: BoardVisibility
+        owner_id: string | null
+        role: BoardRole | null
+      }
+      columns: Column[]
+      cards: Card[]
+      card_history: CardHistory[]
+      events?: BoardEvent[]
+    }
+
+export type BoardSharedRead =
+  | { status: 'not_found' }
+  | {
+      status: 'ok'
+      read_only: true
+      board: {
+        name: string
+        expires_at: string | null
+      }
+      columns: Omit<Column, 'board_id'>[]
+      cards: Card[]
+    }
+
+export type BoardSummaryResult =
+  | { status: 'wrong_password' | 'not_found' | 'forbidden' }
+  | {
+      status: 'ok'
+      requires_password: boolean
+      name: string
+      expires_at: string | null
+      visibility: BoardVisibility
+    }
+
+export type BoardBriefResult =
+  | { status: 'wrong_password' | 'not_found' | 'forbidden' }
+  | { status: 'ok'; brief: string | null }
+
+export type BoardViewTokenResult =
+  | { status: 'wrong_password' | 'not_found' | 'forbidden' }
+  | { status: 'ok'; view_token: string }
+
+export type BoardDuplicateResult =
+  | { status: 'wrong_password' | 'not_found' | 'forbidden' }
+  | { status: 'ok'; board_id: string }
+
+export type CardRowInput = Pick<
+  Card,
+  'id' | 'column_id' | 'title' | 'description' | 'color' | 'due_date' | 'position'
+> & {
+  assignees?: CardAssignee[]
+  links?: CardLink[]
+  images?: CardImage[]
+}
+
+export type ColumnRowInput = Pick<Column, 'id' | 'name' | 'position'>
+
+// ---------------------------------------------------------------------------
+// Zod Request Validation Schemas
+// ---------------------------------------------------------------------------
+
+const uuidSchema = z.string().uuid()
+const passwordSchema = z.string().max(256)
+
+const httpUrlSchema = z
+  .string()
+  .trim()
+  .max(2048)
+  .refine((val) => {
+    try {
+      const parsed = new URL(val)
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+    } catch {
+      return false
+    }
+  }, 'URL must start with http:// or https://')
+
+export const phoneSchema = z
+  .string()
+  .trim()
+  .min(7, 'Phone number is too short')
+  .max(24, 'Phone number is too long')
+  .regex(/^[+0-9()\-\s]{7,24}$/, 'Enter a valid phone number')
+  .transform((v) => v.replace(/[\s()-]+/g, ''))
+  .refine((v) => /^\+?\d{7,18}$/.test(v), 'Enter a valid phone number')
+
+export const cardAssigneeSchema = z.object({
+  user_id: uuidSchema,
+  name: z.string().trim().min(1).max(120),
+  email: z.string().trim().email().max(255).optional(),
+})
+
+export const cardLinkSchema = z.object({
+  id: z.string().min(1).max(64),
+  label: z.string().trim().min(1).max(160),
+  url: httpUrlSchema,
+})
+
+export const cardImageSchema = z.object({
+  id: z.string().min(1).max(64),
+  name: z.string().trim().min(1).max(200),
+  url: httpUrlSchema,
+})
+
+export const registerSchema = z.object({
+  email: z.string().trim().email().max(255).transform((v) => v.toLowerCase()),
+  name: z.string().trim().min(1).max(120),
+  phone: phoneSchema.optional(),
+  password: z.string().min(8).max(256),
+})
+
+export const requestOtpSchema = z.object({
+  email: z.string().trim().email().max(255).transform((v) => v.toLowerCase()),
+  name: z.string().trim().min(1).max(120),
+  phone: phoneSchema,
+  password: z.string().min(8).max(256),
+})
+
+export const verifyOtpSchema = z.object({
+  request_id: uuidSchema,
+  code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit verification code'),
+})
+
+export const loginSchema = z.object({
+  email: z.string().trim().email().max(255).transform((v) => v.toLowerCase()).optional(),
+  identifier: z.string().trim().min(3).max(255).optional(),
+  password: z.string().min(1).max(256),
+}).refine((val) => Boolean(val.email || val.identifier), {
+  message: 'Email or phone number is required',
+})
+
+export const visibilityUpdateSchema = z.object({
+  visibility: z.enum(['private', 'link', 'public']),
+})
+
+export const addMemberSchema = z.object({
+  email: z.string().trim().email().max(255).transform((v) => v.toLowerCase()),
+  role: z.enum(['editor', 'viewer']).default('editor'),
+})
+
+export const claimBoardSchema = z.object({
+  password_attempt: passwordSchema.optional().default(''),
+})
+
+export const createNoteSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  body: z.string().trim().min(1).max(20000),
+  card_id: uuidSchema.nullable().optional().default(null),
+  author_name: z.string().trim().min(1).max(120).optional(),
+  tagged_user_ids: z.array(uuidSchema).max(50).optional().default([]),
+})
+
+export const updateNoteSchema = z.object({
+  title: z.string().trim().min(1).max(200).optional(),
+  body: z.string().trim().min(1).max(20000).optional(),
+  card_id: uuidSchema.nullable().optional(),
+  tagged_user_ids: z.array(uuidSchema).max(50).optional(),
+})
+
+export const cardRowSchema = z.object({
+  id: uuidSchema,
+  column_id: uuidSchema,
+  title: z.string().max(500),
+  description: z.string().max(20000).nullable().optional().default(null),
+  color: z.string().max(64).nullable().optional().default(null),
+  due_date: z.string().max(64).nullable().optional().default(null),
+  position: z.number().int(),
+  assignees: z.array(cardAssigneeSchema).max(25).optional(),
+  links: z.array(cardLinkSchema).max(25).optional(),
+  images: z.array(cardImageSchema).max(20).optional(),
+})
+
+export const columnRowSchema = z.object({
+  id: uuidSchema,
+  name: z.string().min(1).max(200),
+  position: z.number().int(),
+})
+
+export const rpcSchemas = {
+  board_create: z.object({
+    name_param: z.string().max(200).optional().default('Untitled Board'),
+    password_param: passwordSchema.nullable().optional().default(null),
+    extra_columns: z.array(z.string().max(200)).max(50).optional().default([]),
+    days_param: z.number().int().min(0).max(3650).nullable().optional().default(0),
+    visibility_param: z.enum(['private', 'link', 'public']).optional(),
+  }),
+  board_read: z.object({
+    board_id_param: uuidSchema,
+    password_attempt: passwordSchema.optional().default(''),
+    include_history: z.boolean().optional().default(false),
+  }),
+  board_save_cards: z.object({
+    board_id_param: uuidSchema,
+    password_attempt: passwordSchema.optional().default(''),
+    cards_param: z.array(cardRowSchema).max(1000).optional().default([]),
+    delete_ids: z.array(uuidSchema).max(1000).optional().default([]),
+  }),
+  board_save_columns: z.object({
+    board_id_param: uuidSchema,
+    password_attempt: passwordSchema.optional().default(''),
+    columns_param: z.array(columnRowSchema).max(200).optional().default([]),
+    delete_ids: z.array(uuidSchema).max(200).optional().default([]),
+  }),
+  board_rename: z.object({
+    board_id_param: uuidSchema,
+    password_attempt: passwordSchema.optional().default(''),
+    new_name: z.string().max(200),
+  }),
+  board_delete: z.object({
+    board_id_param: uuidSchema,
+    password_attempt: passwordSchema.optional().default(''),
+  }),
+  board_set_password: z.object({
+    board_id_param: uuidSchema,
+    current_password: passwordSchema.optional().default(''),
+    new_password: passwordSchema.optional().default(''),
+  }),
+  board_requires_password: z.object({
+    board_id_param: uuidSchema,
+  }),
+  board_check_password: z.object({
+    board_id_param: uuidSchema,
+    password_attempt: passwordSchema.optional().default(''),
+  }),
+  board_duplicate: z.object({
+    board_id_param: uuidSchema,
+    password_attempt: passwordSchema.optional().default(''),
+    new_name: z.string().max(200).optional().default(''),
+    include_cards: z.boolean().optional().default(true),
+    days_param: z.number().int().min(0).max(3650).nullable().optional().default(0),
+  }),
+  board_brief: z.object({
+    board_id_param: uuidSchema,
+    password_attempt: passwordSchema.optional().default(''),
+  }),
+  board_set_brief: z.object({
+    board_id_param: uuidSchema,
+    password_attempt: passwordSchema.optional().default(''),
+    brief_param: z.string().max(4000).optional().default(''),
+  }),
+  board_summary: z.object({
+    board_id_param: uuidSchema,
+    password_attempt: passwordSchema.optional().default(''),
+  }),
+  board_read_shared: z.object({
+    view_token_param: uuidSchema,
+    board_id_param: uuidSchema.optional(),
+  }),
+  board_view_token: z.object({
+    board_id_param: uuidSchema,
+    password_attempt: passwordSchema.optional().default(''),
+  }),
+  board_revoke_view_token: z.object({
+    board_id_param: uuidSchema,
+    password_attempt: passwordSchema.optional().default(''),
+  }),
+  cli_usage_totals: z.object({}).optional().default({}),
+  bump_cli_check: z.object({
+    version_param: z.string().min(1).max(64),
+  }),
+} as const
+
+export type RpcName = keyof typeof rpcSchemas

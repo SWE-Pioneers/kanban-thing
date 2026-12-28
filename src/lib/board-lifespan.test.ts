@@ -1,5 +1,12 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { daysUntil, expiryDateFor, formatExpiryDate } from './board-lifespan'
+import {
+  DEFAULT_LIFESPAN_DAYS,
+  LIFESPAN_OPTIONS,
+  daysUntil,
+  expiryDateFor,
+  formatExpiryDate,
+  lifespanOptionLabel,
+} from './board-lifespan'
 
 const ORIGINAL_TZ = process.env.TZ
 process.env.TZ = 'Europe/Berlin'
@@ -50,5 +57,12 @@ describe('expiryDateFor', () => {
 
   it('previews the same date the lifespan modal renders across a DST change', () => {
     expect(expiryDateFor(60)).toBe('30 October 2026')
+  })
+
+  it('supports permanent boards with 0 days as default', () => {
+    expect(DEFAULT_LIFESPAN_DAYS).toBe(0)
+    expect(LIFESPAN_OPTIONS).toContain(0)
+    expect(expiryDateFor(0)).toBe('Never')
+    expect(lifespanOptionLabel(0)).toBe('Permanent — never expires')
   })
 })

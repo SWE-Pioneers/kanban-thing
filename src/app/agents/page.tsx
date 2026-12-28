@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
-import type { Metadata } from "next"
-import Link from "next/link"
-import { baseUrl, generateMetadata } from "@/lib/metadata"
+import { Link } from "react-router-dom"
+import { baseUrl } from "@/lib/metadata"
+import { useDocumentTitle } from "@/hooks/use-document-title"
 import { Button } from "@/components/ui/button"
 import { AgentDemo } from "@/components/agent-demo"
 import { BrandCycle } from "@/components/brand-cycle"
@@ -10,13 +10,6 @@ import { CliTable } from "@/components/cli-table"
 import { CodeBlock } from "@/components/code-block"
 import { McpClients } from "@/components/mcp-clients"
 import { PageNav } from "@/components/page-nav"
-
-export const metadata: Metadata = generateMetadata({
-  title: "Kanban Board for AI Agents: Free MCP Server",
-  description:
-    "Give Claude, ChatGPT, Cursor or any MCP client a kanban board it can actually use. Free hosted MCP server, no account and no API key, plus an agent skill.",
-  path: "/agents",
-})
 
 const FAQS = [
   {
@@ -171,6 +164,7 @@ const PROMPTS: [string, string][] = [
 ]
 
 export default function AgentsPage() {
+  useDocumentTitle("Kanban Board for AI Agents: Free MCP Server | KanbanThing")
   return (
     <div className="min-h-screen bg-canvas">
       <script
@@ -180,13 +174,13 @@ export default function AgentsPage() {
       <header className="border-b border-subtle">
         <div className="mx-auto flex w-full max-w-5xl items-center justify-between px-6 py-4">
           <Link
-            href="/"
+            to="/"
             className="focus-ring rounded text-sm font-semibold text-fg"
           >
             KanbanThing
           </Link>
           <Button asChild size="sm">
-            <Link href="/onboarding">Create board</Link>
+            <Link to="/onboarding">Create board</Link>
           </Button>
         </div>
       </header>
@@ -338,7 +332,7 @@ curl -o .cursor/rules/kanbanthing.mdc https://www.kanbanthing.com/skill.md`}</Co
               <p className="text-md text-muted">
                 If your agent is happier shelling out than speaking MCP, the{" "}
                 <Link
-                  href="/cli"
+                  to="/cli"
                   className="focus-ring rounded text-accent underline underline-offset-4"
                 >
                   kanbanthing CLI
@@ -363,10 +357,10 @@ kanban ls --json`}</CodeBlock>
 
             <div className="mt-12 flex flex-wrap items-center gap-3 border-t border-subtle pt-8">
               <Button asChild variant="primary">
-                <Link href="/onboarding">Create a board</Link>
+                <Link to="/onboarding">Create a board</Link>
               </Button>
               <Button asChild variant="ghost">
-                <Link href="/">Back to home</Link>
+                <Link to="/">Back to home</Link>
               </Button>
             </div>
           </div>

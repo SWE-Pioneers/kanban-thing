@@ -9,7 +9,7 @@ import {
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }))
 
-vi.mock('@/lib/supabase/client', () => ({ createClient: () => ({ rpc }) }))
+vi.mock('@/lib/api-client', () => ({ createClient: () => ({ rpc }) }))
 
 import { useBoardAuth } from './use-board-auth'
 

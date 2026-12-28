@@ -4,19 +4,16 @@ import { useState } from 'react'
 import { ClipboardList } from 'lucide-react'
 import { Button, Modal, Select } from '@/components/ui'
 import BulkAdd from '@/components/bulk-add'
-import CardEditor from '@/components/card-editor'
+import CardEditor, { type CardEditorData } from '@/components/card-editor'
 import ColumnEditor from '@/components/column-editor'
+import type { DirectoryUser } from '@/types'
 
 interface CreateModalProps {
   isOpen: boolean
   onClose: () => void
   columns: Array<{ id: string; name: string }>
-  onCreateCard: (columnId: string, data: {
-    title: string
-    description: string
-    color: string | null
-    due_date: string | null
-  }) => Promise<void>
+  teamMembers?: DirectoryUser[]
+  onCreateCard: (columnId: string, data: CardEditorData) => Promise<void>
   onCreateColumn: (name: string) => Promise<void>
   onCreateCards: (columnId: string, titles: string[]) => Promise<void>
 }
@@ -25,6 +22,7 @@ export function CreateModal({
   isOpen,
   onClose,
   columns,
+  teamMembers = [],
   onCreateCard,
   onCreateColumn,
   onCreateCards,
@@ -48,6 +46,7 @@ export function CreateModal({
           handleClose()
         }}
         columnName={columns.find((column) => column.id === selectedColumnId)?.name}
+        teamMembers={teamMembers}
       />
     )
   }

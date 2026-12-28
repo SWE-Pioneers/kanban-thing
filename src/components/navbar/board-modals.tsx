@@ -1,9 +1,8 @@
-'use client'
-
-import { useEffect, useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Square, SquareCheck } from 'lucide-react'
-import { createClient } from '@/lib/supabase/client'
+import { createClient } from '@/lib/api-client'
+import { DEFAULT_LIFESPAN_DAYS } from '@/lib/board-lifespan'
 import {
   boardPassword,
   deleteBoard,
@@ -32,7 +31,7 @@ export function RenameBoardModal({
   const [name, setName] = useState(boardName)
   const [error, setError] = useState('')
   const [isSaving, setIsSaving] = useState(false)
-  const supabase = createClient()
+  const client = useMemo(createClient, [])
 
   useEffect(() => {
     if (open) {
@@ -49,11 +48,12 @@ export function RenameBoardModal({
     setIsSaving(true)
     setError('')
 
-    const result = await renameBoard(supabase, boardId, trimmed).catch(() => null)
+    const result = await renameBoard(client, boardId, trimmed).catch(() => null)
     setIsSaving(false)
 
     if (result === 'wrong_password') return setError('The board password is no longer correct.')
     if (result === 'not_found') return setError('This board no longer exists.')
+    if (result === 'forbidden') return setError('You do not have permission to rename this board.')
     if (result !== 'ok') return setError('Could not rename this board. Try again.')
 
     onRenamed(trimmed)
@@ -108,8 +108,8 @@ export function DuplicateBoardModal({
   const [includeCards, setIncludeCards] = useState(true)
   const [error, setError] = useState('')
   const [isDuplicating, setIsDuplicating] = useState(false)
-  const router = useRouter()
-  const supabase = createClient()
+  const navigate = useNavigate()
+  const client = useMemo(createClient, [])
 
   useEffect(() => {
     if (!open) return
@@ -124,11 +124,12 @@ export function DuplicateBoardModal({
     setError('')
 
     const password = boardPassword(boardId)
-    const { data, error: rpcError } = await supabase.rpc('board_duplicate', {
+    const { data, error: rpcError } = await client.rpc('board_duplicate', {
       board_id_param: boardId,
       password_attempt: password,
       new_name: name.trim(),
       include_cards: includeCards,
+      days_param: DEFAULT_LIFESPAN_DAYS,
     })
 
     const result = data as { status?: string; board_id?: string } | null
@@ -144,7 +145,9 @@ export function DuplicateBoardModal({
       setError(
         result.status === 'wrong_password'
           ? 'The stored board password no longer works. Reopen the board and try again.'
-          : 'Could not duplicate this board. Try again.'
+          : result.status === 'forbidden'
+            ? 'You do not have permission to duplicate this board.'
+            : 'Could not duplicate this board. Try again.'
       )
       setIsDuplicating(false)
       return
@@ -152,7 +155,8 @@ export function DuplicateBoardModal({
 
     if (password) rememberBoardPassword(result.board_id, password)
 
-    router.push(`/board?id=${result.board_id}`)
+    onClose()
+    navigate(`/board?id=${result.board_id}`)
   }
 
   return (
@@ -186,7 +190,7 @@ export function DuplicateBoardModal({
         </Button>
 
         <p className="mt-3 text-xs text-subtle">
-          The copy keeps the same password and starts a fresh 60-day lifespan.
+          The copy keeps the same password and is created as a permanent board.
         </p>
         <p id="duplicate-board-error" role="alert" className="mt-1 min-h-4 text-xs text-danger">
           {error}
@@ -223,7 +227,7 @@ export function SetPasswordModal({
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [isSaving, setIsSaving] = useState(false)
-  const supabase = createClient()
+  const client = useMemo(createClient, [])
 
   useEffect(() => {
     if (!open) return
@@ -233,14 +237,14 @@ export function SetPasswordModal({
     setError('')
     setCurrentPassword(boardPassword(boardId))
 
-    supabase
+    client
       .rpc('board_requires_password', { board_id_param: boardId })
       .then(({ data }) => !cancelled && setHasPassword(data === true))
 
     return () => {
       cancelled = true
     }
-  }, [open, boardId, supabase])
+  }, [open, boardId, client])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -248,7 +252,7 @@ export function SetPasswordModal({
     setError('')
 
     const result = await setBoardPassword(
-      supabase,
+      client,
       boardId,
       hasPassword ? currentPassword : '',
       password
@@ -257,6 +261,7 @@ export function SetPasswordModal({
 
     if (result === 'wrong_password') return setError('Current password is incorrect')
     if (result === 'not_found') return setError('This board no longer exists.')
+    if (result === 'forbidden') return setError('You do not have permission to change the password.')
     if (result !== 'ok') return setError('Could not update the password. Try again.')
 
     if (password) rememberBoardPassword(boardId, password)
@@ -333,8 +338,8 @@ interface DeleteBoardModalProps {
 export function DeleteBoardModal({ open, onClose, boardId }: DeleteBoardModalProps) {
   const [isDeleting, setIsDeleting] = useState(false)
   const [error, setError] = useState('')
-  const router = useRouter()
-  const supabase = createClient()
+  const navigate = useNavigate()
+  const client = useMemo(createClient, [])
 
   useEffect(() => {
     if (open) setError('')
@@ -342,10 +347,16 @@ export function DeleteBoardModal({ open, onClose, boardId }: DeleteBoardModalPro
 
   const handleDelete = async () => {
     setIsDeleting(true)
-    const result = await deleteBoard(supabase, boardId).catch(() => null)
+    const result = await deleteBoard(client, boardId).catch(() => null)
 
     if (result === 'wrong_password') {
       setError('The board password is no longer correct.')
+      setIsDeleting(false)
+      return
+    }
+
+    if (result === 'forbidden') {
+      setError('You do not have permission to delete this board.')
       setIsDeleting(false)
       return
     }
@@ -356,7 +367,7 @@ export function DeleteBoardModal({ open, onClose, boardId }: DeleteBoardModalPro
       return
     }
 
-    router.push('/')
+    navigate('/')
   }
 
   return (

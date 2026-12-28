@@ -12,8 +12,10 @@ import {
   Modal,
   ModalFooter,
 } from '@/components/ui'
-import { createClient } from '@/lib/supabase/client'
+import { createClient } from '@/lib/api-client'
 import { boardPassword } from '@/lib/board-writes'
+import { getShareOrigin } from '@/lib/metadata'
+import type { BoardViewTokenResult, WriteResult } from '@/types'
 
 type Status = 'idle' | 'copied' | 'revoked' | 'failed'
 
@@ -28,7 +30,7 @@ export default function ShareLink({ boardId }: { boardId: string }) {
   const [status, setStatus] = useState<Status>('idle')
   const [isRevoking, setIsRevoking] = useState(false)
   const [viewUrl, setViewUrl] = useState<string | null>(null)
-  const supabase = useMemo(createClient, [])
+  const client = useMemo(createClient, [])
 
   useEffect(() => {
     if (status === 'idle') return
@@ -46,7 +48,7 @@ export default function ShareLink({ boardId }: { boardId: string }) {
     }
   }
 
-  const copyEditLink = () => copy(`${window.location.origin}/board?id=${boardId}`)
+  const copyEditLink = () => copy(`${getShareOrigin()}/board?id=${boardId}`)
 
   // WebKit drops transient user activation across an awaited non-clipboard promise,
   // so the token is minted when the menu opens and copied synchronously on select.
@@ -54,7 +56,7 @@ export default function ShareLink({ boardId }: { boardId: string }) {
     if (!open) return
     setViewUrl(null)
 
-    const { data, error } = await supabase.rpc('board_view_token', {
+    const { data, error } = await client.rpc<BoardViewTokenResult>('board_view_token', {
       board_id_param: boardId,
       password_attempt: boardPassword(boardId),
     })
@@ -64,13 +66,13 @@ export default function ShareLink({ boardId }: { boardId: string }) {
       return
     }
 
-    setViewUrl(`${window.location.origin}/board?view=${data.view_token}`)
+    setViewUrl(`${getShareOrigin()}/board?view=${data.view_token}`)
   }
 
   const revokeViewLink = async () => {
     setIsRevoking(false)
 
-    const { data, error } = await supabase.rpc('board_revoke_view_token', {
+    const { data, error } = await client.rpc<WriteResult>('board_revoke_view_token', {
       board_id_param: boardId,
       password_attempt: boardPassword(boardId),
     })

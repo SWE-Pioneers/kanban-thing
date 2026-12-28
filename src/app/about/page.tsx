@@ -1,14 +1,7 @@
-import type { Metadata } from "next"
-import Link from "next/link"
-import { baseUrl, generateMetadata } from "@/lib/metadata"
+import { Link } from "react-router-dom"
+import { baseUrl } from "@/lib/metadata"
+import { useDocumentTitle } from "@/hooks/use-document-title"
 import { Button } from "@/components/ui/button"
-
-export const metadata: Metadata = generateMetadata({
-  title: "About — A Free Kanban Board With No Accounts",
-  description:
-    "What KanbanThing is, what it does and what it leaves out: a free kanban board shared by link, with no login, no registration, and boards that expire.",
-  path: "/about",
-})
 
 const structuredData = {
   "@context": "https://schema.org",
@@ -20,6 +13,7 @@ const structuredData = {
 }
 
 export default function AboutPage() {
+  useDocumentTitle("About | KanbanThing")
   return (
     <div className="min-h-screen bg-canvas">
       <script
@@ -29,13 +23,13 @@ export default function AboutPage() {
       <header className="border-b border-subtle">
         <div className="mx-auto flex w-full max-w-3xl items-center justify-between px-6 py-4">
           <Link
-            href="/"
+            to="/"
             className="focus-ring rounded text-sm font-semibold text-fg"
           >
             KanbanThing
           </Link>
           <Button asChild size="sm">
-            <Link href="/onboarding">Create board</Link>
+            <Link to="/onboarding">Create board</Link>
           </Button>
         </div>
       </header>
@@ -57,7 +51,7 @@ export default function AboutPage() {
           <h2>What it does</h2>
           <ul>
             <li>
-              <Link href="/guides/kanban-columns">Columns</Link> you can add,
+              <Link to="/guides/kanban-columns">Columns</Link> you can add,
               rename and reorder, starting from To Do, In Progress and Done
             </li>
             <li>
@@ -71,7 +65,7 @@ export default function AboutPage() {
             </li>
             <li>
               A password on every board, set when the board is created, plus a{" "}
-              <Link href="/guides/read-only-board-links">read-only link</Link>{" "}
+              <Link to="/guides/read-only-board-links">read-only link</Link>{" "}
               for people who should see it but not change it
             </li>
             <li>
@@ -81,39 +75,35 @@ export default function AboutPage() {
             </li>
             <li>Export of the whole board to JSON or CSV</li>
             <li>
-              A <Link href="/cli">command line client</Link> that drives the
+              A <Link to="/cli">command line client</Link> that drives the
               same board from a terminal, with <code>--json</code> on every
               command
             </li>
             <li>
-              An <Link href="/agents">MCP server and skill for AI agents</Link>,
+              An <Link to="/agents">MCP server and skill for AI agents</Link>,
               needing no account and no API key
             </li>
           </ul>
 
-          <h2>What it does not do</h2>
+          <h2>Accounts, permissions, and permanence</h2>
           <p>
-            There are no accounts, no teams, no permissions and no paid tier.
-            Boards are deleted up to 60 days after they are created, so
-            anything you want to keep should be copied out before then. If you
-            need long-lived project history, KanbanThing is the wrong tool and that
-            is on purpose. It suits work with an end in sight: a{" "}
-            <Link href="/guides/retrospective-board">retrospective</Link>, a
-            short project, or a{" "}
-            <Link href="/guides/personal-kanban">personal board</Link> you start
-            again every few weeks.
+            Boards are permanent by default, with an optional expiration window
+            when you want a temporary space. You can use KanbanThing anonymously
+            with share links and board passwords, or sign in with an optional
+            account to own private boards, invite editors or viewers, and inspect
+            full chronological board history across devices.
           </p>
 
           <h2>How it is built</h2>
           <p>
-            KanbanThing is built with Next.js, React, TypeScript and Tailwind
-            CSS, with Supabase for storage. It is made and maintained by Tron
-            Schell.
+            KanbanThing is built with Vite, React, TypeScript, Tailwind CSS, and
+            Hono, with portable SQL storage supporting Cloudflare D1, SQLite,
+            and PostgreSQL.
           </p>
         </div>
 
         <Button asChild variant="ghost" className="mt-10">
-          <Link href="/">Back to home</Link>
+          <Link to="/">Back to home</Link>
         </Button>
       </main>
     </div>

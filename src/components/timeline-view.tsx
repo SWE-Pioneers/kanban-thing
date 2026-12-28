@@ -1,15 +1,15 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { format, subDays } from 'date-fns'
-import { ArrowRight, GitCommit } from 'lucide-react'
+import { ArrowRight, GitCommit, Pencil, StickyNote, Trash2, User } from 'lucide-react'
 
-import { createClient } from '@/lib/supabase/client'
+import { createClient } from '@/lib/api-client'
 import { readBoard } from '@/lib/board-writes'
 import { DEFAULT_CARD_FILTERS, filterCards, type CardFilters } from '@/lib/card-filters'
 import { formatDueDate, isDueSoon } from '@/lib/date-utils'
 import { Badge, Button, Modal, Select, Skeleton } from '@/components/ui'
-import type { CardHistory } from '@/types'
+import type { BoardEvent, BoardEventAction, BoardEventEntityType, CardHistory } from '@/types'
 
 interface TimelineCard {
   id: string
@@ -19,15 +19,20 @@ interface TimelineCard {
   due_date: string | null
   column_id: string
   created_at: string
+  created_by_name?: string | null
   column_name: string
   card_history: CardHistory[]
+  events: BoardEvent[]
 }
 
 interface Entry {
   id: string
   timestamp: string
   label: string
-  created: boolean
+  actorName: string | null
+  action: BoardEventAction | 'moved' | 'created'
+  entityType: BoardEventEntityType
+  diff: Record<string, unknown> | null
 }
 
 type Range = '7' | '30' | '90' | 'all'
@@ -36,40 +41,131 @@ type SortBy = 'updated' | 'created'
 interface TimelineViewProps {
   boardId: string
   filters?: CardFilters
+  realtimeVersion?: number
 }
 
 const VISIBLE_ENTRIES = 4
 const TICK_MS = 60000
 
-const entriesOf = (card: TimelineCard): Entry[] =>
-  [
-    ...card.card_history.map(history => ({
+const entriesOf = (card: TimelineCard): Entry[] => {
+  if (card.events.length > 0) {
+    return card.events
+      .map((event): Entry => ({
+        id: event.id,
+        timestamp: event.created_at,
+        label: event.summary,
+        actorName: event.actor_name?.trim() || null,
+        action: event.action,
+        entityType: event.entity_type,
+        diff: event.diff,
+      }))
+      .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+  }
+
+  const fallback: Entry[] = [
+    ...card.card_history.map((history): Entry => ({
       id: history.id,
       timestamp: history.timestamp,
       label: `Moved from ${history.from_column} to ${history.to_column}`,
-      created: false,
+      actorName: null,
+      action: 'moved',
+      entityType: 'card',
+      diff: { from_column: history.from_column, to_column: history.to_column },
     })),
-    { id: `${card.id}-created`, timestamp: card.created_at, label: 'Card created', created: true },
-  ].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+    {
+      id: `${card.id}-created`,
+      timestamp: card.created_at,
+      label: 'Card created',
+      actorName: card.created_by_name?.trim() || null,
+      action: 'created',
+      entityType: 'card',
+      diff: null,
+    },
+  ]
+
+  return fallback.sort(
+    (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+  )
+}
 
 const lastActivityOf = (card: TimelineCard) =>
   Math.max(
     new Date(card.created_at).getTime(),
-    ...card.card_history.map(history => new Date(history.timestamp).getTime())
+    ...card.events.map((event) => new Date(event.created_at).getTime()),
+    ...card.card_history.map((history) => new Date(history.timestamp).getTime())
   )
 
+function diffChipsOf(diff: Record<string, unknown> | null): string[] {
+  if (!diff) return []
+  const chips: string[] = []
+
+  const fromColumn = typeof diff.from_column === 'string' ? diff.from_column.trim() : ''
+  const toColumn = typeof diff.to_column === 'string' ? diff.to_column.trim() : ''
+  if (fromColumn && toColumn) {
+    chips.push(`${fromColumn} → ${toColumn}`)
+  }
+
+  const rawChanged = Array.isArray(diff.changedFields)
+    ? diff.changedFields
+    : Array.isArray(diff.changed_fields)
+      ? diff.changed_fields
+      : []
+  for (const field of rawChanged) {
+    if (typeof field === 'string' && field.trim()) {
+      chips.push(field.trim())
+    }
+  }
+
+  return chips
+}
+
+function entryIcon(entry: Entry) {
+  if (entry.entityType === 'note') return StickyNote
+  if (entry.action === 'created') return GitCommit
+  if (entry.action === 'deleted') return Trash2
+  if (entry.action === 'updated' || entry.action === 'renamed') return Pencil
+  return ArrowRight
+}
+
 function EntryRow({ entry }: { entry: Entry }) {
-  const Icon = entry.created ? GitCommit : ArrowRight
+  const Icon = entryIcon(entry)
+  const chips = diffChipsOf(entry.diff)
+  const parsedTime = new Date(entry.timestamp)
+  const formattedTime = Number.isNaN(parsedTime.getTime())
+    ? ''
+    : format(parsedTime, 'MMM d, yyyy HH:mm')
+
   return (
     <li className="flex items-start gap-2">
       <Icon aria-hidden className="mt-0.5 size-3 shrink-0 text-subtle" />
-      <time
-        dateTime={entry.timestamp}
-        className="shrink-0 text-2xs font-mono tabular-nums text-subtle"
-      >
-        {format(new Date(entry.timestamp), 'MMM d HH:mm')}
-      </time>
-      <span className="min-w-0 flex-1 text-xs text-muted">{entry.label}</span>
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          {formattedTime && (
+            <time
+              dateTime={entry.timestamp}
+              className="shrink-0 font-mono text-2xs tabular-nums text-subtle"
+            >
+              {formattedTime}
+            </time>
+          )}
+          {entry.actorName && (
+            <Badge variant="neutral" className="py-0.5">
+              <User aria-hidden className="size-2.5" />
+              <span>{entry.actorName}</span>
+            </Badge>
+          )}
+          <span className="min-w-0 text-xs text-muted">{entry.label}</span>
+        </div>
+        {chips.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1">
+            {chips.map((chip) => (
+              <Badge key={chip} variant="accent" className="font-mono text-2xs">
+                {chip}
+              </Badge>
+            ))}
+          </div>
+        )}
+      </div>
     </li>
   )
 }
@@ -78,6 +174,7 @@ function CardTimeline({ card }: { card: TimelineCard }) {
   const [showAll, setShowAll] = useState(false)
   const entries = entriesOf(card)
   const hidden = entries.length - VISIBLE_ENTRIES
+  const creatorName = card.created_by_name?.trim() || null
 
   return (
     <li className="relative rounded-card border border-subtle bg-surface-raised px-2.5 py-2 pl-3">
@@ -90,25 +187,31 @@ function CardTimeline({ card }: { card: TimelineCard }) {
       )}
 
       <div className="flex items-start gap-2">
-        <p className="min-w-0 flex-1 text-sm text-fg">{card.title}</p>
-        <time className="shrink-0 text-2xs font-mono tabular-nums text-subtle">
+        <p className="min-w-0 flex-1 text-sm font-medium text-fg">{card.title}</p>
+        <time className="shrink-0 font-mono text-2xs tabular-nums text-subtle">
           {format(lastActivityOf(card), 'MMM d')}
         </time>
       </div>
 
-      {card.description && <p className="mt-1 text-xs text-muted line-clamp-2">{card.description}</p>}
+      {card.description && <p className="mt-1 line-clamp-2 text-xs text-muted">{card.description}</p>}
 
-      <div className="mt-1.5 flex flex-wrap items-center gap-1">
+      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
         <Badge>{card.column_name}</Badge>
         {card.due_date && (
           <Badge variant={isDueSoon(card.due_date) ? 'danger' : 'neutral'}>
             {formatDueDate(card.due_date)}
           </Badge>
         )}
+        {creatorName && (
+          <span className="inline-flex items-center gap-1 text-2xs text-subtle">
+            <User aria-hidden className="size-3" />
+            <span>Created by {creatorName}</span>
+          </span>
+        )}
       </div>
 
-      <ol className="mt-2 flex flex-col gap-1 border-t border-subtle pt-2">
-        {entries.slice(0, VISIBLE_ENTRIES).map(entry => (
+      <ol className="mt-2 flex flex-col gap-1.5 border-t border-subtle pt-2">
+        {entries.slice(0, VISIBLE_ENTRIES).map((entry) => (
           <EntryRow key={entry.id} entry={entry} />
         ))}
       </ol>
@@ -120,8 +223,8 @@ function CardTimeline({ card }: { card: TimelineCard }) {
       )}
 
       <Modal open={showAll} onClose={() => setShowAll(false)} title={card.title}>
-        <ol className="flex flex-col gap-1">
-          {entries.map(entry => (
+        <ol className="flex flex-col gap-1.5">
+          {entries.map((entry) => (
             <EntryRow key={entry.id} entry={entry} />
           ))}
         </ol>
@@ -148,6 +251,7 @@ function TimelineSkeleton() {
 export default function TimelineView({
   boardId,
   filters = DEFAULT_CARD_FILTERS,
+  realtimeVersion = 0,
 }: TimelineViewProps) {
   const [cards, setCards] = useState<TimelineCard[]>([])
   const [loading, setLoading] = useState(true)
@@ -155,6 +259,7 @@ export default function TimelineView({
   const [range, setRange] = useState<Range>('30')
   const [sortBy, setSortBy] = useState<SortBy>('updated')
   const [now, setNow] = useState(() => Date.now())
+  const hasLoadedRef = useRef(false)
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), TICK_MS)
@@ -162,13 +267,19 @@ export default function TimelineView({
   }, [])
 
   useEffect(() => {
+    hasLoadedRef.current = false
+  }, [boardId])
+
+  useEffect(() => {
     let cancelled = false
 
     const load = async () => {
-      setLoading(true)
+      if (!hasLoadedRef.current) {
+        setLoading(true)
+      }
       setFailed(false)
 
-      const board = await readBoard(createClient(), boardId, true).catch(error => {
+      const board = await readBoard(createClient(), boardId, true).catch((error) => {
         console.error('Failed to load card history', error)
         return null
       })
@@ -181,14 +292,32 @@ export default function TimelineView({
         return
       }
 
-      const columnNames = new Map(board.columns.map(column => [column.id, column.name]))
+      const columnNames = new Map(board.columns.map((column) => [column.id, column.name]))
       const historyByCard = new Map<string, CardHistory[]>()
       for (const entry of board.card_history) {
         historyByCard.set(entry.card_id, [...(historyByCard.get(entry.card_id) ?? []), entry])
       }
 
+      const eventsByCard = new Map<string, BoardEvent[]>()
+      for (const event of board.events ?? []) {
+        let targetCardId: string | null = null
+        if (event.entity_type === 'card' && event.entity_id) {
+          targetCardId = event.entity_id
+        } else if (
+          event.entity_type === 'note' &&
+          event.diff &&
+          typeof event.diff.card_id === 'string'
+        ) {
+          targetCardId = event.diff.card_id
+        }
+
+        if (targetCardId) {
+          eventsByCard.set(targetCardId, [...(eventsByCard.get(targetCardId) ?? []), event])
+        }
+      }
+
       setCards(
-        board.cards.map(card => ({
+        board.cards.map((card) => ({
           id: card.id,
           title: card.title,
           description: card.description,
@@ -196,18 +325,21 @@ export default function TimelineView({
           due_date: card.due_date,
           column_id: card.column_id,
           created_at: card.created_at,
+          created_by_name: card.created_by_name,
           column_name: columnNames.get(card.column_id) ?? '',
           card_history: historyByCard.get(card.id) ?? [],
+          events: eventsByCard.get(card.id) ?? [],
         }))
       )
+      hasLoadedRef.current = true
       setLoading(false)
     }
 
-    load()
+    void load()
     return () => {
       cancelled = true
     }
-  }, [boardId])
+  }, [boardId, realtimeVersion])
 
   const visible = useMemo(() => {
     const activity = (card: TimelineCard) =>
@@ -215,7 +347,7 @@ export default function TimelineView({
     const cutoff = range === 'all' ? 0 : subDays(now, Number(range)).getTime()
 
     return filterCards(cards, filters)
-      .filter(card => activity(card) >= cutoff)
+      .filter((card) => activity(card) >= cutoff)
       .sort((a, b) => activity(b) - activity(a))
   }, [cards, filters, range, sortBy, now])
 
@@ -235,7 +367,7 @@ export default function TimelineView({
         <Select
           aria-label="Time range"
           value={range}
-          onChange={event => setRange(event.target.value as Range)}
+          onChange={(event) => setRange(event.target.value as Range)}
         >
           <option value="7">Last 7 days</option>
           <option value="30">Last 30 days</option>
@@ -245,12 +377,12 @@ export default function TimelineView({
         <Select
           aria-label="Sort by"
           value={sortBy}
-          onChange={event => setSortBy(event.target.value as SortBy)}
+          onChange={(event) => setSortBy(event.target.value as SortBy)}
         >
           <option value="updated">Last updated</option>
           <option value="created">Date created</option>
         </Select>
-        <span className="ml-auto text-2xs font-mono tabular-nums text-subtle">
+        <span className="ml-auto font-mono text-2xs tabular-nums text-subtle">
           {visible.length}
         </span>
       </div>
@@ -261,7 +393,7 @@ export default function TimelineView({
         </p>
       ) : (
         <ul className="flex flex-col gap-2">
-          {visible.map(card => (
+          {visible.map((card) => (
             <CardTimeline key={card.id} card={card} />
           ))}
         </ul>

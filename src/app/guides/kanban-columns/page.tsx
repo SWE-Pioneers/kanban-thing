@@ -1,15 +1,5 @@
-import type { Metadata } from "next"
-import Link from "next/link"
-import { generateMetadata } from "@/lib/metadata"
+import { Link } from "react-router-dom"
 import { GuidePage } from "../guide-page"
-
-export const metadata: Metadata = generateMetadata({
-  title: "How to Choose Kanban Board Columns",
-  description:
-    "Which columns a kanban board should have, when to split one, how to name them, and how to tell from the board itself that the columns are wrong.",
-  path: "/guides/kanban-columns",
-  type: "article",
-})
 
 export default function KanbanColumnsGuide() {
   return (
@@ -156,7 +146,7 @@ export default function KanbanColumnsGuide() {
         (<em>In Progress (4)</em>), and treat going over as a signal to finish
         something rather than to start something. If you are working alone, the
         limit matters even more, which is the subject of{" "}
-        <Link href="/guides/personal-kanban">the personal kanban guide</Link>.
+        <Link to="/guides/personal-kanban">the personal kanban guide</Link>.
       </p>
 
       <h2>Checking whether the columns are working</h2>
@@ -214,9 +204,9 @@ export default function KanbanColumnsGuide() {
       </p>
       <p>
         That is also a decent way to keep a house layout around, since{" "}
-        <Link href="/about">boards here are deleted after at most 60 days</Link>
+        <Link to="/about">boards here are deleted after at most 60 days</Link>
         . For a board that only needs to exist for one meeting, the{" "}
-        <Link href="/guides/retrospective-board">retrospective guide</Link>{" "}
+        <Link to="/guides/retrospective-board">retrospective guide</Link>{" "}
         covers a column set built for exactly that.
       </p>
     </GuidePage>

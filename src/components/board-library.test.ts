@@ -56,6 +56,10 @@ describe('timeLeft', () => {
     expect(timeLeft(inMs(0))).toEqual({ label: 'Expired', urgent: true })
     expect(timeLeft(inMs(-3 * DAY))).toEqual({ label: 'Expired', urgent: true })
   })
+
+  it('reports a permanent board with null expiresAt as Permanent and calm', () => {
+    expect(timeLeft(null)).toEqual({ label: 'Permanent', urgent: false })
+  })
 })
 
 describe('board library privacy and recovery', () => {
@@ -131,5 +135,19 @@ describe('board library privacy and recovery', () => {
     expect(restored.entries).toEqual([entry])
     expect(sessionStorage.getItem('board_password_board-1')).toBe('secret')
     expect(sessionStorage.getItem('board_access_board-1')).toBe('true')
+  })
+
+  it('persists and parses permanent boards with null expiresAt', () => {
+    rememberBoard({
+      id: 'board-perm',
+      name: 'Permanent roadmap',
+      expiresAt: null,
+      columns: [{ id: 'col-1', name: 'To Do' }],
+      cards: [{ column_id: 'col-1', color: null }],
+    })
+
+    const saved = readLibrary().entries.find((item) => item.id === 'board-perm')
+    expect(saved?.expiresAt).toBeNull()
+    expect(saved?.name).toBe('Permanent roadmap')
   })
 })

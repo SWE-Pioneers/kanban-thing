@@ -9,7 +9,7 @@ const { saveCards } = vi.hoisted(() => ({
     ),
 }))
 
-vi.mock('@/lib/supabase/client', () => ({ createClient: () => ({}) }))
+vi.mock('@/lib/api-client', () => ({ createClient: () => ({}) }))
 
 vi.mock('@/lib/board-writes', () => ({
   saveCards,

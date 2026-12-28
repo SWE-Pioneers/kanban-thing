@@ -17,7 +17,7 @@ export interface PreviewColumn {
 export interface LibraryEntry {
   id: string
   name: string
-  expiresAt: string
+  expiresAt: string | null
   openedAt: string
   preview: PreviewColumn[]
 }
@@ -52,11 +52,14 @@ const parsePreview = (value: unknown): PreviewColumn[] =>
 const isTimestamp = (value: unknown): value is string =>
   typeof value === 'string' && Number.isFinite(Date.parse(value))
 
+const isNullableTimestamp = (value: unknown): value is string | null =>
+  value === null || isTimestamp(value)
+
 const parseEntry = (value: unknown): LibraryEntry[] =>
   isRecord(value) &&
   typeof value.id === 'string' &&
   typeof value.name === 'string' &&
-  isTimestamp(value.expiresAt) &&
+  isNullableTimestamp(value.expiresAt) &&
   isTimestamp(value.openedAt)
     ? [
         {
@@ -108,7 +111,7 @@ export function writeLibrary(library: Library) {
 export function rememberBoard(board: {
   id: string
   name: string
-  expiresAt: string
+  expiresAt: string | null
   columns: { id: string; name: string }[]
   cards: { column_id: string; color: string | null }[]
 }) {

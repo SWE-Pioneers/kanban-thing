@@ -1,15 +1,5 @@
-import type { Metadata } from "next"
-import Link from "next/link"
-import { generateMetadata } from "@/lib/metadata"
+import { Link } from "react-router-dom"
 import { GuidePage } from "../guide-page"
-
-export const metadata: Metadata = generateMetadata({
-  title: "Share a Kanban Board: Edit vs Read-Only Links",
-  description:
-    "The difference between an editable board link and a read-only share link, what each one lets the holder do, and how to take access back from someone.",
-  path: "/guides/read-only-board-links",
-  type: "article",
-})
 
 export default function ReadOnlyBoardLinksGuide() {
   return (
@@ -90,7 +80,7 @@ export default function ReadOnlyBoardLinksGuide() {
       </ul>
       <p>
         A worked example of both in one meeting is in{" "}
-        <Link href="/guides/retrospective-board">
+        <Link to="/guides/retrospective-board">
           the retrospective guide
         </Link>
         : the team edits, the manager reads.
@@ -152,7 +142,7 @@ export default function ReadOnlyBoardLinksGuide() {
       </p>
       <p>
         And it is not in the board list export. The list of boards at{" "}
-        <Link href="/boards">/boards</Link> can be exported to a JSON file so
+        <Link to="/boards">/boards</Link> can be exported to a JSON file so
         you can move it to another browser or keep a copy, but board passwords
         are deliberately left out of that file. Store them wherever you keep
         other shared credentials.
@@ -171,7 +161,7 @@ export default function ReadOnlyBoardLinksGuide() {
       <p>
         Splitting well is mostly a question of drawing the boundary in the
         columns, which is covered in{" "}
-        <Link href="/guides/kanban-columns">the guide to choosing columns</Link>
+        <Link to="/guides/kanban-columns">the guide to choosing columns</Link>
         .
       </p>
 
@@ -194,7 +184,7 @@ export default function ReadOnlyBoardLinksGuide() {
           <strong>Not a place for secrets.</strong> Anyone with a link and the
           password reads everything on the board. Credentials, personal data and
           anything you would not put in a group chat do not belong there. The{" "}
-          <Link href="/terms">terms</Link> say the same thing in fewer words.
+          <Link to="/terms">terms</Link> say the same thing in fewer words.
         </li>
         <li>
           <strong>Not live.</strong> The board does not push other
@@ -204,7 +194,7 @@ export default function ReadOnlyBoardLinksGuide() {
       </ul>
       <p>
         For the full picture of what is and is not here, see{" "}
-        <Link href="/about">the about page</Link>.
+        <Link to="/about">the about page</Link>.
       </p>
     </GuidePage>
   )

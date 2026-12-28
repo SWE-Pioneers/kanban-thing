@@ -2,7 +2,7 @@
 
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
+import { Link2, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
 import {
   Badge,
   DropdownMenu,
@@ -18,6 +18,7 @@ import { cn } from '@/lib/utils'
 import type { Card } from '@/types'
 
 export interface CardActions {
+  readOnly?: boolean
   moveTargets: { id: string; name: string }[]
   onOpenCard: (card: Card) => void
   onEditCard: (card: Card) => void
@@ -25,8 +26,20 @@ export interface CardActions {
   onMoveCard: (card: Card, columnId: string) => void
 }
 
+function initialsFor(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean)
+  if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase()
+  return (parts[0] ?? '?').slice(0, 2).toUpperCase()
+}
+
 function CardFace({ card, menu }: { card: Card; menu?: React.ReactNode }) {
   const progress = checklistProgress(card.description ?? '')
+  const assignees = card.assignees ?? []
+  const linkCount = card.links?.length ?? 0
+  const creatorName = card.created_by_name?.trim() || null
+  const hasFooter = Boolean(
+    card.due_date || progress || linkCount > 0 || assignees.length > 0 || creatorName
+  )
 
   return (
     <>
@@ -51,7 +64,7 @@ function CardFace({ card, menu }: { card: Card; menu?: React.ReactNode }) {
         {menu}
       </div>
       {card.description && <p className="mt-1 line-clamp-2 text-xs text-muted">{card.description}</p>}
-      {(card.due_date || progress) && (
+      {hasFooter && (
         <div className="mt-1.5 flex flex-wrap items-center gap-1">
           {progress && (
             <Badge className="font-mono tabular-nums">
@@ -67,6 +80,47 @@ function CardFace({ card, menu }: { card: Card; menu?: React.ReactNode }) {
             <Badge variant={isDueSoon(card.due_date) ? 'danger' : 'neutral'}>
               {formatDueDate(card.due_date)}
             </Badge>
+          )}
+          {linkCount > 0 && (
+            <Badge className="font-mono tabular-nums" title={`${linkCount} attached ${linkCount === 1 ? 'link' : 'links'}`}>
+              <Link2 aria-hidden className="size-2.5" />
+              <span>{linkCount}</span>
+            </Badge>
+          )}
+          {creatorName && (
+            <span
+              title={`Created by ${creatorName}`}
+              className="max-w-[9rem] truncate text-2xs text-subtle"
+            >
+              by {creatorName}
+            </span>
+          )}
+          {assignees.length > 0 && (
+            <div
+              className="ml-auto flex items-center -space-x-1"
+              aria-label={`Assigned to ${assignees.map((a) => a.name).join(', ')}`}
+            >
+              {assignees.slice(0, 3).map((assignee) => (
+                <span
+                  key={assignee.user_id}
+                  title={assignee.name}
+                  className="flex size-5 items-center justify-center rounded-full border border-surface-raised bg-accent-soft font-mono text-2xs font-semibold text-accent"
+                >
+                  {initialsFor(assignee.name)}
+                </span>
+              ))}
+              {assignees.length > 3 && (
+                <span
+                  title={assignees
+                    .slice(3)
+                    .map((a) => a.name)
+                    .join(', ')}
+                  className="flex size-5 items-center justify-center rounded-full border border-surface-raised bg-surface font-mono text-2xs font-semibold text-muted"
+                >
+                  +{assignees.length - 3}
+                </span>
+              )}
+            </div>
           )}
         </div>
       )}
@@ -87,6 +141,7 @@ export function CardPreview({ card }: { card: Card }) {
 
 export function SortableCard({
   card,
+  readOnly = false,
   moveTargets,
   onOpenCard,
   onEditCard,
@@ -96,10 +151,11 @@ export function SortableCard({
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: card.id,
     data: { type: 'card' },
+    disabled: readOnly,
     attributes: { role: 'listitem' },
   })
 
-  const menu = (
+  const menu = readOnly ? null : (
     // The drag listeners sit on the whole card, so the menu has to keep its own events to itself.
     <span
       onMouseDown={(e) => e.stopPropagation()}
@@ -152,7 +208,9 @@ export function SortableCard({
         'group relative min-w-0 rounded-card border px-2.5 py-2 focus-ring',
         isDragging
           ? 'border-dashed border-strong bg-surface'
-          : 'cursor-grab border-subtle bg-surface-raised hover:border-strong'
+          : readOnly
+            ? 'cursor-pointer border-subtle bg-surface-raised hover:border-strong'
+            : 'cursor-grab border-subtle bg-surface-raised hover:border-strong'
       )}
     >
       <div className={cn(isDragging && 'invisible')}>
