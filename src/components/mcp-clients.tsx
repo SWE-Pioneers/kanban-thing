@@ -10,9 +10,10 @@ import {
   type BrandIcon,
 } from "@/components/brand-icons"
 import { CodeBlock } from "@/components/code-block"
+import { baseUrl } from "@/lib/metadata"
 import { cn } from "@/lib/utils"
 
-const MCP_URL = "https://www.kanbanthing.com/mcp"
+const MCP_URL = `${baseUrl}/mcp`
 
 const CLIENTS: {
   id: string
@@ -60,7 +61,7 @@ const CLIENTS: {
         <p className="mt-3 text-md text-muted">
           Or open{" "}
           <a
-            href="https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=KanbanThing&connectorUrl=https%3A%2F%2Fwww.kanbanthing.com%2Fmcp"
+            href={`https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=WingKanban&connectorUrl=${encodeURIComponent(MCP_URL)}`}
             target="_blank"
             rel="noopener noreferrer"
             className="focus-ring rounded text-accent underline underline-offset-4"

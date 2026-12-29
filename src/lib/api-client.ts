@@ -6,6 +6,7 @@ import type {
   BoardNotification,
   BoardRole,
   BoardSwitcherItem,
+  BoardTag,
   BoardVisibility,
   DirectoryUser,
   MyBoardSummary,
@@ -341,6 +342,46 @@ export async function markBoardNotificationsRead(boardId: string): Promise<{ ok?
   return requestJson<{ ok?: boolean }>(
     `/api/boards/${encodeURIComponent(boardId)}/notifications/read`,
     { method: 'POST' }
+  )
+}
+
+export async function fetchBoardTags(
+  boardId: string,
+  password?: string
+): Promise<{ tags: BoardTag[] }> {
+  const data = await requestJson<{ tags?: BoardTag[] }>(
+    `/api/boards/${encodeURIComponent(boardId)}/tags`,
+    { headers: boardPasswordHeaders(password) }
+  )
+  return { tags: data?.tags ?? [] }
+}
+
+export async function createBoardTag(
+  boardId: string,
+  payload: { name: string; color?: string | null },
+  password?: string
+): Promise<{ tag: BoardTag; created?: boolean }> {
+  return requestJson<{ tag: BoardTag; created?: boolean }>(
+    `/api/boards/${encodeURIComponent(boardId)}/tags`,
+    {
+      method: 'POST',
+      headers: boardPasswordHeaders(password),
+      body: JSON.stringify(payload),
+    }
+  )
+}
+
+export async function deleteBoardTag(
+  boardId: string,
+  tagId: string,
+  password?: string
+): Promise<{ ok?: boolean }> {
+  return requestJson<{ ok?: boolean }>(
+    `/api/boards/${encodeURIComponent(boardId)}/tags/${encodeURIComponent(tagId)}`,
+    {
+      method: 'DELETE',
+      headers: boardPasswordHeaders(password),
+    }
   )
 }
 

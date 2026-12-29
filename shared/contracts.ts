@@ -105,6 +105,13 @@ export interface CardImage {
   url: string
 }
 
+export interface BoardTag {
+  id: string
+  board_id: string
+  name: string
+  color: string | null
+}
+
 export interface Card {
   id: string
   task_number?: number | null
@@ -120,6 +127,7 @@ export interface Card {
   assignees?: CardAssignee[]
   links?: CardLink[]
   images?: CardImage[]
+  tag_ids?: string[]
 }
 
 export interface Column {
@@ -241,6 +249,7 @@ export type BoardRead =
       }
       columns: Column[]
       cards: Card[]
+      tags?: BoardTag[]
       card_history: CardHistory[]
       events?: BoardEvent[]
       permissions?: EffectiveBoardPermissions
@@ -257,6 +266,7 @@ export type BoardSharedRead =
       }
       columns: Omit<Column, 'board_id'>[]
       cards: Card[]
+      tags?: BoardTag[]
     }
 
 export type BoardSummaryResult =
@@ -288,6 +298,7 @@ export type CardRowInput = Pick<
   assignees?: CardAssignee[]
   links?: CardLink[]
   images?: CardImage[]
+  tag_ids?: string[]
 }
 
 export type ColumnRowInput = Pick<Column, 'id' | 'name' | 'position'>
@@ -408,6 +419,17 @@ export const updateNoteSchema = z.object({
   tagged_user_ids: z.array(uuidSchema).max(50).optional(),
 })
 
+export const createTagSchema = z.object({
+  name: z.string().trim().min(1, 'Label name is required').max(40, 'Label name is too long'),
+  color: z
+    .string()
+    .trim()
+    .regex(/^#(?:[A-Fa-f0-9]{3}|[A-Fa-f0-9]{6})$/, 'Color must be a valid hex code')
+    .nullable()
+    .optional()
+    .default(null),
+})
+
 export const cardRowSchema = z.object({
   id: uuidSchema,
   column_id: uuidSchema,
@@ -419,6 +441,7 @@ export const cardRowSchema = z.object({
   assignees: z.array(cardAssigneeSchema).max(25).optional(),
   links: z.array(cardLinkSchema).max(25).optional(),
   images: z.array(cardImageSchema).max(20).optional(),
+  tag_ids: z.array(uuidSchema).max(30).optional(),
 })
 
 export const columnRowSchema = z.object({

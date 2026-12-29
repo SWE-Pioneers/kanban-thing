@@ -3,6 +3,7 @@ import { dueDateToDay } from '@/lib/date-utils'
 export const ALL_COLUMNS = '__all_columns__'
 export const ANY_COLOR = '__any_color__'
 export const NO_COLOR = '__no_color__'
+export const ANY_TAG = '__any_tag__'
 
 export type CardDueFilter = 'all' | 'scheduled' | 'unscheduled' | 'overdue'
 
@@ -11,6 +12,7 @@ export interface CardFilters {
   columnId: string
   due: CardDueFilter
   color: string
+  tagId?: string
 }
 
 export const DEFAULT_CARD_FILTERS: CardFilters = {
@@ -18,6 +20,7 @@ export const DEFAULT_CARD_FILTERS: CardFilters = {
   columnId: ALL_COLUMNS,
   due: 'all',
   color: ANY_COLOR,
+  tagId: ANY_TAG,
 }
 
 export interface FilterableCard {
@@ -26,6 +29,7 @@ export interface FilterableCard {
   color: string | null
   due_date: string | null
   column_id: string
+  tag_ids?: string[]
 }
 
 const localDay = (date: Date) => {
@@ -39,7 +43,8 @@ export const hasCardFilters = (filters: CardFilters) =>
   filters.search.trim().length > 0 ||
   filters.columnId !== ALL_COLUMNS ||
   filters.due !== 'all' ||
-  filters.color !== ANY_COLOR
+  filters.color !== ANY_COLOR ||
+  (Boolean(filters.tagId) && filters.tagId !== ANY_TAG)
 
 export function filterCards<T extends FilterableCard>(
   cards: readonly T[],
@@ -62,6 +67,14 @@ export function filterCards<T extends FilterableCard>(
       filters.color !== ANY_COLOR &&
       filters.color !== NO_COLOR &&
       card.color !== filters.color
+    ) {
+      return false
+    }
+
+    if (
+      filters.tagId &&
+      filters.tagId !== ANY_TAG &&
+      !(card.tag_ids ?? []).includes(filters.tagId)
     ) {
       return false
     }

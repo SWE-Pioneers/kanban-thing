@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useRef } from 'react'
-import { Ban, Image as ImageIcon, Link2, Plus, Users, X } from 'lucide-react'
+import { Ban, Image as ImageIcon, Link2, Plus, Tag, Users, X } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import { Badge, Button, IconButton, Input, Modal, ModalFooter, Textarea } from '@/components/ui'
 import DueDatePicker from '@/components/due-date-picker'
@@ -9,9 +9,24 @@ import { useI18n } from '@/contexts/locale-context'
 import { dayToDueDate, dueDateToDay } from '@/lib/date-utils'
 import { LABEL_COLORS, LABEL_COLOR_NAMES } from '@/lib/colors'
 import { cn } from '@/lib/utils'
-import type { CardAssignee, CardImage, CardLink, DirectoryUser } from '@/types'
+import type { BoardTag, CardAssignee, CardImage, CardLink, DirectoryUser } from '@/types'
 
 const CUSTOM_COLOR_PATTERN = /^#(?:[A-Fa-f0-9]{3}|[A-Fa-f0-9]{6})$/
+
+function suggestLinkLabel(rawUrl: string): string | null {
+  try {
+    const host = new URL(rawUrl.trim()).hostname.toLowerCase()
+    if (host.includes('drive.google.com')) return 'Google Drive'
+    if (host.includes('docs.google.com') || host.includes('sheets.google.com')) return 'Document'
+    if (host.includes('figma.com')) return 'Figma'
+    if (host.includes('github.com') || host.includes('gitlab.com')) return 'GitHub'
+    if (host.includes('youtube.com') || host.includes('youtu.be') || host.includes('loom.com')) return 'Video'
+    if (host.includes('wa.me') || host.includes('whatsapp.com')) return 'WhatsApp'
+    return null
+  } catch {
+    return null
+  }
+}
 
 function initialsFor(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean)
@@ -39,6 +54,7 @@ export interface CardEditorData {
   assignees?: CardAssignee[]
   links?: CardLink[]
   images?: CardImage[]
+  tag_ids?: string[]
 }
 
 interface CardEditorProps {
@@ -50,6 +66,9 @@ interface CardEditorProps {
   initialData?: CardEditorData
   isEditing?: boolean
   teamMembers?: DirectoryUser[]
+  boardTags?: BoardTag[]
+  onCreateBoardTag?: (input: { name: string; color: string | null }) => Promise<BoardTag | null>
+  onDeleteBoardTag?: (tagId: string) => Promise<void>
 }
 
 export default function CardEditor({
@@ -61,6 +80,9 @@ export default function CardEditor({
   initialData,
   isEditing,
   teamMembers = [],
+  boardTags = [],
+  onCreateBoardTag,
+  onDeleteBoardTag,
 }: CardEditorProps) {
   const { messages, format } = useI18n()
   const [title, setTitle] = useState('')
@@ -70,6 +92,11 @@ export default function CardEditor({
   const [assignees, setAssignees] = useState<CardAssignee[]>([])
   const [links, setLinks] = useState<CardLink[]>([])
   const [images, setImages] = useState<CardImage[]>([])
+  const [selectedTagIds, setSelectedTagIds] = useState<string[]>([])
+  const [newTagName, setNewTagName] = useState('')
+  const [newTagColor, setNewTagColor] = useState<string>(LABEL_COLORS[4] ?? '#3b82f6')
+  const [tagError, setTagError] = useState('')
+  const [creatingTag, setCreatingTag] = useState(false)
   const [linkLabel, setLinkLabel] = useState('')
   const [linkUrl, setLinkUrl] = useState('')
   const [linkError, setLinkError] = useState('')
@@ -79,6 +106,7 @@ export default function CardEditor({
   const [colorError, setColorError] = useState('')
   const titleRef = useRef<HTMLInputElement>(null)
   const colorRef = useRef<HTMLInputElement>(null)
+  const linkLabelRef = useRef<HTMLInputElement>(null)
 
   // initialData is rebuilt by the parent on every render, so opening is the only safe trigger.
   useEffect(() => {
@@ -91,6 +119,9 @@ export default function CardEditor({
     setAssignees(initialData?.assignees ?? [])
     setLinks(initialData?.links ?? [])
     setImages(initialData?.images ?? [])
+    setSelectedTagIds(initialData?.tag_ids ?? [])
+    setNewTagName('')
+    setTagError('')
     setLinkLabel('')
     setLinkUrl('')
     setLinkError('')
@@ -117,6 +148,36 @@ export default function CardEditor({
     })
   }
 
+  const toggleTag = (tagId: string) => {
+    setSelectedTagIds((current) =>
+      current.includes(tagId) ? current.filter((id) => id !== tagId) : [...current, tagId]
+    )
+  }
+
+  const handleCreateTag = async () => {
+    if (!onCreateBoardTag) return
+    const trimmed = newTagName.trim()
+    if (!trimmed) {
+      setTagError(messages.board.labelNameRequired)
+      return
+    }
+    setCreatingTag(true)
+    setTagError('')
+    try {
+      const created = await onCreateBoardTag({ name: trimmed, color: newTagColor || null })
+      if (created) {
+        setSelectedTagIds((current) =>
+          current.includes(created.id) ? current : [...current, created.id]
+        )
+        setNewTagName('')
+      }
+    } catch (error) {
+      setTagError(error instanceof Error ? error.message : messages.board.labelNameRequired)
+    } finally {
+      setCreatingTag(false)
+    }
+  }
+
   const handleAddLink = () => {
     const trimmedUrl = linkUrl.trim()
     const parsed = parseHttpUrl(trimmedUrl)
@@ -125,7 +186,7 @@ export default function CardEditor({
       return
     }
 
-    const label = linkLabel.trim() || parsed.hostname
+    const label = linkLabel.trim() || suggestLinkLabel(trimmedUrl) || parsed.hostname
     setLinks((current) => [
       ...current,
       {
@@ -169,6 +230,7 @@ export default function CardEditor({
         assignees,
         links,
         images,
+        tag_ids: selectedTagIds,
       })
       onClose()
     } catch (error) {
@@ -360,6 +422,121 @@ export default function CardEditor({
 
           <div>
             <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted">
+              <Tag aria-hidden className="size-3.5" />
+              <span>{messages.board.boardLabels}</span>
+            </div>
+
+            {boardTags.length > 0 ? (
+              <div className="mb-2 flex flex-wrap gap-1.5" role="group" aria-label={messages.board.boardLabels}>
+                {boardTags.map((tag) => {
+                  const selected = selectedTagIds.includes(tag.id)
+                  return (
+                    <div
+                      key={tag.id}
+                      className={cn(
+                        'inline-flex items-center rounded-control border text-xs transition-colors duration-fast',
+                        selected
+                          ? 'border-accent bg-accent-soft text-accent'
+                          : 'border-subtle bg-surface text-muted hover:border-strong hover:text-fg'
+                      )}
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => toggleTag(tag.id)}
+                        className="focus-ring inline-flex items-center gap-1.5 rounded-control px-2 py-1"
+                      >
+                        <span
+                          aria-hidden
+                          className="size-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: tag.color || '#64748b' }}
+                        />
+                        <span>{tag.name}</span>
+                      </button>
+                      {onDeleteBoardTag && (
+                        <button
+                          type="button"
+                          aria-label={`${messages.board.deleteLabel}: ${tag.name}`}
+                          onClick={() => {
+                            setSelectedTagIds((current) => current.filter((id) => id !== tag.id))
+                            void onDeleteBoardTag(tag.id)
+                          }}
+                          className="focus-ring rounded-control pe-1.5 ps-0.5 py-1 text-subtle hover:text-danger"
+                        >
+                          <X className="size-3" />
+                        </button>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            ) : (
+              <p className="mb-2 text-xs text-subtle">{messages.board.noBoardLabels}</p>
+            )}
+
+            {onCreateBoardTag && (
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Input
+                    aria-label={messages.board.newLabelPlaceholder}
+                    value={newTagName}
+                    onChange={(e) => {
+                      setNewTagName(e.target.value)
+                      if (tagError) setTagError('')
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        void handleCreateTag()
+                      }
+                    }}
+                    placeholder={messages.board.newLabelPlaceholder}
+                    className="min-w-[12rem] flex-1"
+                  />
+                  <div className="flex items-center gap-1" role="radiogroup" aria-label={messages.board.colour}>
+                    {LABEL_COLORS.map((swatch) => (
+                      <button
+                        key={swatch}
+                        type="button"
+                        role="radio"
+                        aria-checked={newTagColor === swatch}
+                        aria-label={LABEL_COLOR_NAMES[swatch]}
+                        onClick={() => setNewTagColor(swatch)}
+                        className={cn(
+                          'focus-ring flex size-6 items-center justify-center rounded-full border transition-transform',
+                          newTagColor === swatch
+                            ? 'scale-110 border-fg'
+                            : 'border-transparent hover:border-strong'
+                        )}
+                      >
+                        <span
+                          className="size-3.5 rounded-full"
+                          style={{ backgroundColor: swatch }}
+                        />
+                      </button>
+                    ))}
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={creatingTag}
+                    onClick={() => void handleCreateTag()}
+                  >
+                    <Plus />
+                    {messages.board.addLabel}
+                  </Button>
+                </div>
+                {tagError && (
+                  <p role="alert" className="text-xs text-danger">
+                    {tagError}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div>
+            <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted">
               <Link2 aria-hidden className="size-3.5" />
               <span>{messages.board.attachedLinks}</span>
             </div>
@@ -389,8 +566,41 @@ export default function CardEditor({
               </ul>
             )}
 
+            <div className="mb-2 flex flex-wrap items-center gap-1" role="group" aria-label={messages.board.linkPresetsLabel}>
+              {messages.board.linkPresets.map((preset) => {
+                const active = linkLabel.trim().toLowerCase() === preset.toLowerCase()
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setLinkLabel(preset)}
+                    className={cn(
+                      'focus-ring rounded-tag border px-2 py-0.5 text-2xs font-medium transition-colors duration-fast',
+                      active
+                        ? 'border-accent bg-accent-soft text-accent'
+                        : 'border-subtle bg-surface text-muted hover:border-strong hover:text-fg'
+                    )}
+                  >
+                    {preset}
+                  </button>
+                )
+              })}
+              <button
+                type="button"
+                onClick={() => {
+                  setLinkLabel('')
+                  linkLabelRef.current?.focus()
+                }}
+                className="focus-ring rounded-tag border border-dashed border-subtle px-2 py-0.5 text-2xs font-medium text-subtle hover:border-strong hover:text-fg"
+              >
+                {messages.board.customLinkLabel}
+              </button>
+            </div>
+
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1.4fr_auto]">
               <Input
+                ref={linkLabelRef}
                 aria-label={messages.board.linkLabelPlaceholder}
                 value={linkLabel}
                 onChange={(e) => setLinkLabel(e.target.value)}
@@ -401,7 +611,12 @@ export default function CardEditor({
                 dir="ltr"
                 value={linkUrl}
                 onChange={(e) => {
-                  setLinkUrl(e.target.value)
+                  const nextUrl = e.target.value
+                  setLinkUrl(nextUrl)
+                  if (!linkLabel.trim()) {
+                    const suggested = suggestLinkLabel(nextUrl)
+                    if (suggested) setLinkLabel(suggested)
+                  }
                   if (linkError) setLinkError('')
                 }}
                 onKeyDown={(e) => {

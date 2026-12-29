@@ -8,7 +8,7 @@ import { Badge, Button, Modal, ModalFooter } from '@/components/ui'
 import { useI18n } from '@/contexts/locale-context'
 import { formatDueDate, isDueSoon } from '@/lib/date-utils'
 import { parseChecklist, toggleChecklistItem, withoutChecklist } from '@/lib/checklist'
-import type { Card } from '@/types'
+import type { BoardTag, Card } from '@/types'
 
 function formatTaskNumber(card: Pick<Card, 'id' | 'task_number'>): string {
   if (typeof card.task_number === 'number' && Number.isFinite(card.task_number)) {
@@ -39,6 +39,7 @@ function isSafeHttpUrl(url: string): boolean {
 interface CardDetailProps {
   card: Card
   columnName: string
+  boardTags?: BoardTag[]
   readOnly?: boolean
   onClose: () => void
   onEdit: (card: Card) => void
@@ -49,6 +50,7 @@ interface CardDetailProps {
 export default function CardDetail({
   card,
   columnName,
+  boardTags = [],
   readOnly = false,
   onClose,
   onEdit,
@@ -63,6 +65,10 @@ export default function CardDetail({
   const prose = withoutChecklist(description).trim()
   const assignees = card.assignees ?? []
   const links = card.links ?? []
+  const cardTags =
+    card.tag_ids && card.tag_ids.length > 0
+      ? boardTags.filter((tag) => card.tag_ids?.includes(tag.id))
+      : []
   const creatorName = card.created_by_name?.trim() || null
   const taskNumber = formatTaskNumber(card)
   const createdDate = card.created_at ? new Date(card.created_at) : null
@@ -81,6 +87,11 @@ export default function CardDetail({
               {formatDueDate(card.due_date)}
             </Badge>
           )}
+          {cardTags.map((tag) => (
+            <Badge key={tag.id} dot={tag.color ?? '#64748b'}>
+              {tag.name}
+            </Badge>
+          ))}
           <button
             type="button"
             dir="ltr"

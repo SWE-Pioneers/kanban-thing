@@ -5,6 +5,7 @@ import {
   addMemberSchema,
   claimBoardSchema,
   createNoteSchema,
+  createTagSchema,
   loginSchema,
   registerSchema,
   requestOtpSchema,
@@ -422,6 +423,96 @@ export function createApp(options: CreateAppOptions): Hono {
       reason: 'notification_read',
     })
     return c.json(result)
+  })
+
+  app.get('/api/boards/:id/tags', async (c) => {
+    const boardIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('id'))
+    if (!boardIdParsed.success) return c.json({ error: 'Invalid board id' }, 400)
+
+    const driver = options.getDriver(c)
+    const actor = await resolveActor(c, new AuthService(driver))
+    const passwordAttempt = c.req.header('x-board-password') ?? ''
+
+    const kanban = new KanbanService(driver)
+    const res = await kanban.listBoardTags(boardIdParsed.data, actor, passwordAttempt)
+    if (res.status !== 'ok') {
+      return c.json(
+        { status: res.status, error: errorMessageForWriteResult(res.status) },
+        statusCodeForWriteResult(res.status)
+      )
+    }
+    return c.json({ tags: res.tags })
+  })
+
+  app.post('/api/boards/:id/tags', async (c) => {
+    const boardIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('id'))
+    if (!boardIdParsed.success) return c.json({ error: 'Invalid board id' }, 400)
+
+    const json = await readJsonBody(c)
+    if (!json.ok) return c.json({ error: 'Invalid JSON body' }, 400)
+
+    const parsed = createTagSchema.safeParse(json.body)
+    if (!parsed.success) {
+      return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
+    }
+
+    const driver = options.getDriver(c)
+    const actor = await resolveActor(c, new AuthService(driver))
+    const passwordAttempt = c.req.header('x-board-password') ?? ''
+
+    const kanban = new KanbanService(driver)
+    const res = await kanban.createBoardTag(
+      boardIdParsed.data,
+      actor,
+      passwordAttempt,
+      parsed.data
+    )
+    if (res.status !== 'ok') {
+      return c.json(
+        { status: res.status, error: errorMessageForWriteResult(res.status) },
+        statusCodeForWriteResult(res.status)
+      )
+    }
+    if (res.created) {
+      emitBoardMutated(c, {
+        boardId: boardIdParsed.data,
+        actorId: actor?.id ?? null,
+        reason: 'tag_created',
+      })
+    }
+    return c.json({ tag: res.tag, created: res.created }, res.created ? 201 : 200)
+  })
+
+  app.delete('/api/boards/:id/tags/:tagId', async (c) => {
+    const boardIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('id'))
+    const tagIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('tagId'))
+    if (!boardIdParsed.success || !tagIdParsed.success) {
+      return c.json({ error: 'Invalid id parameter' }, 400)
+    }
+
+    const driver = options.getDriver(c)
+    const actor = await resolveActor(c, new AuthService(driver))
+    const passwordAttempt = c.req.header('x-board-password') ?? ''
+
+    const kanban = new KanbanService(driver)
+    const res = await kanban.deleteBoardTag(
+      boardIdParsed.data,
+      tagIdParsed.data,
+      actor,
+      passwordAttempt
+    )
+    if (res !== 'ok') {
+      return c.json(
+        { status: res, error: errorMessageForWriteResult(res) },
+        statusCodeForWriteResult(res)
+      )
+    }
+    emitBoardMutated(c, {
+      boardId: boardIdParsed.data,
+      actorId: actor?.id ?? null,
+      reason: 'tag_deleted',
+    })
+    return c.json({ ok: true })
   })
 
   app.get('/api/boards/:id/notes', async (c) => {

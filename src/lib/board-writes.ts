@@ -144,6 +144,7 @@ export const cardRow = (card: Card): CardRow => {
   if (card.assignees !== undefined) row.assignees = card.assignees
   if (card.links !== undefined) row.links = card.links
   if (card.images !== undefined) row.images = card.images
+  if (card.tag_ids !== undefined) row.tag_ids = card.tag_ids
   return row
 }
 

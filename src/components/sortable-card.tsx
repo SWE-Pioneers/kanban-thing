@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { ArrowRight, GripVertical, Link2, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
+import { ArrowRight, ExternalLink, GripVertical, Link2, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
 import {
   ActionSheet,
   type ActionSheetItem,
@@ -21,10 +21,11 @@ import { useLongPress } from '@/hooks/use-long-press'
 import { checklistProgress } from '@/lib/checklist'
 import { formatDueDate, isDueSoon } from '@/lib/date-utils'
 import { cn } from '@/lib/utils'
-import type { Card } from '@/types'
+import type { BoardTag, Card } from '@/types'
 
 export interface CardActions {
   readOnly?: boolean
+  boardTags?: BoardTag[]
   moveTargets: { id: string; name: string }[]
   canEditCard?: (card: Card) => boolean
   canMoveCard?: (card: Card) => boolean
@@ -52,19 +53,34 @@ function initialsFor(name: string): string {
   return (parts[0] ?? '?').slice(0, 2).toUpperCase()
 }
 
+function isSafeHttpUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
 function CardFace({
   card,
+  boardTags = [],
   dragHandle,
   menu,
 }: {
   card: Card
+  boardTags?: BoardTag[]
   dragHandle?: React.ReactNode
   menu?: React.ReactNode
 }) {
   const { messages, format } = useI18n()
   const progress = checklistProgress(card.description ?? '')
   const assignees = card.assignees ?? []
-  const linkCount = card.links?.length ?? 0
+  const links = card.links ?? []
+  const cardTags =
+    card.tag_ids && card.tag_ids.length > 0
+      ? boardTags.filter((tag) => card.tag_ids?.includes(tag.id))
+      : []
   const creatorName = card.created_by_name?.trim() || null
   const taskNumber = formatTaskNumber(card)
 
@@ -92,6 +108,40 @@ function CardFace({
         {menu}
       </div>
       {card.description && <p className="mt-1 line-clamp-2 text-xs text-muted">{card.description}</p>}
+      {cardTags.length > 0 && (
+        <div className="mt-1.5 flex flex-wrap items-center gap-1">
+          {cardTags.map((tag) => (
+            <Badge key={tag.id} dot={tag.color ?? '#64748b'}>
+              {tag.name}
+            </Badge>
+          ))}
+        </div>
+      )}
+      {links.length > 0 && (
+        <div className="mt-1.5 flex flex-wrap items-center gap-1">
+          {links.slice(0, 3).map((link) =>
+            isSafeHttpUrl(link.url) ? (
+              <a
+                key={link.id}
+                href={link.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                onPointerDown={(e) => e.stopPropagation()}
+                title={link.url}
+                className="focus-ring inline-flex max-w-[10.5rem] items-center gap-1 rounded-tag border border-subtle bg-surface px-1.5 py-0.5 text-2xs font-medium text-accent transition-colors duration-fast hover:border-strong hover:bg-surface-hover"
+              >
+                <Link2 aria-hidden className="size-2.5 shrink-0" />
+                <span className="truncate">{link.label}</span>
+                <ExternalLink aria-hidden className="size-2.5 shrink-0 opacity-70 rtl:scale-x-[-1]" />
+              </a>
+            ) : null
+          )}
+          {links.length > 3 && (
+            <Badge className="font-mono tabular-nums">+{links.length - 3}</Badge>
+          )}
+        </div>
+      )}
       <div className="mt-1.5 flex flex-wrap items-center gap-1">
         <span
           dir="ltr"
@@ -113,12 +163,6 @@ function CardFace({
         {card.due_date && (
           <Badge variant={isDueSoon(card.due_date) ? 'danger' : 'neutral'}>
             {formatDueDate(card.due_date)}
-          </Badge>
-        )}
-        {linkCount > 0 && (
-          <Badge className="font-mono tabular-nums" title={`${linkCount} attached ${linkCount === 1 ? 'link' : 'links'}`}>
-            <Link2 aria-hidden className="size-2.5" />
-            <span>{linkCount}</span>
           </Badge>
         )}
         {creatorName && (
@@ -161,13 +205,13 @@ function CardFace({
   )
 }
 
-export function CardPreview({ card }: { card: Card }) {
+export function CardPreview({ card, boardTags }: { card: Card; boardTags?: BoardTag[] }) {
   return (
     <div
       data-card
       className="relative min-w-0 scale-[1.02] rounded-card border border-subtle bg-surface-raised px-2.5 py-2 opacity-90 shadow-drag"
     >
-      <CardFace card={card} />
+      <CardFace card={card} boardTags={boardTags} />
     </div>
   )
 }
@@ -175,6 +219,7 @@ export function CardPreview({ card }: { card: Card }) {
 export function SortableCard({
   card,
   readOnly = false,
+  boardTags = [],
   moveTargets,
   canEditCard,
   canMoveCard,
@@ -319,7 +364,7 @@ export function SortableCard({
         )}
       >
         <div className={cn(isDragging && 'invisible')}>
-          <CardFace card={card} dragHandle={dragHandle} menu={menu} />
+          <CardFace card={card} boardTags={boardTags} dragHandle={dragHandle} menu={menu} />
         </div>
       </li>
 

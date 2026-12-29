@@ -7,17 +7,19 @@ import { LABEL_COLOR_NAMES } from '@/lib/colors'
 import {
   ALL_COLUMNS,
   ANY_COLOR,
+  ANY_TAG,
   DEFAULT_CARD_FILTERS,
   hasCardFilters,
   NO_COLOR,
   type CardDueFilter,
   type CardFilters as CardFiltersState,
 } from '@/lib/card-filters'
-import type { Column } from '@/types'
+import type { BoardTag, Column } from '@/types'
 
 interface CardFiltersProps {
   columns: Column[]
   colors: string[]
+  tags?: BoardTag[]
   filters: CardFiltersState
   totalCount: number
   visibleCount: number
@@ -32,6 +34,7 @@ const colorLabel = (color: string) =>
 export default function CardFilters({
   columns,
   colors,
+  tags = [],
   filters,
   totalCount,
   visibleCount,
@@ -143,6 +146,27 @@ export default function CardFilters({
             ))}
           </Select>
         </div>
+
+        {tags.length > 0 && (
+          <div className="min-w-[9rem] flex-1">
+            <label htmlFor="card-filter-tag" className="mb-1 block text-2xs font-medium text-muted">
+              {messages.views.filterLabel}
+            </label>
+            <Select
+              id="card-filter-tag"
+              value={filters.tagId ?? ANY_TAG}
+              onChange={(event) => setFilter('tagId', event.target.value)}
+              aria-describedby="card-filter-help"
+            >
+              <option value={ANY_TAG}>{messages.views.filterAllLabels}</option>
+              {tags.map((tag) => (
+                <option key={tag.id} value={tag.id}>
+                  {tag.name}
+                </option>
+              ))}
+            </Select>
+          </div>
+        )}
 
         <Button
           variant="ghost"

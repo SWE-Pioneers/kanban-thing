@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   DndContext,
@@ -17,12 +17,8 @@ import { arrayMove } from '@dnd-kit/sortable'
 import { Lock, LogIn, Plus, X } from 'lucide-react'
 import {
   Backlog,
-  CalendarView,
   KanbanBoard,
   Navbar,
-  NotesView,
-  PulseView,
-  TimelineView,
   ViewSwitcher,
 } from '@/components'
 import BoardBrief from '@/components/board-brief'
@@ -35,7 +31,12 @@ import type { BoardView } from '@/components/view-switcher'
 import { CardPreview } from '@/components/sortable-card'
 import { HorizontalScrollArea } from '@/components/horizontal-scroll-area'
 import { PasswordProtection } from '@/components/password-protection'
-import ReadOnlyBoard from '@/components/read-only-board'
+
+const CalendarView = lazy(() => import('@/components/calendar-view'))
+const TimelineView = lazy(() => import('@/components/timeline-view'))
+const PulseView = lazy(() => import('@/components/pulse-view'))
+const NotesView = lazy(() => import('@/components/notes-view'))
+const ReadOnlyBoard = lazy(() => import('@/components/read-only-board'))
 import { Button, IconButton, Input, Modal, ModalFooter, Skeleton } from '@/components/ui'
 import {
   boardScreenReaderInstructions,
@@ -58,7 +59,9 @@ import {
 import { useAuth } from '@/contexts/auth-context'
 import { useI18n } from '@/contexts/locale-context'
 import {
+  createBoardTag,
   createClient,
+  deleteBoardTag,
   fetchBoardDirectory,
   type ApiClient,
 } from '@/lib/api-client'
@@ -89,6 +92,7 @@ import { useDocumentTitle } from '@/hooks/use-document-title'
 import { createBoardPermissionHelpers } from '@/lib/board-permissions'
 import type {
   BoardRole,
+  BoardTag,
   BoardVisibility,
   Card,
   Column,
@@ -106,6 +110,7 @@ const fetchBoard = async (client: ApiClient, boardId: string) => {
     backlog,
     columns,
     cards: payload.cards,
+    tags: payload.tags ?? [],
     permissions: payload.permissions,
   }
 }
@@ -147,7 +152,11 @@ export default function BoardContent() {
   const route = boardRoute(searchParams)
 
   if (route.kind === 'read-only') {
-    return <ReadOnlyBoard viewToken={route.viewToken} />
+    return (
+      <Suspense fallback={<BoardSkeleton />}>
+        <ReadOnlyBoard viewToken={route.viewToken} />
+      </Suspense>
+    )
   }
 
   return <EditableBoard />
@@ -173,6 +182,7 @@ function EditableBoard() {
   const [currentView, setCurrentView] = useState<BoardView>('kanban')
   const [columns, setColumns] = useState<Column[]>([])
   const [cards, setCards] = useState<Card[]>([])
+  const [boardTags, setBoardTags] = useState<BoardTag[]>([])
   const [teamMembers, setTeamMembers] = useState<DirectoryUser[]>([])
   const [switcherRefreshKey, setSwitcherRefreshKey] = useState(0)
   const [pendingNoteDraft, setPendingNoteDraft] = useState<NoteDraft | null>(null)
@@ -283,6 +293,7 @@ function EditableBoard() {
     setBacklogColumn(board.backlog)
     setColumns(board.columns)
     setCards(board.cards)
+    setBoardTags(board.tags)
 
     void fetchBoardDirectory(boardId, boardPassword(boardId))
       .then((res) => {
@@ -346,6 +357,7 @@ function EditableBoard() {
       setBacklogColumn(board.backlog)
       setColumns(board.columns)
       setCards(board.cards)
+      setBoardTags(board.tags)
       setIsLoading(false)
 
       rememberBoard({
@@ -553,6 +565,35 @@ function EditableBoard() {
     })
   }
 
+  const handleCreateBoardTag = async (input: { name: string; color: string | null }) => {
+    if (!boardId || isViewer) return null
+    const res = await createBoardTag(boardId, input, boardPassword(boardId))
+    setBoardTags((current) => {
+      if (current.some((tag) => tag.id === res.tag.id)) return current
+      return [...current, res.tag].sort((a, b) => a.name.localeCompare(b.name))
+    })
+    return res.tag
+  }
+
+  const handleDeleteBoardTag = async (tagId: string) => {
+    if (!boardId || isViewer) return
+    const previousTags = boardTags
+    setBoardTags((current) => current.filter((tag) => tag.id !== tagId))
+    setCards((current) =>
+      current.map((card) =>
+        card.tag_ids?.includes(tagId)
+          ? { ...card, tag_ids: card.tag_ids.filter((id) => id !== tagId) }
+          : card
+      )
+    )
+    try {
+      await deleteBoardTag(boardId, tagId, boardPassword(boardId))
+    } catch (error) {
+      setBoardTags(previousTags)
+      setErrorMessage(error instanceof Error ? error.message : 'Could not delete label.')
+    }
+  }
+
   const saveCard = async (data: CardEditorData) => {
     const editor = cardEditor
     if (!editor || !boardId || isViewer) return
@@ -565,6 +606,7 @@ function EditableBoard() {
       ...(data.assignees !== undefined ? { assignees: data.assignees } : {}),
       ...(data.links !== undefined ? { links: data.links } : {}),
       ...(data.images !== undefined ? { images: data.images } : {}),
+      ...(data.tag_ids !== undefined ? { tag_ids: data.tag_ids } : {}),
     }
 
     if (editor.card) {
@@ -801,6 +843,7 @@ function EditableBoard() {
   }
   const cardActions = {
     readOnly: isViewer,
+    boardTags,
     moveTargets,
     canEditCard: perms.canEditCard,
     canMoveCard: perms.canMoveCard,
@@ -863,6 +906,7 @@ function EditableBoard() {
         <CardFilters
           columns={allColumns}
           colors={cardColors}
+          tags={boardTags}
           filters={cardFilters}
           totalCount={cards.length}
           visibleCount={filteredCards.length}
@@ -929,61 +973,69 @@ function EditableBoard() {
             />
           </HorizontalScrollArea>
 
-          <DragOverlay>{activeCard && <CardPreview card={activeCard} />}</DragOverlay>
+          <DragOverlay>{activeCard && <CardPreview card={activeCard} boardTags={boardTags} />}</DragOverlay>
         </DndContext>
       )}
 
       {!isLoading && currentView === 'calendar' && (
         <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 scrollbar-thin">
-          <CalendarView
-            cards={filteredCards}
-            columns={allColumns}
-            onOpenCard={(card) =>
-              isViewer ? setDetailCardId(card.id) : setCardEditor({ columnId: card.column_id, card })
-            }
-            onSetDueDate={(card, due_date) => {
-              if (!isViewer) void updateCardFields(card.id, { due_date })
-            }}
-          />
+          <Suspense fallback={<BoardSkeleton />}>
+            <CalendarView
+              cards={filteredCards}
+              columns={allColumns}
+              onOpenCard={(card) =>
+                isViewer ? setDetailCardId(card.id) : setCardEditor({ columnId: card.column_id, card })
+              }
+              onSetDueDate={(card, due_date) => {
+                if (!isViewer) void updateCardFields(card.id, { due_date })
+              }}
+            />
+          </Suspense>
         </div>
       )}
 
       {!isLoading && currentView === 'timeline' && (
         <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 scrollbar-thin">
-          <TimelineView
-            boardId={boardId}
-            filters={cardFilters}
-            realtimeVersion={realtimeVersion}
-          />
+          <Suspense fallback={<BoardSkeleton />}>
+            <TimelineView
+              boardId={boardId}
+              filters={cardFilters}
+              realtimeVersion={realtimeVersion}
+            />
+          </Suspense>
         </div>
       )}
 
       {!isLoading && currentView === 'pulse' && (
         <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 scrollbar-thin">
-          <PulseView boardId={boardId} filters={cardFilters} />
+          <Suspense fallback={<BoardSkeleton />}>
+            <PulseView boardId={boardId} filters={cardFilters} />
+          </Suspense>
         </div>
       )}
 
       {!isLoading && currentView === 'notes' && (
         <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 scrollbar-thin">
-          <NotesView
-            boardId={boardId}
-            cards={cards}
-            columns={allColumns}
-            teamMembers={teamMembers}
-            readOnly={isViewer}
-            canCreateNotes={perms.canCreateNotes}
-            canEditNote={perms.canEditNote}
-            canDeleteNote={perms.canDeleteNote}
-            isBoardOwner={role === 'owner'}
-            isOwnedBoard={ownerId !== null}
-            realtimeVersion={realtimeVersion}
-            initialDraft={pendingNoteDraft}
-            onDraftConsumed={() => setPendingNoteDraft(null)}
-            onMutated={() => setSwitcherRefreshKey((k) => k + 1)}
-            onOpenCard={(card) => setDetailCardId(card.id)}
-            onError={setErrorMessage}
-          />
+          <Suspense fallback={<BoardSkeleton />}>
+            <NotesView
+              boardId={boardId}
+              cards={cards}
+              columns={allColumns}
+              teamMembers={teamMembers}
+              readOnly={isViewer}
+              canCreateNotes={perms.canCreateNotes}
+              canEditNote={perms.canEditNote}
+              canDeleteNote={perms.canDeleteNote}
+              isBoardOwner={role === 'owner'}
+              isOwnedBoard={ownerId !== null}
+              realtimeVersion={realtimeVersion}
+              initialDraft={pendingNoteDraft}
+              onDraftConsumed={() => setPendingNoteDraft(null)}
+              onMutated={() => setSwitcherRefreshKey((k) => k + 1)}
+              onOpenCard={(card) => setDetailCardId(card.id)}
+              onError={setErrorMessage}
+            />
+          </Suspense>
         </div>
       )}
 
@@ -991,6 +1043,7 @@ function EditableBoard() {
         <CardDetail
           card={detailCard}
           columnName={nameOfColumn(detailCard.column_id)}
+          boardTags={boardTags}
           readOnly={isViewer || (!perms.canEditCard(detailCard) && !perms.canDeleteCard(detailCard))}
           onClose={() => setDetailCardId(null)}
           onEdit={(card) => {
@@ -1014,6 +1067,9 @@ function EditableBoard() {
           taskNumber={cardEditor.card?.task_number}
           columnName={nameOfColumn(cardEditor.columnId)}
           teamMembers={teamMembers}
+          boardTags={boardTags}
+          onCreateBoardTag={handleCreateBoardTag}
+          onDeleteBoardTag={handleDeleteBoardTag}
           initialData={
             cardEditor.card && {
               title: cardEditor.card.title,
@@ -1023,6 +1079,7 @@ function EditableBoard() {
               assignees: cardEditor.card.assignees,
               links: cardEditor.card.links,
               images: cardEditor.card.images,
+              tag_ids: cardEditor.card.tag_ids,
             }
           }
         />

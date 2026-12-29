@@ -14,6 +14,7 @@ import {
   type BoardSharedRead,
   type BoardSummaryResult,
   type BoardSwitcherItem,
+  type BoardTag,
   type BoardViewTokenResult,
   type BoardVisibility,
   type Card,
@@ -496,7 +497,32 @@ export class KanbanService {
        ORDER BY cards.position ASC, cards.created_at ASC`,
       [board.id]
     )
-    const cards = cardRows.map(mapCardRow)
+    const tags = await this.db.query<BoardTag>(
+      `SELECT id, board_id, name, color
+       FROM tags
+       WHERE board_id = ?
+       ORDER BY LOWER(name) ASC, name ASC`,
+      [board.id]
+    )
+
+    const cardTagRows = await this.db.query<{ card_id: string; tag_id: string }>(
+      `SELECT card_tags.card_id, card_tags.tag_id
+       FROM card_tags
+       JOIN tags ON tags.id = card_tags.tag_id
+       WHERE tags.board_id = ?`,
+      [board.id]
+    )
+    const tagsByCard = new Map<string, string[]>()
+    for (const row of cardTagRows) {
+      const list = tagsByCard.get(row.card_id)
+      if (list) list.push(row.tag_id)
+      else tagsByCard.set(row.card_id, [row.tag_id])
+    }
+
+    const cards = cardRows.map((row) => ({
+      ...mapCardRow(row),
+      tag_ids: tagsByCard.get(row.id) ?? [],
+    }))
 
     const cardHistory = params.include_history
       ? await this.db.query<CardHistory>(
@@ -538,6 +564,7 @@ export class KanbanService {
       },
       columns,
       cards,
+      tags,
       card_history: cardHistory,
       ...(params.include_history ? { events } : {}),
       permissions,
@@ -592,6 +619,25 @@ export class KanbanService {
     )
     const existingMap = new Map(existingCards.map((c) => [c.id, c]))
 
+    const boardTags = await this.db.query<{ id: string }>(
+      'SELECT id FROM tags WHERE board_id = ?',
+      [boardId]
+    )
+    const validTagIds = new Set(boardTags.map((t) => t.id))
+    const existingTagRows = await this.db.query<{ card_id: string; tag_id: string }>(
+      `SELECT card_tags.card_id, card_tags.tag_id
+       FROM card_tags
+       JOIN tags ON tags.id = card_tags.tag_id
+       WHERE tags.board_id = ?`,
+      [boardId]
+    )
+    const existingTagsByCard = new Map<string, string[]>()
+    for (const row of existingTagRows) {
+      const list = existingTagsByCard.get(row.card_id)
+      if (list) list.push(row.tag_id)
+      else existingTagsByCard.set(row.card_id, [row.tag_id])
+    }
+
     // Verify no incoming card attempts to hijack a card ID belonging to another board
     for (const card of incomingCards) {
       if (!existingMap.has(card.id)) {
@@ -644,6 +690,11 @@ export class KanbanService {
 
         const prevLinks = parseJsonArray<CardLink>(existing.links_json)
         const prevImages = parseJsonArray<CardImage>(existing.images_json)
+        const prevTagIds = [...(existingTagsByCard.get(card.id) ?? [])].sort()
+        const nextNormalizedTagIds =
+          card.tag_ids !== undefined
+            ? [...new Set(card.tag_ids.filter((tid) => validTagIds.has(tid)))].sort()
+            : prevTagIds
         const nonPositionChanged =
           existing.title !== card.title ||
           (existing.description ?? null) !== (card.description ?? null) ||
@@ -654,7 +705,9 @@ export class KanbanService {
           (card.links !== undefined &&
             JSON.stringify(prevLinks) !== JSON.stringify(card.links)) ||
           (card.images !== undefined &&
-            JSON.stringify(prevImages) !== JSON.stringify(card.images))
+            JSON.stringify(prevImages) !== JSON.stringify(card.images)) ||
+          (card.tag_ids !== undefined &&
+            JSON.stringify(prevTagIds) !== JSON.stringify(nextNormalizedTagIds))
 
         if (movedColumn || positionChanged) {
           if (
@@ -751,6 +804,14 @@ export class KanbanService {
         )
         createdCount++
 
+        const initialTagIds = [...new Set((card.tag_ids ?? []).filter((tid) => validTagIds.has(tid)))]
+        for (const tagId of initialTagIds) {
+          await this.db.execute(
+            'INSERT INTO card_tags (card_id, tag_id) VALUES (?, ?) ON CONFLICT (card_id, tag_id) DO NOTHING',
+            [card.id, tagId]
+          )
+        }
+
         const newlyAssignedIds = [
           ...new Set(assignees.map((a) => a.user_id)),
         ].filter((uid) => uid !== actor?.id)
@@ -824,6 +885,7 @@ export class KanbanService {
           assignees: 'assignees',
           links: 'links',
           images: 'images',
+          labels: 'labels',
         }
         if (existing.title !== card.title) {
           changes.title = { from: existing.title, to: card.title }
@@ -856,6 +918,18 @@ export class KanbanService {
           changes.images_count = nextImages.length
           changedFields.push('images')
         }
+        const prevCardTagIds = [...(existingTagsByCard.get(card.id) ?? [])].sort()
+        const nextCardTagIds =
+          card.tag_ids !== undefined
+            ? [...new Set(card.tag_ids.filter((tid) => validTagIds.has(tid)))].sort()
+            : prevCardTagIds
+        const tagsChanged =
+          card.tag_ids !== undefined &&
+          JSON.stringify(prevCardTagIds) !== JSON.stringify(nextCardTagIds)
+        if (tagsChanged) {
+          changes.labels_count = nextCardTagIds.length
+          changedFields.push('labels')
+        }
 
         await this.db.execute(
           `UPDATE cards
@@ -875,6 +949,16 @@ export class KanbanService {
             card.id,
           ]
         )
+
+        if (tagsChanged) {
+          await this.db.execute('DELETE FROM card_tags WHERE card_id = ?', [card.id])
+          for (const tagId of nextCardTagIds) {
+            await this.db.execute(
+              'INSERT INTO card_tags (card_id, tag_id) VALUES (?, ?) ON CONFLICT (card_id, tag_id) DO NOTHING',
+              [card.id, tagId]
+            )
+          }
+        }
 
         if (card.assignees !== undefined) {
           const prevAssigneeIds = new Set(prevAssignees.map((a) => a.user_id))
@@ -1254,6 +1338,20 @@ export class KanbanService {
       )
     }
 
+    const sourceTags = await this.db.query<BoardTag>(
+      'SELECT id, board_id, name, color FROM tags WHERE board_id = ?',
+      [source.id]
+    )
+    const tagIdMap = new Map<string, string>()
+    for (const tag of sourceTags) {
+      const newTagId = crypto.randomUUID()
+      tagIdMap.set(tag.id, newTagId)
+      await this.db.execute(
+        'INSERT INTO tags (id, board_id, name, color) VALUES (?, ?, ?, ?)',
+        [newTagId, newBoardId, tag.name, tag.color ?? null]
+      )
+    }
+
     let copiedCardsCount = 0
     if (params.include_cards !== false) {
       const sourceCards = await this.db.query<CardDbRow>(
@@ -1268,14 +1366,29 @@ export class KanbanService {
         [source.id]
       )
 
+      const sourceCardTags = await this.db.query<{ card_id: string; tag_id: string }>(
+        `SELECT card_tags.card_id, card_tags.tag_id
+         FROM card_tags
+         JOIN tags ON tags.id = card_tags.tag_id
+         WHERE tags.board_id = ?`,
+        [source.id]
+      )
+      const sourceTagsByCard = new Map<string, string[]>()
+      for (const row of sourceCardTags) {
+        const list = sourceTagsByCard.get(row.card_id)
+        if (list) list.push(row.tag_id)
+        else sourceTagsByCard.set(row.card_id, [row.tag_id])
+      }
+
       for (const card of sourceCards) {
         const mappedColId = colIdMap.get(card.column_id)
         if (!mappedColId) continue
+        const newCardId = crypto.randomUUID()
         await this.db.execute(
           `INSERT INTO cards (id, column_id, task_number, title, description, color, due_date, position, created_at, assignees_json, links_json, images_json)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
-            crypto.randomUUID(),
+            newCardId,
             mappedColId,
             card.task_number ?? null,
             card.title,
@@ -1289,6 +1402,15 @@ export class KanbanService {
             card.images_json ?? '[]',
           ]
         )
+        for (const oldTagId of sourceTagsByCard.get(card.id) ?? []) {
+          const mappedTagId = tagIdMap.get(oldTagId)
+          if (mappedTagId) {
+            await this.db.execute(
+              'INSERT INTO card_tags (card_id, tag_id) VALUES (?, ?) ON CONFLICT (card_id, tag_id) DO NOTHING',
+              [newCardId, mappedTagId]
+            )
+          }
+        }
         copiedCardsCount++
       }
     }
@@ -1427,7 +1549,31 @@ export class KanbanService {
        ORDER BY cards.position ASC, cards.created_at ASC`,
       [board.id]
     )
-    const cards = cardRows.map(mapCardRow)
+    const tags = await this.db.query<BoardTag>(
+      `SELECT id, board_id, name, color
+       FROM tags
+       WHERE board_id = ?
+       ORDER BY LOWER(name) ASC, name ASC`,
+      [board.id]
+    )
+    const sharedCardTagRows = await this.db.query<{ card_id: string; tag_id: string }>(
+      `SELECT card_tags.card_id, card_tags.tag_id
+       FROM card_tags
+       JOIN tags ON tags.id = card_tags.tag_id
+       WHERE tags.board_id = ?`,
+      [board.id]
+    )
+    const sharedTagsByCard = new Map<string, string[]>()
+    for (const row of sharedCardTagRows) {
+      const list = sharedTagsByCard.get(row.card_id)
+      if (list) list.push(row.tag_id)
+      else sharedTagsByCard.set(row.card_id, [row.tag_id])
+    }
+
+    const cards = cardRows.map((row) => ({
+      ...mapCardRow(row),
+      tag_ids: sharedTagsByCard.get(row.id) ?? [],
+    }))
 
     return {
       status: 'ok',
@@ -1438,6 +1584,7 @@ export class KanbanService {
       },
       columns,
       cards,
+      tags,
     }
   }
 
@@ -2540,6 +2687,120 @@ export class KanbanService {
     })
 
     await this.db.execute('UPDATE boards SET updated_at = ? WHERE id = ?', [now, access.board.id])
+    return 'ok'
+  }
+
+  async listBoardTags(
+    boardId: string,
+    actor: User | null,
+    passwordAttempt = ''
+  ): Promise<{ status: 'ok'; tags: BoardTag[] } | { status: Exclude<WriteResult, 'ok'> }> {
+    const access = await this.resolveAccess(boardId, actor, passwordAttempt, 'read')
+    if (!access.ok) return { status: access.status }
+
+    const tags = await this.db.query<BoardTag>(
+      `SELECT id, board_id, name, color
+       FROM tags
+       WHERE board_id = ?
+       ORDER BY LOWER(name) ASC, name ASC`,
+      [access.board.id]
+    )
+    return { status: 'ok', tags }
+  }
+
+  async createBoardTag(
+    boardId: string,
+    actor: User | null,
+    passwordAttempt: string,
+    input: { name: string; color?: string | null }
+  ): Promise<{ status: 'ok'; tag: BoardTag; created: boolean } | { status: Exclude<WriteResult, 'ok'> }> {
+    const access = await this.resolveAccess(boardId, actor, passwordAttempt, 'write')
+    if (!access.ok) return { status: access.status }
+
+    const permissions = await this.getEffectivePermissions(access.board, access.role)
+    const canWriteLabel =
+      permissions['board:manage'].allowed ||
+      permissions['card:create'].allowed ||
+      permissions['card:edit'].allowed
+    if (!canWriteLabel) return { status: 'forbidden' }
+
+    const cleanedName = input.name.trim().slice(0, 40)
+    const cleanedColor = input.color?.trim() || null
+
+    const existing = await this.db.queryOne<BoardTag>(
+      `SELECT id, board_id, name, color
+       FROM tags
+       WHERE board_id = ? AND LOWER(name) = LOWER(?)`,
+      [access.board.id, cleanedName]
+    )
+    if (existing) {
+      return { status: 'ok', tag: existing, created: false }
+    }
+
+    const now = new Date().toISOString()
+    const tag: BoardTag = {
+      id: crypto.randomUUID(),
+      board_id: access.board.id,
+      name: cleanedName,
+      color: cleanedColor,
+    }
+
+    await this.db.execute(
+      'INSERT INTO tags (id, board_id, name, color) VALUES (?, ?, ?, ?)',
+      [tag.id, tag.board_id, tag.name, tag.color]
+    )
+    await this.db.execute('UPDATE boards SET updated_at = ? WHERE id = ?', [now, access.board.id])
+    await this.logEvent({
+      boardId: access.board.id,
+      actor,
+      entityType: 'board',
+      entityId: tag.id,
+      action: 'updated',
+      summary: `Created board label "${tag.name}"`,
+      diff: { label_name: tag.name, color: tag.color },
+      createdAt: now,
+    })
+
+    return { status: 'ok', tag, created: true }
+  }
+
+  async deleteBoardTag(
+    boardId: string,
+    tagId: string,
+    actor: User | null,
+    passwordAttempt = ''
+  ): Promise<WriteResult> {
+    const access = await this.resolveAccess(boardId, actor, passwordAttempt, 'write')
+    if (!access.ok) return access.status
+
+    const permissions = await this.getEffectivePermissions(access.board, access.role)
+    const canDeleteLabel = permissions['board:manage'].allowed || permissions['card:edit'].allowed
+    if (!canDeleteLabel) return 'forbidden'
+
+    const existing = await this.db.queryOne<BoardTag>(
+      'SELECT id, board_id, name, color FROM tags WHERE id = ? AND board_id = ?',
+      [tagId, access.board.id]
+    )
+    if (!existing) return 'not_found'
+
+    const now = new Date().toISOString()
+    await this.db.execute('DELETE FROM card_tags WHERE tag_id = ?', [existing.id])
+    await this.db.execute('DELETE FROM tags WHERE id = ? AND board_id = ?', [
+      existing.id,
+      access.board.id,
+    ])
+    await this.db.execute('UPDATE boards SET updated_at = ? WHERE id = ?', [now, access.board.id])
+    await this.logEvent({
+      boardId: access.board.id,
+      actor,
+      entityType: 'board',
+      entityId: existing.id,
+      action: 'updated',
+      summary: `Deleted board label "${existing.name}"`,
+      diff: { deleted_label: existing.name },
+      createdAt: now,
+    })
+
     return 'ok'
   }
 

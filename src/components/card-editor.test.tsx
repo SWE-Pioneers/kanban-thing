@@ -106,4 +106,67 @@ describe('CardEditor', () => {
       url: 'https://example.com/spec',
     })
   })
+
+  it('supports ready-made link label presets, custom link labels, and custom board labels', async () => {
+    const existingTag = {
+      id: '33333333-3333-4333-8333-333333333333',
+      board_id: '44444444-4444-4444-8444-444444444444',
+      name: 'Urgent',
+      color: '#ef4444',
+    }
+    const createdTag = {
+      id: '55555555-5555-4555-8555-555555555555',
+      board_id: '44444444-4444-4444-8444-444444444444',
+      name: 'Networking',
+      color: '#3b82f6',
+    }
+    const onCreateBoardTag = vi.fn().mockResolvedValue(createdTag)
+    const onSave = renderEditor(vi.fn(), {
+      boardTags: [existingTag],
+      onCreateBoardTag,
+    })
+
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Router upgrade' } })
+
+    // Toggle existing board label
+    const urgentBtn = screen.getByRole('button', { name: 'Urgent' })
+    fireEvent.click(urgentBtn)
+    expect(urgentBtn.getAttribute('aria-pressed')).toBe('true')
+
+    // Add a new custom board label inline
+    fireEvent.change(screen.getByLabelText(/New label name/i), {
+      target: { value: 'Networking' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /Add label/i }))
+    await waitFor(() => expect(onCreateBoardTag).toHaveBeenCalledTimes(1))
+
+    // Use ready-made link preset ("Figma")
+    fireEvent.click(screen.getByRole('button', { name: 'Figma' }))
+    fireEvent.change(screen.getByLabelText('https://...'), {
+      target: { value: 'https://figma.com/file/abc' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /Add link/i }))
+
+    // Switch to + Custom link label
+    fireEvent.click(screen.getByRole('button', { name: '+ Custom' }))
+    fireEvent.change(screen.getByLabelText('Label (optional)'), {
+      target: { value: 'MikroTik Guide' },
+    })
+    fireEvent.change(screen.getByLabelText('https://...'), {
+      target: { value: 'https://help.mikrotik.com/docs' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /Add link/i }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
+    const payload = onSave.mock.calls[0][0]
+    expect(payload.tag_ids).toEqual([existingTag.id, createdTag.id])
+    expect(payload.links).toHaveLength(2)
+    expect(payload.links[0]).toMatchObject({ label: 'Figma', url: 'https://figma.com/file/abc' })
+    expect(payload.links[1]).toMatchObject({
+      label: 'MikroTik Guide',
+      url: 'https://help.mikrotik.com/docs',
+    })
+  })
 })

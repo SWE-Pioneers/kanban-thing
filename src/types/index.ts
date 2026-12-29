@@ -17,6 +17,7 @@ export type {
   BoardSharedRead,
   BoardSummaryResult,
   BoardSwitcherItem,
+  BoardTag,
   BoardViewTokenResult,
   BoardVisibility,
   Card,

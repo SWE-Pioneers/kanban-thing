@@ -4,10 +4,11 @@ import { ArrowRight, Terminal, X } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { IconButton } from "@/components/ui/icon-button"
 import { CopyButton } from "@/components/copy-button"
+import { baseUrl } from "@/lib/metadata"
 
 const DISMISSED_KEY = "kanbanthing.cli-banner.v2"
 const INSTALL_COMMAND = "npm i -g kanbanthing"
-const MCP_URL = "https://www.kanbanthing.com/mcp"
+const MCP_URL = `${baseUrl}/mcp`
 
 const listeners = new Set<() => void>()
 
