@@ -390,4 +390,11 @@ export const ar: Messages = {
     notFoundDesc: 'هذه الصفحة غير متوفرة.',
     backHome: 'العودة للرئيسية',
   },
+  pwa: {
+    installTitle: 'تثبيت تطبيق WingKanban',
+    installSubtitle: 'أضف WingKanban إلى جهازك للوصول السريع والعمل بوضع التطبيق.',
+    iosHint: 'على الآيفون والآيباد: اضغط مشاركة ثم «إضافة إلى الشاشة الرئيسية».',
+    installButton: 'تثبيت التطبيق',
+    dismissLabel: 'إغلاق إشعار التثبيت',
+  },
 }

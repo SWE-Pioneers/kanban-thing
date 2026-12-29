@@ -388,6 +388,13 @@ export const en = {
     notFoundDesc: 'That page does not exist.',
     backHome: 'Back home',
   },
+  pwa: {
+    installTitle: 'Install WingKanban',
+    installSubtitle: 'Add WingKanban to your device for faster access and app mode.',
+    iosHint: 'On iPhone/iPad: tap Share, then "Add to Home Screen".',
+    installButton: 'Install app',
+    dismissLabel: 'Dismiss install prompt',
+  },
 } as const
 
 export type Messages = {

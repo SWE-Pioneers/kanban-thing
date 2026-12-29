@@ -1,5 +1,6 @@
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { AuthGate } from '@/components/auth-gate'
+import { PwaInstallBanner } from '@/components/pwa-install-banner'
 import { AuthProvider } from '@/contexts/auth-context'
 import Home from '@/app/page'
 import BoardPage from '@/app/(main)/board/page'
@@ -66,6 +67,7 @@ export function AppRouter() {
           <Route path="/terms" element={<TermsPage />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
+        <PwaInstallBanner />
       </AuthProvider>
     </BrowserRouter>
   )
