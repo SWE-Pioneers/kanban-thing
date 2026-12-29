@@ -3,6 +3,13 @@
   "name": "kanban-thing",
   "main": "worker/index.ts",
   "compatibility_date": "2026-04-01",
+  "workers_dev": true,
+  "routes": [
+    {
+      "pattern": "kanban.sanad.id.ly",
+      "custom_domain": true
+    }
+  ],
   "assets": {
     "directory": "./dist/client",
     "binding": "ASSETS",
@@ -13,7 +20,7 @@
     {
       "binding": "DB",
       "database_name": "kanban-thing-db",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "4ca5b258-b96c-4750-80f7-594044653e9b",
       "migrations_dir": "migrations/sqlite"
     }
   ],
@@ -31,6 +38,9 @@
       "new_sqlite_classes": ["BoardRoom"]
     }
   ],
+  "triggers": {
+    "crons": ["0 */6 * * *"]
+  },
   "observability": {
     "enabled": true,
     "traces": {

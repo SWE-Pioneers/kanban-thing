@@ -27,6 +27,7 @@ import {
   parseSessionCookie,
 } from './services/auth'
 import { KanbanService } from './services/kanban'
+import { getUsageSnapshot } from './services/usage'
 
 export interface AppRuntimeEnv {
   APP_BASE_URL?: string
@@ -34,6 +35,8 @@ export interface AppRuntimeEnv {
   CLI_MINIMUM_VERSION?: string
   CLI_MESSAGE?: string
   ADMIN_OTP_WEBHOOK_URL?: string
+  USAGE_ALERT_WEBHOOK_URL?: string
+  D1_LIMIT_BYTES?: string
 }
 
 export interface CreateAppOptions {
@@ -312,6 +315,19 @@ export function createApp(options: CreateAppOptions): Hono {
 
     const otps = await auth.listAdminOtps(actor)
     return c.json({ otps })
+  })
+
+  app.get('/api/admin/usage', async (c) => {
+    const driver = options.getDriver(c)
+    const auth = new AuthService(driver)
+    const actor = await resolveActor(c, auth)
+    if (!actor) return c.json({ error: 'Authentication required' }, 401)
+    if (actor.role !== 'admin') return c.json({ error: 'Admin access required' }, 403)
+
+    const rawLimit = Number(envOf(c).D1_LIMIT_BYTES)
+    const limitBytes = Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : undefined
+    const usage = await getUsageSnapshot(driver, limitBytes)
+    return c.json({ usage })
   })
 
   // -------------------------------------------------------------------------

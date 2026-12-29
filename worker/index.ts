@@ -3,6 +3,7 @@ import { createApp } from '../server/app'
 import { createD1Driver } from '../server/db/adapters/d1'
 import { AuthService, parseSessionCookie } from '../server/services/auth'
 import { KanbanService } from '../server/services/kanban'
+import { evaluateAndNotifyUsage } from '../server/services/usage'
 import type { BoardRoom } from './board-room'
 
 export { BoardRoom } from './board-room'
@@ -26,6 +27,8 @@ function createWorkerApp(env: WorkerEnv) {
       CLI_MINIMUM_VERSION: env.CLI_MINIMUM_VERSION,
       CLI_MESSAGE: env.CLI_MESSAGE,
       ADMIN_OTP_WEBHOOK_URL: env.ADMIN_OTP_WEBHOOK_URL,
+      USAGE_ALERT_WEBHOOK_URL: env.USAGE_ALERT_WEBHOOK_URL,
+      D1_LIMIT_BYTES: env.D1_LIMIT_BYTES,
     }),
     onBoardMutated: async (ev) => {
       const stub = env.BOARD_ROOM.get(env.BOARD_ROOM.idFromName(ev.boardId))
@@ -72,5 +75,12 @@ export default {
     }
 
     return env.ASSETS.fetch(request)
+  },
+  async scheduled(_controller: ScheduledController, env: WorkerEnv, ctx: ExecutionContext): Promise<void> {
+    const driver = createD1Driver(env.DB)
+    const rawLimit = Number(env.D1_LIMIT_BYTES)
+    const dbLimitBytes = Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : undefined
+    const webhookUrl = env.USAGE_ALERT_WEBHOOK_URL || env.ADMIN_OTP_WEBHOOK_URL
+    ctx.waitUntil(evaluateAndNotifyUsage(driver, { dbLimitBytes, webhookUrl }))
   },
 } satisfies ExportedHandler<WorkerEnv>
