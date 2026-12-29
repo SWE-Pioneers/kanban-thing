@@ -55,4 +55,27 @@ describe('CardFilters', () => {
     expect(onChange).toHaveBeenLastCalledWith(DEFAULT_CARD_FILTERS)
     expect(screen.getByRole('status').textContent).toBe('1 of 3 cards shown')
   })
+
+  it('collapses and expands the filter bar and persists state', () => {
+    window.localStorage.clear()
+    render(
+      <CardFilters
+        columns={columns}
+        colors={['#30a46c']}
+        filters={DEFAULT_CARD_FILTERS}
+        totalCount={3}
+        visibleCount={3}
+        onChange={vi.fn()}
+      />
+    )
+
+    expect(screen.getByRole('textbox', { name: 'Search cards' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse search and filters' }))
+    expect(screen.queryByRole('textbox', { name: 'Search cards' })).toBeNull()
+    expect(window.localStorage.getItem('wingkanban.filters.collapsed')).toBe('1')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expand search and filters' }))
+    expect(screen.getByRole('textbox', { name: 'Search cards' })).toBeTruthy()
+    expect(window.localStorage.getItem('wingkanban.filters.collapsed')).toBeNull()
+  })
 })
