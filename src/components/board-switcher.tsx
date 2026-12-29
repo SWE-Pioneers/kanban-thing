@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Check, ChevronDown, LibraryBig, Lock, Plus } from 'lucide-react'
+import { BellOff, Check, ChevronDown, LibraryBig, Lock, MoreHorizontal, Plus } from 'lucide-react'
 import {
   Button,
   DropdownMenu,
@@ -8,26 +8,32 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  IconButton,
 } from '@/components/ui'
 import { useAuth } from '@/contexts/auth-context'
-import { fetchSwitcherBoards } from '@/lib/api-client'
+import { fetchSwitcherBoards, markBoardNotificationsRead } from '@/lib/api-client'
 import type { BoardSwitcherItem } from '@/types'
 
 interface BoardSwitcherProps {
   currentBoardId: string
   boardName: string
   refreshKey?: number
+  onNotificationsCleared?: () => void
+  onError?: (message: string) => void
 }
 
 export function BoardSwitcher({
   currentBoardId,
   boardName,
   refreshKey = 0,
+  onNotificationsCleared,
+  onError,
 }: BoardSwitcherProps) {
   const navigate = useNavigate()
   const { user } = useAuth()
   const [boards, setBoards] = useState<BoardSwitcherItem[]>([])
   const [loading, setLoading] = useState(false)
+  const [clearingBoardId, setClearingBoardId] = useState<string | null>(null)
 
   const loadBoards = useCallback(async () => {
     if (!user) {
@@ -54,9 +60,23 @@ export function BoardSwitcher({
     return () => window.clearInterval(timer)
   }, [user, currentBoardId, refreshKey, loadBoards])
 
-  const otherBoardsUnread = boards
-    .filter((b) => b.id !== currentBoardId)
-    .reduce((sum, b) => sum + (b.unread_count || 0), 0)
+  const totalUnread = boards.reduce((sum, b) => sum + (b.unread_count || 0), 0)
+
+  const handleClearBoardNotifications = async (targetBoardId: string) => {
+    if (clearingBoardId === targetBoardId) return
+    setClearingBoardId(targetBoardId)
+    try {
+      await markBoardNotificationsRead(targetBoardId)
+      setBoards((prev) =>
+        prev.map((board) => (board.id === targetBoardId ? { ...board, unread_count: 0 } : board))
+      )
+      onNotificationsCleared?.()
+    } catch {
+      onError?.('Could not clear notifications for that board.')
+    } finally {
+      setClearingBoardId(null)
+    }
+  }
 
   return (
     <div className="min-w-0 flex-1">
@@ -67,18 +87,18 @@ export function BoardSwitcher({
             size="sm"
             className="max-w-full gap-1.5 px-1.5 font-semibold text-fg"
             aria-label={
-              otherBoardsUnread > 0
-                ? `Switch board (${boardName || 'Board'}, ${otherBoardsUnread} unread notifications)`
+              totalUnread > 0
+                ? `Switch board (${boardName || 'Board'}, ${totalUnread} unread notifications)`
                 : `Switch board (${boardName || 'Board'})`
             }
           >
             <h1 className="min-w-0 truncate text-sm font-semibold text-fg">
               {boardName || 'Board'}
             </h1>
-            {otherBoardsUnread > 0 && (
+            {totalUnread > 0 && (
               <span
                 data-testid="board-switcher-unread-dot"
-                aria-label={`${otherBoardsUnread} unread notifications`}
+                aria-label={`${totalUnread} unread notifications`}
                 className="size-2.5 shrink-0 rounded-full bg-red-500"
               />
             )}
@@ -91,9 +111,9 @@ export function BoardSwitcher({
             <span className="text-2xs font-medium uppercase tracking-wide text-subtle">
               Switch board
             </span>
-            {otherBoardsUnread > 0 && (
+            {totalUnread > 0 && (
               <span className="text-2xs font-medium text-red-500 tabular-nums">
-                {otherBoardsUnread} unread
+                {totalUnread} unread
               </span>
             )}
           </div>
@@ -107,29 +127,57 @@ export function BoardSwitcher({
               boards.map((board) => {
                 const isCurrent = board.id === currentBoardId
                 return (
-                  <DropdownMenuItem
-                    key={board.id}
-                    onSelect={() => {
-                      if (!isCurrent) {
-                        navigate(`/board?id=${encodeURIComponent(board.id)}`)
+                  <div key={board.id} className="flex items-center gap-0.5">
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        if (!isCurrent) {
+                          navigate(`/board?id=${encodeURIComponent(board.id)}`)
+                        }
+                      }}
+                      className={
+                        isCurrent
+                          ? 'min-w-0 flex-1 bg-surface-hover font-medium text-fg'
+                          : 'min-w-0 flex-1'
                       }
-                    }}
-                    className={isCurrent ? 'bg-surface-hover text-fg font-medium' : undefined}
-                  >
+                    >
+                      {board.unread_count > 0 && (
+                        <span
+                          data-testid={`board-unread-${board.id}`}
+                          className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-red-500 px-1.5 text-2xs font-bold text-white tabular-nums"
+                        >
+                          {board.unread_count}
+                        </span>
+                      )}
+                      <span className="min-w-0 flex-1 truncate">{board.name}</span>
+                      {board.requires_password && (
+                        <Lock aria-hidden className="size-3 shrink-0 text-subtle" />
+                      )}
+                      {isCurrent && <Check aria-hidden className="size-3.5 shrink-0 text-accent" />}
+                    </DropdownMenuItem>
+
                     {board.unread_count > 0 && (
-                      <span
-                        data-testid={`board-unread-${board.id}`}
-                        className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-red-500 px-1.5 text-2xs font-bold text-white tabular-nums"
-                      >
-                        {board.unread_count}
-                      </span>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <IconButton
+                            label={`Notification actions for ${board.name}`}
+                            size="sm"
+                            icon={<MoreHorizontal />}
+                            disabled={clearingBoardId === board.id}
+                            onClick={(e) => e.stopPropagation()}
+                            onPointerDown={(e) => e.stopPropagation()}
+                          />
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem
+                            onSelect={() => void handleClearBoardNotifications(board.id)}
+                          >
+                            <BellOff />
+                            Clear notifications
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     )}
-                    <span className="min-w-0 flex-1 truncate">{board.name}</span>
-                    {board.requires_password && (
-                      <Lock aria-hidden className="size-3 shrink-0 text-subtle" />
-                    )}
-                    {isCurrent && <Check aria-hidden className="size-3.5 shrink-0 text-accent" />}
-                  </DropdownMenuItem>
+                  </div>
                 )
               })
             )}

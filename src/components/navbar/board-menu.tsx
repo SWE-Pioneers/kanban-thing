@@ -1,4 +1,5 @@
 import {
+  BellOff,
   CalendarClock,
   Copy,
   Download,
@@ -25,6 +26,7 @@ interface BoardMenuProps {
   onAppearance: () => void
   onHistory?: () => void
   onAccess?: () => void
+  onClearNotifications?: () => void
   onRename: () => void
   onDuplicate: () => void
   onSetPassword: () => void
@@ -42,6 +44,7 @@ export function BoardMenu({
   onAppearance,
   onHistory,
   onAccess,
+  onClearNotifications,
   onRename,
   onDuplicate,
   onSetPassword,
@@ -72,6 +75,12 @@ export function BoardMenu({
           <DropdownMenuItem onSelect={onAccess}>
             <Users />
             Access &amp; members
+          </DropdownMenuItem>
+        )}
+        {onClearNotifications && (
+          <DropdownMenuItem onSelect={onClearNotifications}>
+            <BellOff />
+            Clear notifications
           </DropdownMenuItem>
         )}
         <DropdownMenuSeparator />

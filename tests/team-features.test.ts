@@ -901,5 +901,143 @@ describe('Team Features — Admin OTP, Assignees/Links, Board Notes, Switcher & 
       expect(swAfter.boards.find((b) => b.id === board2)?.unread_count).toBe(1)
       expect(swAfter.total_unread).toBe(1)
     })
+
+    it('clears individual notifications via /:notifId/read and auto-clears card/addressed notifications when creating a note', async () => {
+      const admin = await bootstrapAdmin(app)
+      const employee = await onboardEmployeeViaOtp(app, admin.cookie, {
+        name: 'Lina QA',
+        email: 'lina@team.test',
+        phone: '+218917000099',
+        password: 'LinaPassword123!',
+      })
+
+      const boardId = (
+        await rpc<string>(
+          app,
+          'board_create',
+          { name_param: 'Targeted Clear Board', extra_columns: ['To Do'], visibility_param: 'private' },
+          admin.cookie
+        )
+      ).data
+      await app.request(`http://localhost/api/boards/${boardId}/members`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: admin.cookie },
+        body: JSON.stringify({ email: 'lina@team.test', role: 'editor' }),
+      })
+
+      const readRes = await rpc<BoardRead>(
+        app,
+        'board_read',
+        { board_id_param: boardId },
+        admin.cookie
+      )
+      if (readRes.data.status !== 'ok') throw new Error('expected ok')
+      const colId = readRes.data.columns[0].id
+      const cardA = crypto.randomUUID()
+      const cardB = crypto.randomUUID()
+
+      // Admin assigns employee to cardA and cardB (2 card notifications)
+      await rpc(
+        app,
+        'board_save_cards',
+        {
+          board_id_param: boardId,
+          cards_param: [
+            {
+              id: cardA,
+              column_id: colId,
+              title: 'Card A',
+              position: 0,
+              assignees: [{ user_id: employee.user.id, name: employee.user.name }],
+            },
+            {
+              id: cardB,
+              column_id: colId,
+              title: 'Card B',
+              position: 1,
+              assignees: [{ user_id: employee.user.id, name: employee.user.name }],
+            },
+          ],
+        },
+        admin.cookie
+      )
+
+      // Admin also tags employee in a standalone note (no card_id)
+      await app.request(`http://localhost/api/boards/${boardId}/notes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: admin.cookie },
+        body: JSON.stringify({
+          title: 'Standalone Note',
+          body: 'Please check',
+          tagged_user_ids: [employee.user.id],
+        }),
+      })
+
+      const list1Res = await app.request(`http://localhost/api/boards/${boardId}/notifications`, {
+        headers: { Cookie: employee.cookie },
+      })
+      const list1Body = (await list1Res.json()) as {
+        notifications: {
+          id: string
+          source_type: string
+          source_id: string
+          read_at: string | null
+        }[]
+      }
+      const list1 = list1Body.notifications
+      expect(list1.filter((n) => n.read_at === null)).toHaveLength(3)
+
+      const cardBNotif = list1.find((n) => n.source_type === 'card' && n.source_id === cardB)!
+      const noteNotif = list1.find((n) => n.source_type === 'note')!
+
+      // 1. Clear only cardBNotif via 3-dots single-notification endpoint
+      const singleRes = await app.request(
+        `http://localhost/api/boards/${boardId}/notifications/${cardBNotif.id}/read`,
+        { method: 'POST', headers: { Cookie: employee.cookie } }
+      )
+      expect(singleRes.status).toBe(200)
+      expect(await singleRes.json()).toEqual({ ok: true, marked: 1 })
+
+      // 2. Employee creates a note linked to cardA -> auto-clears cardA notification, leaves standalone note unread
+      const replyCardARes = await app.request(`http://localhost/api/boards/${boardId}/notes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: employee.cookie },
+        body: JSON.stringify({
+          title: 'Card A update',
+          body: 'Handled card A',
+          card_id: cardA,
+        }),
+      })
+      expect(replyCardARes.status).toBe(201)
+
+      const list2Res = await app.request(`http://localhost/api/boards/${boardId}/notifications`, {
+        headers: { Cookie: employee.cookie },
+      })
+      const list2Body = (await list2Res.json()) as {
+        notifications: { id: string; read_at: string | null }[]
+      }
+      const unreadAfterCardNote = list2Body.notifications.filter((n) => n.read_at === null)
+      expect(unreadAfterCardNote.map((n) => n.id)).toEqual([noteNotif.id])
+
+      // 3. Employee replies with addressed_notification_id -> clears the standalone note notification too
+      const replyNotifRes = await app.request(`http://localhost/api/boards/${boardId}/notes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: employee.cookie },
+        body: JSON.stringify({
+          title: 'Re: Standalone Note',
+          body: 'Acknowledged',
+          addressed_notification_id: noteNotif.id,
+        }),
+      })
+      expect(replyNotifRes.status).toBe(201)
+
+      const list3Res = await app.request(`http://localhost/api/boards/${boardId}/notifications`, {
+        headers: { Cookie: employee.cookie },
+      })
+      const list3Body = (await list3Res.json()) as {
+        notifications: { read_at: string | null }[]
+      }
+      expect(list3Body.notifications.filter((n) => n.read_at === null)).toHaveLength(0)
+    })
   })
 })

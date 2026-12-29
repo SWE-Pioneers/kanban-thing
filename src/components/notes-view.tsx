@@ -14,6 +14,13 @@ import { boardPassword } from '@/lib/board-writes'
 import { cn } from '@/lib/utils'
 import type { BoardNote, Card, Column, DirectoryUser } from '@/types'
 
+export interface NoteDraft {
+  cardId?: string | null
+  title?: string
+  addressedNotificationId?: string
+  taggedUserId?: string
+}
+
 export interface NotesViewProps {
   boardId: string
   cards: Card[]
@@ -23,6 +30,9 @@ export interface NotesViewProps {
   isBoardOwner?: boolean
   isOwnedBoard?: boolean
   realtimeVersion?: number
+  initialDraft?: NoteDraft | null
+  onDraftConsumed?: () => void
+  onMutated?: () => void
   onOpenCard?: (card: Card) => void
   onError?: (msg: string) => void
 }
@@ -42,6 +52,9 @@ export default function NotesView({
   isBoardOwner = false,
   isOwnedBoard = true,
   realtimeVersion = 0,
+  initialDraft = null,
+  onDraftConsumed,
+  onMutated,
   onOpenCard,
   onError,
 }: NotesViewProps) {
@@ -57,6 +70,9 @@ export default function NotesView({
   const [authorName, setAuthorName] = useState('')
   const [cardId, setCardId] = useState('')
   const [taggedUserIds, setTaggedUserIds] = useState<string[]>([])
+  const [addressedNotificationId, setAddressedNotificationId] = useState<string | undefined>(
+    undefined
+  )
   const [body, setBody] = useState('')
   const [previewBody, setPreviewBody] = useState(false)
   const [formError, setFormError] = useState('')
@@ -88,6 +104,21 @@ export default function NotesView({
     void loadNotes()
   }, [loadNotes, realtimeVersion])
 
+  useEffect(() => {
+    if (!initialDraft || readOnly) return
+    setEditingNote(null)
+    setTitle(initialDraft.title ?? '')
+    setAuthorName(user?.name ?? '')
+    setCardId(initialDraft.cardId ?? '')
+    setTaggedUserIds(initialDraft.taggedUserId ? [initialDraft.taggedUserId] : [])
+    setAddressedNotificationId(initialDraft.addressedNotificationId)
+    setBody('')
+    setPreviewBody(false)
+    setFormError('')
+    setComposerOpen(true)
+    onDraftConsumed?.()
+  }, [initialDraft, onDraftConsumed, readOnly, user?.name])
+
   const cardById = useMemo(() => new Map(cards.map((card) => [card.id, card])), [cards])
   const columnNameById = useMemo(
     () => new Map(columns.map((column) => [column.id, column.name])),
@@ -111,6 +142,7 @@ export default function NotesView({
     setAuthorName(user?.name ?? '')
     setCardId(taskFilter !== 'all' && taskFilter !== 'unlinked' ? taskFilter : '')
     setTaggedUserIds([])
+    setAddressedNotificationId(undefined)
     setBody('')
     setPreviewBody(false)
     setFormError('')
@@ -123,6 +155,7 @@ export default function NotesView({
     setAuthorName(note.author_name)
     setCardId(note.card_id ?? '')
     setTaggedUserIds(note.tagged_user_ids ?? [])
+    setAddressedNotificationId(undefined)
     setBody(note.body)
     setPreviewBody(false)
     setFormError('')
@@ -132,6 +165,7 @@ export default function NotesView({
   const closeComposer = () => {
     setComposerOpen(false)
     setEditingNote(null)
+    setAddressedNotificationId(undefined)
     setFormError('')
   }
 
@@ -173,6 +207,7 @@ export default function NotesView({
           boardPassword(boardId)
         )
         setNotes((current) => current.map((n) => (n.id === editingNote.id ? res.note : n)))
+        onMutated?.()
       } else {
         const res = await createBoardNote(
           boardId,
@@ -182,10 +217,14 @@ export default function NotesView({
             card_id: cardId || null,
             ...(trimmedAuthor ? { author_name: trimmedAuthor } : {}),
             tagged_user_ids: taggedUserIds,
+            ...(addressedNotificationId
+              ? { addressed_notification_id: addressedNotificationId }
+              : {}),
           },
           boardPassword(boardId)
         )
         setNotes((current) => [res.note, ...current])
+        onMutated?.()
       }
       closeComposer()
     } catch (err) {

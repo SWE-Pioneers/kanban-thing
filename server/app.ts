@@ -386,6 +386,27 @@ export function createApp(options: CreateAppOptions): Hono {
     return c.json(result)
   })
 
+  app.post('/api/boards/:id/notifications/:notifId/read', async (c) => {
+    const boardIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('id'))
+    const notifIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('notifId'))
+    if (!boardIdParsed.success || !notifIdParsed.success) {
+      return c.json({ error: 'Invalid id parameter' }, 400)
+    }
+
+    const driver = options.getDriver(c)
+    const user = await resolveActor(c, new AuthService(driver))
+    if (!user) return c.json({ error: 'Authentication required' }, 401)
+
+    const kanban = new KanbanService(driver)
+    const result = await kanban.markNotificationRead(boardIdParsed.data, notifIdParsed.data, user)
+    emitBoardMutated(c, {
+      boardId: boardIdParsed.data,
+      actorId: user.id,
+      reason: 'notification_read',
+    })
+    return c.json(result)
+  })
+
   app.get('/api/boards/:id/notes', async (c) => {
     const boardIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('id'))
     if (!boardIdParsed.success) return c.json({ error: 'Invalid board id' }, 400)

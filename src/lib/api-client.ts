@@ -3,6 +3,7 @@ import type {
   BoardEvent,
   BoardMember,
   BoardNote,
+  BoardNotification,
   BoardRole,
   BoardSwitcherItem,
   BoardVisibility,
@@ -316,6 +317,25 @@ export async function fetchSwitcherBoards(): Promise<{
   return { boards, total_unread }
 }
 
+export async function fetchBoardNotifications(
+  boardId: string
+): Promise<{ notifications: BoardNotification[] }> {
+  const data = await requestJson<{ notifications?: BoardNotification[] }>(
+    `/api/boards/${encodeURIComponent(boardId)}/notifications`
+  )
+  return { notifications: data?.notifications ?? [] }
+}
+
+export async function markNotificationRead(
+  boardId: string,
+  notifId: string
+): Promise<{ ok?: boolean }> {
+  return requestJson<{ ok?: boolean }>(
+    `/api/boards/${encodeURIComponent(boardId)}/notifications/${encodeURIComponent(notifId)}/read`,
+    { method: 'POST' }
+  )
+}
+
 export async function markBoardNotificationsRead(boardId: string): Promise<{ ok?: boolean }> {
   return requestJson<{ ok?: boolean }>(
     `/api/boards/${encodeURIComponent(boardId)}/notifications/read`,
@@ -342,6 +362,7 @@ export async function createBoardNote(
     card_id?: string | null
     author_name?: string
     tagged_user_ids?: string[]
+    addressed_notification_id?: string
   },
   password?: string
 ): Promise<{ note: BoardNote }> {

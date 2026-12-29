@@ -345,6 +345,7 @@ export const createNoteSchema = z.object({
   card_id: uuidSchema.nullable().optional().default(null),
   author_name: z.string().trim().min(1).max(120).optional(),
   tagged_user_ids: z.array(uuidSchema).max(50).optional().default([]),
+  addressed_notification_id: uuidSchema.optional(),
 })
 
 export const updateNoteSchema = z.object({

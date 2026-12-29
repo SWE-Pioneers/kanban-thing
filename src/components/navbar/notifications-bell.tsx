@@ -1,0 +1,275 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { formatDistanceToNow } from 'date-fns'
+import { Bell, BellOff, Check, MessageSquareReply, MoreHorizontal } from 'lucide-react'
+import {
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  IconButton,
+} from '@/components/ui'
+import type { NoteDraft } from '@/components/notes-view'
+import {
+  fetchBoardNotifications,
+  markBoardNotificationsRead,
+  markNotificationRead,
+} from '@/lib/api-client'
+import { useAuth } from '@/contexts/auth-context'
+import { cn } from '@/lib/utils'
+import type { BoardNotification } from '@/types'
+
+interface NotificationsBellProps {
+  boardId: string
+  refreshKey?: number
+  canReplyWithNote?: boolean
+  onReplyWithNote?: (draft: NoteDraft) => void
+  onNotificationsCleared?: () => void
+  onError?: (message: string) => void
+}
+
+function formatNotifTime(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ''
+  return formatDistanceToNow(date, { addSuffix: true })
+}
+
+export function NotificationsBell({
+  boardId,
+  refreshKey = 0,
+  canReplyWithNote = true,
+  onReplyWithNote,
+  onNotificationsCleared,
+  onError,
+}: NotificationsBellProps) {
+  const { user } = useAuth()
+  const [open, setOpen] = useState(false)
+  const [notifications, setNotifications] = useState<BoardNotification[]>([])
+  const [loading, setLoading] = useState(false)
+  const [clearingAll, setClearingAll] = useState(false)
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const containerRef = useRef<HTMLDivElement>(null)
+
+  const loadNotifications = useCallback(async () => {
+    if (!user) {
+      setNotifications([])
+      return
+    }
+    setLoading(true)
+    try {
+      const res = await fetchBoardNotifications(boardId)
+      setNotifications(res.notifications)
+    } catch {
+      // Non-fatal notification fetch error
+    } finally {
+      setLoading(false)
+    }
+  }, [boardId, user])
+
+  useEffect(() => {
+    if (!user) return
+    void loadNotifications()
+    const timer = window.setInterval(() => {
+      void loadNotifications()
+    }, 30_000)
+    return () => window.clearInterval(timer)
+  }, [user, boardId, refreshKey, loadNotifications])
+
+  useEffect(() => {
+    if (!open) return
+
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null
+      if (!target) return
+      if (containerRef.current?.contains(target)) return
+      if (target.closest('[data-radix-popper-content-wrapper]')) return
+      setOpen(false)
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false)
+      }
+    }
+
+    document.addEventListener('mousedown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [open])
+
+  if (!user) return null
+
+  const unreadCount = notifications.filter((n) => !n.read_at).length
+
+  const handleToggle = () => {
+    const nextOpen = !open
+    setOpen(nextOpen)
+    if (nextOpen) {
+      void loadNotifications()
+    }
+  }
+
+  const handleClearAll = async () => {
+    if (clearingAll || unreadCount === 0) return
+    setClearingAll(true)
+    try {
+      await markBoardNotificationsRead(boardId)
+      const now = new Date().toISOString()
+      setNotifications((prev) => prev.map((n) => (n.read_at ? n : { ...n, read_at: now })))
+      onNotificationsCleared?.()
+    } catch {
+      onError?.('Could not clear board notifications.')
+    } finally {
+      setClearingAll(false)
+    }
+  }
+
+  const handleClearOne = async (notif: BoardNotification) => {
+    if (busyId === notif.id) return
+    setBusyId(notif.id)
+    try {
+      await markNotificationRead(boardId, notif.id)
+      const now = new Date().toISOString()
+      setNotifications((prev) =>
+        prev.map((item) => (item.id === notif.id ? { ...item, read_at: now } : item))
+      )
+      onNotificationsCleared?.()
+    } catch {
+      onError?.('Could not clear notification.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const handleReplyWithNote = (notif: BoardNotification) => {
+    setOpen(false)
+    onReplyWithNote?.({
+      cardId: notif.source_type === 'card' ? notif.source_id : null,
+      title: `Reply to ${notif.actor_name}`,
+      addressedNotificationId: notif.id,
+      taggedUserId: notif.actor_id ?? undefined,
+    })
+  }
+
+  return (
+    <div ref={containerRef} className="relative">
+      <div className="relative inline-flex">
+        <IconButton
+          label={
+            unreadCount > 0 ? `Notifications (${unreadCount} unread)` : 'Notifications'
+          }
+          size="sm"
+          icon={<Bell />}
+          aria-expanded={open}
+          aria-haspopup="dialog"
+          onClick={handleToggle}
+        />
+        {unreadCount > 0 && (
+          <span
+            data-testid="notifications-bell-badge"
+            className="pointer-events-none absolute -right-0.5 -top-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold leading-none text-white tabular-nums"
+          >
+            {unreadCount > 99 ? '99+' : unreadCount}
+          </span>
+        )}
+      </div>
+
+      {open && (
+        <div
+          role="dialog"
+          aria-label="Board notifications"
+          className="absolute right-0 top-full z-50 mt-1.5 w-80 overflow-hidden rounded-panel border border-subtle bg-surface-raised shadow-popover"
+        >
+          <div className="flex items-center justify-between border-b border-subtle px-3 py-2">
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-semibold text-fg">Notifications</span>
+              {unreadCount > 0 && (
+                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white tabular-nums">
+                  {unreadCount}
+                </span>
+              )}
+            </div>
+            {unreadCount > 0 && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-6 px-2 text-2xs"
+                disabled={clearingAll}
+                onClick={() => void handleClearAll()}
+              >
+                <BellOff className="size-3" />
+                Clear all
+              </Button>
+            )}
+          </div>
+
+          <div className="max-h-80 divide-y divide-subtle overflow-y-auto scrollbar-thin">
+            {loading && notifications.length === 0 ? (
+              <p className="px-3 py-6 text-center text-xs text-subtle">Loading notifications…</p>
+            ) : notifications.length === 0 ? (
+              <p className="px-3 py-6 text-center text-xs text-subtle">No notifications yet.</p>
+            ) : (
+              notifications.map((notif) => {
+                const isUnread = !notif.read_at
+                return (
+                  <div
+                    key={notif.id}
+                    className={cn(
+                      'flex items-start gap-2 px-3 py-2.5 text-xs transition-colors duration-fast',
+                      isUnread ? 'bg-surface' : 'bg-surface-raised'
+                    )}
+                  >
+                    <span
+                      aria-label={isUnread ? 'Unread' : 'Read'}
+                      className={cn(
+                        'mt-1.5 size-2 shrink-0 rounded-full',
+                        isUnread ? 'bg-red-500' : 'bg-transparent'
+                      )}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className={cn('text-xs leading-snug', isUnread ? 'font-medium text-fg' : 'text-muted')}>
+                        {notif.message}
+                      </p>
+                      <p className="mt-0.5 text-2xs text-subtle">
+                        {notif.actor_name} · {formatNotifTime(notif.created_at)}
+                      </p>
+                    </div>
+
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <IconButton
+                          label="Notification actions"
+                          size="sm"
+                          icon={<MoreHorizontal />}
+                          disabled={busyId === notif.id}
+                        />
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        {canReplyWithNote && onReplyWithNote && (
+                          <DropdownMenuItem onSelect={() => handleReplyWithNote(notif)}>
+                            <MessageSquareReply />
+                            Reply with note
+                          </DropdownMenuItem>
+                        )}
+                        {isUnread && (
+                          <DropdownMenuItem onSelect={() => void handleClearOne(notif)}>
+                            <Check />
+                            Clear notification
+                          </DropdownMenuItem>
+                        )}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
+                )
+              })
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

@@ -30,6 +30,7 @@ import CardFilters from '@/components/board/card-filters'
 import CardDetail from '@/components/card-detail'
 import CardEditor, { type CardEditorData } from '@/components/card-editor'
 import ColumnEditor from '@/components/column-editor'
+import type { NoteDraft } from '@/components/notes-view'
 import type { BoardView } from '@/components/view-switcher'
 import { CardPreview } from '@/components/sortable-card'
 import { HorizontalScrollArea } from '@/components/horizontal-scroll-area'
@@ -58,7 +59,6 @@ import { useAuth } from '@/contexts/auth-context'
 import {
   createClient,
   fetchBoardDirectory,
-  markBoardNotificationsRead,
   type ApiClient,
 } from '@/lib/api-client'
 import { BACKLOG_NAME, splitBacklog } from '@/lib/backlog'
@@ -159,6 +159,7 @@ function EditableBoard() {
   const [cards, setCards] = useState<Card[]>([])
   const [teamMembers, setTeamMembers] = useState<DirectoryUser[]>([])
   const [switcherRefreshKey, setSwitcherRefreshKey] = useState(0)
+  const [pendingNoteDraft, setPendingNoteDraft] = useState<NoteDraft | null>(null)
   const [realtimeVersion, setRealtimeVersion] = useState(0)
   const [backlogColumn, setBacklogColumn] = useState<Column | null>(null)
   const [boardName, setBoardName] = useState('')
@@ -333,16 +334,6 @@ function EditableBoard() {
         .catch(() => {
           if (!cancelled) setTeamMembers([])
         })
-
-      if (user?.id) {
-        void markBoardNotificationsRead(boardId)
-          .then(() => {
-            if (!cancelled) setSwitcherRefreshKey((key) => key + 1)
-          })
-          .catch(() => {
-            // Non-fatal notification clear error
-          })
-      }
 
       if (board.backlog || board.board.role === 'viewer') return
 
@@ -823,6 +814,11 @@ function EditableBoard() {
         setColumns={setColumns}
         teamMembers={teamMembers}
         switcherRefreshKey={switcherRefreshKey}
+        onReplyWithNote={(draft) => {
+          setPendingNoteDraft(draft)
+          setCurrentView('notes')
+        }}
+        onNotificationsCleared={() => setSwitcherRefreshKey((k) => k + 1)}
         onError={setErrorMessage}
       />
 
@@ -935,6 +931,9 @@ function EditableBoard() {
             isBoardOwner={role === 'owner'}
             isOwnedBoard={ownerId !== null}
             realtimeVersion={realtimeVersion}
+            initialDraft={pendingNoteDraft}
+            onDraftConsumed={() => setPendingNoteDraft(null)}
+            onMutated={() => setSwitcherRefreshKey((k) => k + 1)}
             onOpenCard={(card) => setDetailCardId(card.id)}
             onError={setErrorMessage}
           />

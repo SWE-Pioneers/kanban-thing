@@ -21,6 +21,8 @@ import ShareLink from '@/components/share-link'
 import { TerminalInterface } from '@/components/terminal-interface'
 import { BoardMenu } from '@/components/navbar/board-menu'
 import { BoardLifespanModal } from '@/components/navbar/board-lifespan-modal'
+import { NotificationsBell } from '@/components/navbar/notifications-bell'
+import type { NoteDraft } from '@/components/notes-view'
 import {
   DeleteBoardModal,
   DuplicateBoardModal,
@@ -30,10 +32,11 @@ import {
 import { ThemePicker } from '@/components/theme-picker'
 import { exportBoardAsCsv, exportBoardAsJson } from '@/components/navbar/board-export'
 import { runBoardCommand } from '@/components/navbar/board-commands'
+import { useAuth } from '@/contexts/auth-context'
 import { useHoursLeft } from '@/hooks/use-board-expiration'
 import { EXPIRY_WARNING_HOURS, expiryWarningText } from '@/lib/board-lifespan'
 import { numbered } from '@/components/board/dnd'
-import { createClient } from '@/lib/api-client'
+import { createClient, markBoardNotificationsRead } from '@/lib/api-client'
 import { cardRow, columnRow, saveCards, saveColumns, writeMessage } from '@/lib/board-writes'
 import type { BoardRole, BoardVisibility, Card, Column, DirectoryUser } from '@/types'
 
@@ -65,6 +68,8 @@ interface NavbarProps {
   setColumns?: React.Dispatch<React.SetStateAction<Column[]>>
   teamMembers?: DirectoryUser[]
   switcherRefreshKey?: number
+  onReplyWithNote?: (draft: NoteDraft) => void
+  onNotificationsCleared?: () => void
   onError?: (message: string) => void
 }
 
@@ -103,8 +108,11 @@ export default function Navbar({
   setColumns,
   teamMembers = [],
   switcherRefreshKey = 0,
+  onReplyWithNote,
+  onNotificationsCleared,
   onError,
 }: NavbarProps) {
+  const { user } = useAuth()
   const [openModal, setOpenModal] = useState<ModalKind>(null)
   const client = useMemo(createClient, [])
   const hoursLeft = useHoursLeft(expiresAt ?? null)
@@ -209,6 +217,17 @@ export default function Navbar({
 
   const closeModal = () => setOpenModal(null)
 
+  const handleClearBoardNotifications = () => {
+    if (!boardId || !user) return
+    void markBoardNotificationsRead(boardId)
+      .then(() => {
+        onNotificationsCleared?.()
+      })
+      .catch(() => {
+        onError?.('Could not clear board notifications.')
+      })
+  }
+
   return (
     <>
       <header className="sticky top-0 z-40 flex min-h-12 flex-wrap items-center gap-2 border-b bg-surface px-3 py-2 sm:h-12 sm:flex-nowrap sm:py-0">
@@ -229,6 +248,8 @@ export default function Navbar({
                 currentBoardId={boardId}
                 boardName={boardName}
                 refreshKey={switcherRefreshKey}
+                onNotificationsCleared={onNotificationsCleared}
+                onError={onError}
               />
             ) : (
               <h1 className="min-w-0 flex-1 truncate text-sm font-semibold text-fg">{boardName}</h1>
@@ -262,6 +283,14 @@ export default function Navbar({
                     <History />
                     <span className="hidden lg:inline">History</span>
                   </Button>
+                  <NotificationsBell
+                    boardId={boardId}
+                    refreshKey={switcherRefreshKey}
+                    canReplyWithNote={canEdit}
+                    onReplyWithNote={onReplyWithNote}
+                    onNotificationsCleared={onNotificationsCleared}
+                    onError={onError}
+                  />
                   <IconButton
                     label="Access & members"
                     size="sm"
@@ -289,6 +318,7 @@ export default function Navbar({
                     onAppearance={() => setOpenModal('appearance')}
                     onHistory={() => setOpenModal('history')}
                     onAccess={() => setOpenModal('access')}
+                    onClearNotifications={user ? handleClearBoardNotifications : undefined}
                     onRename={() => setOpenModal('rename')}
                     onDuplicate={() => setOpenModal('duplicate')}
                     onSetPassword={() => setOpenModal('password')}

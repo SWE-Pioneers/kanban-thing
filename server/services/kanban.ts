@@ -1519,6 +1519,63 @@ export class KanbanService {
     return { ok: true, marked: result.changes }
   }
 
+  async markNotificationRead(
+    boardId: string,
+    notificationId: string,
+    user: User
+  ): Promise<{ ok: true; marked: number }> {
+    const now = new Date().toISOString()
+    const result = await this.db.execute(
+      `UPDATE board_notifications
+       SET read_at = ?
+       WHERE id = ? AND board_id = ? AND user_id = ? AND read_at IS NULL`,
+      [now, notificationId, boardId, user.id]
+    )
+    return { ok: true, marked: result.changes }
+  }
+
+  private async markCardNoteNotificationsRead(
+    boardId: string,
+    userId: string,
+    cardId: string,
+    now: string,
+    noteId?: string
+  ): Promise<void> {
+    if (noteId) {
+      await this.db.execute(
+        `UPDATE board_notifications
+         SET read_at = ?
+         WHERE board_id = ?
+           AND user_id = ?
+           AND read_at IS NULL
+           AND (
+             (source_type = 'card' AND source_id = ?)
+             OR (source_type = 'note' AND (
+               source_id = ?
+               OR source_id IN (SELECT id FROM board_notes WHERE board_id = ? AND card_id = ?)
+             ))
+           )`,
+        [now, boardId, userId, cardId, noteId, boardId, cardId]
+      )
+      return
+    }
+
+    await this.db.execute(
+      `UPDATE board_notifications
+       SET read_at = ?
+       WHERE board_id = ?
+         AND user_id = ?
+         AND read_at IS NULL
+         AND (
+           (source_type = 'card' AND source_id = ?)
+           OR (source_type = 'note' AND source_id IN (
+             SELECT id FROM board_notes WHERE board_id = ? AND card_id = ?
+           ))
+         )`,
+      [now, boardId, userId, cardId, boardId, cardId]
+    )
+  }
+
   async listBoardNotes(
     boardId: string,
     actor: User | null,
@@ -1584,6 +1641,7 @@ export class KanbanService {
       card_id?: string | null
       author_name?: string
       tagged_user_ids?: string[]
+      addressed_notification_id?: string
     }
   ): Promise<
     | { status: 'ok'; note: BoardNote }
@@ -1646,6 +1704,20 @@ export class KanbanService {
         message: `${authorName} tagged you in note "${title}"`,
         createdAt: now,
       })
+    }
+
+    if (actor?.id) {
+      if (cardId) {
+        await this.markCardNoteNotificationsRead(access.board.id, actor.id, cardId, now)
+      }
+      if (input.addressed_notification_id) {
+        await this.db.execute(
+          `UPDATE board_notifications
+           SET read_at = ?
+           WHERE id = ? AND board_id = ? AND user_id = ? AND read_at IS NULL`,
+          [now, input.addressed_notification_id, access.board.id, actor.id]
+        )
+      }
     }
 
     await this.logEvent({
@@ -1788,6 +1860,16 @@ export class KanbanService {
         message: `${actorName} tagged you in note "${nextTitle}"`,
         createdAt: now,
       })
+    }
+
+    if (actor?.id && nextCardId) {
+      await this.markCardNoteNotificationsRead(
+        access.board.id,
+        actor.id,
+        nextCardId,
+        now,
+        noteId
+      )
     }
 
     await this.logEvent({
