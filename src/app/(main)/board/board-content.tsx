@@ -1011,7 +1011,7 @@ function EditableBoard() {
           onClose={() => setCardEditor(null)}
           onSave={saveCard}
           isEditing={!!cardEditor.card}
-          cardId={cardEditor.card?.id}
+          taskNumber={cardEditor.card?.task_number}
           columnName={nameOfColumn(cardEditor.columnId)}
           teamMembers={teamMembers}
           initialData={

@@ -45,7 +45,7 @@ interface CardEditorProps {
   isOpen: boolean
   onClose: () => void
   onSave: (data: CardEditorData) => void | Promise<void>
-  cardId?: string
+  taskNumber?: number | null
   columnName?: string
   initialData?: CardEditorData
   isEditing?: boolean
@@ -56,7 +56,7 @@ export default function CardEditor({
   isOpen,
   onClose,
   onSave,
-  cardId,
+  taskNumber,
   columnName,
   initialData,
   isEditing,
@@ -196,7 +196,7 @@ export default function CardEditor({
       open={isOpen}
       onClose={onClose}
       title={modalTitle}
-      description={cardId ? `#${cardId.slice(0, 8)} · ${cardId}` : undefined}
+      description={typeof taskNumber === 'number' ? `#${taskNumber}` : undefined}
       size="lg"
     >
       <form onSubmit={handleSubmit}>

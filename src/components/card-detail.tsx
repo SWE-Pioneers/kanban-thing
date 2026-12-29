@@ -10,6 +10,17 @@ import { formatDueDate, isDueSoon } from '@/lib/date-utils'
 import { parseChecklist, toggleChecklistItem, withoutChecklist } from '@/lib/checklist'
 import type { Card } from '@/types'
 
+function formatTaskNumber(card: Pick<Card, 'id' | 'task_number'>): string {
+  if (typeof card.task_number === 'number' && Number.isFinite(card.task_number)) {
+    return String(card.task_number)
+  }
+  let hash = 0
+  for (let i = 0; i < card.id.length; i++) {
+    hash = (hash * 31 + card.id.charCodeAt(i)) % 100000
+  }
+  return String(Math.max(1, hash))
+}
+
 function initialsFor(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean)
   if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase()
@@ -53,6 +64,7 @@ export default function CardDetail({
   const assignees = card.assignees ?? []
   const links = card.links ?? []
   const creatorName = card.created_by_name?.trim() || null
+  const taskNumber = formatTaskNumber(card)
   const createdDate = card.created_at ? new Date(card.created_at) : null
   const createdAtLabel =
     createdDate && !Number.isNaN(createdDate.getTime())
@@ -72,15 +84,15 @@ export default function CardDetail({
           <button
             type="button"
             dir="ltr"
-            title={card.id}
+            title={`#${taskNumber}`}
             onClick={() => {
-              void navigator.clipboard?.writeText(card.id)
+              void navigator.clipboard?.writeText(taskNumber)
               setCopiedId(true)
               setTimeout(() => setCopiedId(false), 1800)
             }}
             className="focus-ring ms-auto inline-flex items-center gap-1 rounded-tag border border-subtle bg-surface px-1.5 py-0.5 font-mono text-2xs tabular-nums text-subtle hover:border-strong hover:text-fg"
           >
-            <span>#{card.id.slice(0, 8)}</span>
+            <span>#{taskNumber}</span>
             {copiedId ? (
               <Check aria-hidden className="size-3 text-accent" />
             ) : (

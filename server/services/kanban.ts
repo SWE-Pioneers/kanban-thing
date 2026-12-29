@@ -73,9 +73,15 @@ function isBoardExpired(expiresAt: string | null): boolean {
   return Number.isFinite(parsed) && parsed <= Date.now()
 }
 
+export interface AgentContext {
+  agentName?: string | null
+  ownerName?: string | null
+}
+
 interface CardDbRow {
   id: string
   column_id: string
+  task_number: number | null
   title: string
   description: string | null
   color: string | null
@@ -117,6 +123,7 @@ function mapCardRow(row: CardDbRow): Card {
   return {
     id: row.id,
     column_id: row.column_id,
+    task_number: row.task_number ?? null,
     title: row.title,
     description: row.description,
     color: row.color,
@@ -286,9 +293,35 @@ export class KanbanService {
     return access.ok
   }
 
+  private async resolveActorName(
+    boardId: string,
+    actor: User | null,
+    agentContext?: AgentContext
+  ): Promise<string> {
+    const agentName = agentContext?.agentName?.trim()
+    if (agentName) {
+      let ownerName = agentContext?.ownerName?.trim() || actor?.name?.trim() || ''
+      if (!ownerName) {
+        const ownerRow = await this.db.queryOne<{ name: string | null }>(
+          `SELECT u.name
+           FROM boards b
+           JOIN users u ON u.id = b.owner_id
+           WHERE b.id = ?`,
+          [boardId]
+        )
+        ownerName = ownerRow?.name?.trim() || 'Workspace'
+      }
+      const prefix = `${ownerName}-`
+      return agentName.startsWith(prefix) ? agentName : `${prefix}${agentName}`
+    }
+    return actor?.name ?? 'Anonymous'
+  }
+
   private async logEvent(params: {
     boardId: string
     actor: User | null
+    agentContext?: AgentContext
+    actorName?: string
     entityType: BoardEventEntityType
     entityId: string | null
     action: BoardEventAction
@@ -297,6 +330,9 @@ export class KanbanService {
     createdAt?: string
   }): Promise<void> {
     const now = params.createdAt ?? new Date().toISOString()
+    const actorName =
+      params.actorName ??
+      (await this.resolveActorName(params.boardId, params.actor, params.agentContext))
     await this.db.execute(
       `INSERT INTO board_events
         (id, board_id, actor_id, actor_name, entity_type, entity_id, action, summary, diff_json, created_at)
@@ -305,7 +341,7 @@ export class KanbanService {
         crypto.randomUUID(),
         params.boardId,
         params.actor?.id ?? null,
-        params.actor?.name ?? 'Anonymous',
+        actorName,
         params.entityType,
         params.entityId,
         params.action,
@@ -450,7 +486,7 @@ export class KanbanService {
     )
 
     const cardRows = await this.db.query<CardDbRow>(
-      `SELECT cards.id, cards.column_id, cards.title, cards.description, cards.color,
+      `SELECT cards.id, cards.column_id, cards.task_number, cards.title, cards.description, cards.color,
               cards.due_date, cards.position, cards.created_at,
               cards.created_by_id, cards.created_by_name,
               cards.assignees_json, cards.links_json, cards.images_json
@@ -515,7 +551,8 @@ export class KanbanService {
       cards_param?: CardRowInput[]
       delete_ids?: string[]
     },
-    actor: User | null
+    actor: User | null,
+    agentContext?: AgentContext
   ): Promise<WriteResult> {
     const access = await this.resolveAccess(
       params.board_id_param,
@@ -544,7 +581,7 @@ export class KanbanService {
     }
 
     const existingCards = await this.db.query<CardDbRow>(
-      `SELECT cards.id, cards.column_id, cards.title, cards.description, cards.color,
+      `SELECT cards.id, cards.column_id, cards.task_number, cards.title, cards.description, cards.color,
               cards.due_date, cards.position, cards.created_at,
               cards.created_by_id, cards.created_by_name,
               cards.assignees_json, cards.links_json, cards.images_json
@@ -647,6 +684,8 @@ export class KanbanService {
       }
     }
 
+    const actorName = await this.resolveActorName(boardId, actor, agentContext)
+
     // Deletions scoped strictly to this board
     for (const deleteId of deleteIds) {
       const existing = existingMap.get(deleteId)
@@ -656,6 +695,7 @@ export class KanbanService {
       await this.logEvent({
         boardId,
         actor,
+        actorName,
         entityType: 'card',
         entityId: deleteId,
         action: 'deleted',
@@ -670,7 +710,14 @@ export class KanbanService {
 
     let createdCount = 0
     let movedCount = 0
-    const actorName = actor?.name ?? 'Anonymous'
+    const maxRow = await this.db.queryOne<{ max_num: number }>(
+      `SELECT COALESCE(MAX(c.task_number), 0) AS max_num
+       FROM cards c
+       JOIN columns col ON col.id = c.column_id
+       WHERE col.board_id = ?`,
+      [boardId]
+    )
+    let nextTaskNumber = (maxRow?.max_num ?? 0) + 1
 
     for (const card of incomingCards) {
       const existing = existingMap.get(card.id)
@@ -680,10 +727,11 @@ export class KanbanService {
         const assignees = card.assignees ?? []
         const links = card.links ?? []
         const images = card.images ?? []
+        const taskNumber = nextTaskNumber++
 
         await this.db.execute(
-          `INSERT INTO cards (id, column_id, title, description, color, due_date, position, created_at, created_by_id, created_by_name, assignees_json, links_json, images_json)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO cards (id, column_id, title, description, color, due_date, position, created_at, created_by_id, created_by_name, task_number, assignees_json, links_json, images_json)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             card.id,
             card.column_id,
@@ -695,6 +743,7 @@ export class KanbanService {
             now,
             actor?.id ?? null,
             actorName,
+            taskNumber,
             JSON.stringify(assignees),
             JSON.stringify(links),
             JSON.stringify(images),
@@ -721,6 +770,7 @@ export class KanbanService {
         await this.logEvent({
           boardId,
           actor,
+          actorName,
           entityType: 'card',
           entityId: card.id,
           action: 'created',
@@ -742,6 +792,7 @@ export class KanbanService {
           await this.logEvent({
             boardId,
             actor,
+            actorName,
             entityType: 'card',
             entityId: card.id,
             action: 'moved',
@@ -851,6 +902,7 @@ export class KanbanService {
           await this.logEvent({
             boardId,
             actor,
+            actorName,
             entityType: 'card',
             entityId: card.id,
             action: 'updated',
@@ -877,7 +929,8 @@ export class KanbanService {
       columns_param?: ColumnRowInput[]
       delete_ids?: string[]
     },
-    actor: User | null
+    actor: User | null,
+    agentContext?: AgentContext
   ): Promise<WriteResult> {
     const access = await this.resolveAccess(
       params.board_id_param,
@@ -952,6 +1005,7 @@ export class KanbanService {
       await this.logEvent({
         boardId,
         actor,
+        agentContext,
         entityType: 'column',
         entityId: deleteId,
         action: 'deleted',
@@ -971,6 +1025,7 @@ export class KanbanService {
         await this.logEvent({
           boardId,
           actor,
+          agentContext,
           entityType: 'column',
           entityId: col.id,
           action: 'created',
@@ -987,6 +1042,7 @@ export class KanbanService {
           await this.logEvent({
             boardId,
             actor,
+            agentContext,
             entityType: 'column',
             entityId: col.id,
             action: 'updated',
@@ -1004,7 +1060,8 @@ export class KanbanService {
 
   async boardRename(
     params: { board_id_param: string; password_attempt?: string; new_name: string },
-    actor: User | null
+    actor: User | null,
+    agentContext?: AgentContext
   ): Promise<WriteResult> {
     const access = await this.resolveAccess(
       params.board_id_param,
@@ -1031,6 +1088,7 @@ export class KanbanService {
     await this.logEvent({
       boardId: access.board.id,
       actor,
+      agentContext,
       entityType: 'board',
       entityId: access.board.id,
       action: 'renamed',
@@ -1044,7 +1102,8 @@ export class KanbanService {
 
   async boardDelete(
     params: { board_id_param: string; password_attempt?: string },
-    actor: User | null
+    actor: User | null,
+    _agentContext?: AgentContext
   ): Promise<WriteResult> {
     const access = await this.resolveAccess(
       params.board_id_param,
@@ -1142,7 +1201,8 @@ export class KanbanService {
       include_cards?: boolean
       days_param?: number | null
     },
-    actor: User | null
+    actor: User | null,
+    agentContext?: AgentContext
   ): Promise<BoardDuplicateResult> {
     const access = await this.resolveAccess(
       params.board_id_param,
@@ -1197,7 +1257,7 @@ export class KanbanService {
     let copiedCardsCount = 0
     if (params.include_cards !== false) {
       const sourceCards = await this.db.query<CardDbRow>(
-        `SELECT cards.id, cards.column_id, cards.title, cards.description, cards.color,
+        `SELECT cards.id, cards.column_id, cards.task_number, cards.title, cards.description, cards.color,
                 cards.due_date, cards.position, cards.created_at,
                 cards.created_by_id, cards.created_by_name,
                 cards.assignees_json, cards.links_json, cards.images_json
@@ -1212,11 +1272,12 @@ export class KanbanService {
         const mappedColId = colIdMap.get(card.column_id)
         if (!mappedColId) continue
         await this.db.execute(
-          `INSERT INTO cards (id, column_id, title, description, color, due_date, position, created_at, assignees_json, links_json, images_json)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO cards (id, column_id, task_number, title, description, color, due_date, position, created_at, assignees_json, links_json, images_json)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             crypto.randomUUID(),
             mappedColId,
+            card.task_number ?? null,
             card.title,
             card.description ?? null,
             card.color ?? null,
@@ -1236,6 +1297,7 @@ export class KanbanService {
     await this.logEvent({
       boardId: newBoardId,
       actor,
+      agentContext,
       entityType: 'board',
       entityId: newBoardId,
       action: 'duplicated',
@@ -1263,7 +1325,8 @@ export class KanbanService {
 
   async boardSetBrief(
     params: { board_id_param: string; password_attempt?: string; brief_param?: string },
-    actor: User | null
+    actor: User | null,
+    agentContext?: AgentContext
   ): Promise<WriteResult> {
     const access = await this.resolveAccess(
       params.board_id_param,
@@ -1290,6 +1353,7 @@ export class KanbanService {
     await this.logEvent({
       boardId: access.board.id,
       actor,
+      agentContext,
       entityType: 'board',
       entityId: access.board.id,
       action: 'brief_updated',
@@ -1353,7 +1417,7 @@ export class KanbanService {
     )
 
     const cardRows = await this.db.query<CardDbRow>(
-      `SELECT cards.id, cards.column_id, cards.title, cards.description, cards.color,
+      `SELECT cards.id, cards.column_id, cards.task_number, cards.title, cards.description, cards.color,
               cards.due_date, cards.position, cards.created_at,
               cards.created_by_id, cards.created_by_name,
               cards.assignees_json, cards.links_json, cards.images_json
@@ -1834,7 +1898,8 @@ export class KanbanService {
       author_name?: string
       tagged_user_ids?: string[]
       addressed_notification_id?: string
-    }
+    },
+    agentContext?: AgentContext
   ): Promise<
     | { status: 'ok'; note: BoardNote }
     | { status: Exclude<WriteResult, 'ok'> | 'invalid_card' }
@@ -1869,7 +1934,9 @@ export class KanbanService {
     const noteId = crypto.randomUUID()
     const title = input.title.trim()
     const body = input.body.trim()
-    const authorName = actor?.name ?? input.author_name?.trim() ?? 'Anonymous'
+    const authorName = agentContext?.agentName?.trim()
+      ? await this.resolveActorName(access.board.id, actor, agentContext)
+      : (actor?.name ?? input.author_name?.trim() ?? 'Anonymous')
     const taggedIds = [...new Set(input.tagged_user_ids ?? [])]
 
     await this.db.execute(
@@ -1920,6 +1987,7 @@ export class KanbanService {
     await this.logEvent({
       boardId: access.board.id,
       actor,
+      actorName: authorName,
       entityType: 'note',
       entityId: noteId,
       action: 'created',
@@ -1964,7 +2032,8 @@ export class KanbanService {
       body?: string
       card_id?: string | null
       tagged_user_ids?: string[]
-    }
+    },
+    agentContext?: AgentContext
   ): Promise<
     | { status: 'ok'; note: BoardNote }
     | { status: Exclude<WriteResult, 'ok'> | 'invalid_card' | 'note_not_found' }
@@ -2073,6 +2142,7 @@ export class KanbanService {
     await this.logEvent({
       boardId: access.board.id,
       actor,
+      agentContext,
       entityType: 'note',
       entityId: noteId,
       action: 'updated',
@@ -2111,7 +2181,8 @@ export class KanbanService {
     boardId: string,
     noteId: string,
     actor: User | null,
-    passwordAttempt: string = ''
+    passwordAttempt: string = '',
+    agentContext?: AgentContext
   ): Promise<WriteResult> {
     const access = await this.resolveAccess(boardId, actor, passwordAttempt, 'write')
     if (!access.ok) return access.status
@@ -2148,6 +2219,7 @@ export class KanbanService {
     await this.logEvent({
       boardId: access.board.id,
       actor,
+      agentContext,
       entityType: 'note',
       entityId: noteId,
       action: 'deleted',

@@ -799,6 +799,11 @@ export function createApp(options: CreateAppOptions): Hono {
     const driver = options.getDriver(c)
     const actor = await resolveActor(c, new AuthService(driver))
     const kanban = new KanbanService(driver)
+    const headerAgentName = c.req.header('x-agent-name')?.trim() || null
+    const headerOwnerName = c.req.header('x-agent-owner')?.trim() || null
+    const agentContext = headerAgentName
+      ? { agentName: headerAgentName, ownerName: headerOwnerName }
+      : undefined
 
     switch (rpc) {
       case 'board_create': {
@@ -814,7 +819,7 @@ export function createApp(options: CreateAppOptions): Hono {
       case 'board_save_cards': {
         const parsed = rpcSchemas.board_save_cards.safeParse(json.body)
         if (!parsed.success) return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
-        const data = await kanban.boardSaveCards(parsed.data, actor)
+        const data = await kanban.boardSaveCards(parsed.data, actor, agentContext)
         if (data === 'ok') {
           emitBoardMutated(c, {
             boardId: parsed.data.board_id_param,
@@ -827,7 +832,7 @@ export function createApp(options: CreateAppOptions): Hono {
       case 'board_save_columns': {
         const parsed = rpcSchemas.board_save_columns.safeParse(json.body)
         if (!parsed.success) return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
-        const data = await kanban.boardSaveColumns(parsed.data, actor)
+        const data = await kanban.boardSaveColumns(parsed.data, actor, agentContext)
         if (data === 'ok') {
           emitBoardMutated(c, {
             boardId: parsed.data.board_id_param,
@@ -840,7 +845,7 @@ export function createApp(options: CreateAppOptions): Hono {
       case 'board_rename': {
         const parsed = rpcSchemas.board_rename.safeParse(json.body)
         if (!parsed.success) return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
-        const data = await kanban.boardRename(parsed.data, actor)
+        const data = await kanban.boardRename(parsed.data, actor, agentContext)
         if (data === 'ok') {
           emitBoardMutated(c, {
             boardId: parsed.data.board_id_param,
@@ -853,7 +858,7 @@ export function createApp(options: CreateAppOptions): Hono {
       case 'board_delete': {
         const parsed = rpcSchemas.board_delete.safeParse(json.body)
         if (!parsed.success) return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
-        const data = await kanban.boardDelete(parsed.data, actor)
+        const data = await kanban.boardDelete(parsed.data, actor, agentContext)
         if (data === 'ok') {
           emitBoardMutated(c, {
             boardId: parsed.data.board_id_param,
@@ -881,7 +886,7 @@ export function createApp(options: CreateAppOptions): Hono {
       case 'board_duplicate': {
         const parsed = rpcSchemas.board_duplicate.safeParse(json.body)
         if (!parsed.success) return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
-        return c.json({ data: await kanban.boardDuplicate(parsed.data, actor) })
+        return c.json({ data: await kanban.boardDuplicate(parsed.data, actor, agentContext) })
       }
       case 'board_brief': {
         const parsed = rpcSchemas.board_brief.safeParse(json.body)
@@ -891,7 +896,7 @@ export function createApp(options: CreateAppOptions): Hono {
       case 'board_set_brief': {
         const parsed = rpcSchemas.board_set_brief.safeParse(json.body)
         if (!parsed.success) return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
-        const data = await kanban.boardSetBrief(parsed.data, actor)
+        const data = await kanban.boardSetBrief(parsed.data, actor, agentContext)
         if (data === 'ok') {
           emitBoardMutated(c, {
             boardId: parsed.data.board_id_param,
@@ -987,8 +992,14 @@ export function createApp(options: CreateAppOptions): Hono {
     const kanban = new KanbanService(driver)
     const env = envOf(c)
     const baseUrl = env.APP_BASE_URL || new URL(c.req.url).origin
+    const headerAgentName = c.req.header('x-agent-name')?.trim() || null
+    const headerOwnerName = c.req.header('x-agent-owner')?.trim() || null
+    const agentContext = {
+      agentName: headerAgentName || 'MCP',
+      ownerName: headerOwnerName,
+    }
 
-    const server = createMcpServer(kanban, actor, baseUrl)
+    const server = createMcpServer(kanban, actor, baseUrl, agentContext)
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,

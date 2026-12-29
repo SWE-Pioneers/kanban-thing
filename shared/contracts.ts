@@ -107,6 +107,7 @@ export interface CardImage {
 
 export interface Card {
   id: string
+  task_number?: number | null
   title: string
   description: string | null
   color: string | null

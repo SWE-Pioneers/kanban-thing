@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import type { Card, Column, User, WriteResult } from '../../shared/contracts'
-import type { KanbanService } from '../services/kanban'
+import type { AgentContext, KanbanService } from '../services/kanban'
 
 const DEFAULT_COLUMNS = ['To Do', 'In Progress', 'Done']
 
@@ -42,6 +42,7 @@ export function parseBoardId(value: string): string | null {
 function publicCard(card: Card) {
   return {
     id: card.id,
+    task_number: card.task_number ?? null,
     column_id: card.column_id,
     title: card.title,
     description: card.description ?? null,
@@ -119,6 +120,12 @@ const dueDateInput = z
 
 const colorInput = z.string().regex(/^#[0-9a-f]{6}$/i, 'color must be a #rrggbb hex colour')
 const limitInput = z.number().int().min(1).max(200)
+const agentNameInput = z
+  .string()
+  .trim()
+  .min(1)
+  .max(60)
+  .describe('Optional agent identifier (e.g. Antigravity, Claude, CLI) for attribution.')
 
 const boardArgs = { board_id: boardIdInput, password: passwordInput.optional() }
 
@@ -189,8 +196,16 @@ function writtenOrThrow(write: WriteResult): void {
 export function createMcpServer(
   kanban: KanbanService,
   actor: User | null = null,
-  baseUrl: string = 'http://localhost:8787'
+  baseUrl: string = 'http://localhost:8787',
+  agentContext?: AgentContext
 ): McpServer {
+  const resolveToolAgentContext = (agentName?: string): AgentContext | undefined => {
+    const trimmed = agentName?.trim()
+    if (trimmed) {
+      return { agentName: trimmed, ownerName: agentContext?.ownerName ?? null }
+    }
+    return agentContext
+  }
   const server = new McpServer(
     { name: 'kanbanthing', version: '1.0.0' },
     {
@@ -360,6 +375,7 @@ export function createMcpServer(
         description: cardDescriptionInput.optional(),
         due_date: dueDateInput.optional().describe('Due day as YYYY-MM-DD.'),
         color: colorInput.optional().describe('Card colour as #rrggbb.'),
+        agent_name: agentNameInput.optional(),
       },
       annotations: {
         title: 'Create a card',
@@ -369,7 +385,7 @@ export function createMcpServer(
         openWorldHint: false,
       },
     },
-    safeTool(async ({ title, column, description, due_date, color, ...args }) => {
+    safeTool(async ({ title, column, description, due_date, color, agent_name, ...args }) => {
       const board = await loadBoard(args)
       const target = columnOrThrow(board.columns, column ?? 'Backlog')
 
@@ -391,7 +407,8 @@ export function createMcpServer(
             cards_param: [card],
             delete_ids: [],
           },
-          actor
+          actor,
+          resolveToolAgentContext(agent_name)
         )
       )
 
@@ -408,6 +425,7 @@ export function createMcpServer(
         ...boardArgs,
         card_id: cardIdInput.describe('Card id from list_cards.'),
         column: columnRefInput.describe('Destination column name or id.'),
+        agent_name: agentNameInput.optional(),
       },
       annotations: {
         title: 'Move a card',
@@ -417,7 +435,7 @@ export function createMcpServer(
         openWorldHint: false,
       },
     },
-    safeTool(async ({ card_id, column, ...args }) => {
+    safeTool(async ({ card_id, column, agent_name, ...args }) => {
       const board = await loadBoard(args)
       const card = cardOrThrow(board.cards, card_id)
       const target = columnOrThrow(board.columns, column)
@@ -439,7 +457,8 @@ export function createMcpServer(
             cards_param: [moved],
             delete_ids: [],
           },
-          actor
+          actor,
+          resolveToolAgentContext(agent_name)
         )
       )
 
@@ -460,6 +479,7 @@ export function createMcpServer(
         description: cardDescriptionInput.nullable().optional(),
         due_date: dueDateInput.nullable().optional().describe('Due day as YYYY-MM-DD, or null.'),
         color: colorInput.nullable().optional().describe('Card colour as #rrggbb, or null.'),
+        agent_name: agentNameInput.optional(),
       },
       annotations: {
         title: 'Update a card',
@@ -469,7 +489,7 @@ export function createMcpServer(
         openWorldHint: false,
       },
     },
-    safeTool(async ({ card_id, title, description, due_date, color, ...args }) => {
+    safeTool(async ({ card_id, title, description, due_date, color, agent_name, ...args }) => {
       const edits = { title, description, due_date, color }
       if (Object.values(edits).every((value) => value === undefined)) {
         throw new McpUserError('Pass at least one of title, description, due_date or color.')
@@ -493,7 +513,8 @@ export function createMcpServer(
             cards_param: [updated],
             delete_ids: [],
           },
-          actor
+          actor,
+          resolveToolAgentContext(agent_name)
         )
       )
 
@@ -506,7 +527,11 @@ export function createMcpServer(
     {
       title: 'Delete a card',
       description: 'Permanently delete a card from a board. This cannot be undone.',
-      inputSchema: { ...boardArgs, card_id: cardIdInput.describe('Card id from list_cards.') },
+      inputSchema: {
+        ...boardArgs,
+        card_id: cardIdInput.describe('Card id from list_cards.'),
+        agent_name: agentNameInput.optional(),
+      },
       annotations: {
         title: 'Delete a card',
         readOnlyHint: false,
@@ -515,7 +540,7 @@ export function createMcpServer(
         openWorldHint: false,
       },
     },
-    safeTool(async ({ card_id, ...args }) => {
+    safeTool(async ({ card_id, agent_name, ...args }) => {
       const board = await loadBoard(args)
       const card = cardOrThrow(board.cards, card_id)
 
@@ -527,7 +552,8 @@ export function createMcpServer(
             cards_param: [],
             delete_ids: [card.id],
           },
-          actor
+          actor,
+          resolveToolAgentContext(agent_name)
         )
       )
 

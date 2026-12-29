@@ -189,6 +189,7 @@ describe('Database migrations & dual-dialect SQL parity', () => {
       '0002_team_features.sql',
       '0003_card_creator.sql',
       '0004_rbac_abac.sql',
+      '0005_task_numbers.sql',
     ])
     expect(second).toEqual([])
 
@@ -215,6 +216,7 @@ describe('Database migrations & dual-dialect SQL parity', () => {
         'images_json',
         'created_by_id',
         'created_by_name',
+        'task_number',
       ])
     )
 
