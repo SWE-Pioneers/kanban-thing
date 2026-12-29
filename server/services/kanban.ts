@@ -1,34 +1,39 @@
-import type {
-  BoardBriefResult,
-  BoardDuplicateResult,
-  BoardEvent,
-  BoardEventAction,
-  BoardEventEntityType,
-  BoardMember,
-  BoardNote,
-  BoardNotification,
-  BoardRead,
-  BoardRole,
-  BoardSharedRead,
-  BoardSummaryResult,
-  BoardSwitcherItem,
-  BoardViewTokenResult,
-  BoardVisibility,
-  Card,
-  CardAssignee,
-  CardHistory,
-  CardImage,
-  CardLink,
-  CardRowInput,
-  Column,
-  ColumnRowInput,
-  DirectoryUser,
-  MyBoardSummary,
-  User,
-  WriteResult,
+import {
+  BOARD_ACTIONS,
+  type BoardAction,
+  type BoardBriefResult,
+  type BoardDuplicateResult,
+  type BoardEvent,
+  type BoardEventAction,
+  type BoardEventEntityType,
+  type BoardMember,
+  type BoardNote,
+  type BoardNotification,
+  type BoardRead,
+  type BoardRole,
+  type BoardSharedRead,
+  type BoardSummaryResult,
+  type BoardSwitcherItem,
+  type BoardViewTokenResult,
+  type BoardVisibility,
+  type Card,
+  type CardAssignee,
+  type CardHistory,
+  type CardImage,
+  type CardLink,
+  type CardRowInput,
+  type Column,
+  type ColumnRowInput,
+  type DirectoryUser,
+  type EffectiveBoardPermissions,
+  type MyBoardSummary,
+  type RoleActionPolicy,
+  type User,
+  type WriteResult,
 } from '../../shared/contracts'
 import type { SqlDriver } from '../db/sql-driver'
 import { hashPassword, verifyPassword } from '../security/crypto'
+import { buildEffectivePermissions, evaluateAbac, mergePolicies } from './rbac'
 
 interface BoardRow {
   id: string
@@ -197,17 +202,10 @@ export class KanbanService {
       if (memberRole === 'owner') {
         return { ok: true, board, role: 'owner' }
       }
-      if (memberRole === 'editor') {
-        if (level === 'read' || level === 'write') {
-          return { ok: true, board, role: 'editor' }
-        }
+      if (level === 'admin') {
         return { ok: false, status: 'forbidden' }
       }
-      // viewer
-      if (level === 'read') {
-        return { ok: true, board, role: 'viewer' }
-      }
-      return { ok: false, status: 'forbidden' }
+      return { ok: true, board, role: memberRole }
     }
 
     // Non-member access
@@ -233,6 +231,50 @@ export class KanbanService {
     }
 
     return { ok: true, board, role: null }
+  }
+
+  async loadBoardPolicies(boardId: string): Promise<RoleActionPolicy[]> {
+    const rows = await this.db.query<{
+      role: 'editor' | 'viewer'
+      action: string
+      allowed: number | boolean
+      own_only: number | boolean
+      assigned_only: number | boolean
+      allowed_columns_json: string
+    }>(
+      `SELECT role, action, allowed, own_only, assigned_only, allowed_columns_json
+       FROM board_role_policies
+       WHERE board_id = ?`,
+      [boardId]
+    )
+
+    const validActions = new Set<string>(BOARD_ACTIONS)
+    const policies: RoleActionPolicy[] = []
+    for (const row of rows) {
+      if (!validActions.has(row.action)) continue
+      policies.push({
+        role: row.role,
+        action: row.action as BoardAction,
+        allowed: Boolean(row.allowed),
+        own_only: Boolean(row.own_only),
+        assigned_only: Boolean(row.assigned_only),
+        allowed_columns: parseJsonArray<string>(row.allowed_columns_json),
+      })
+    }
+    return policies
+  }
+
+  private async getEffectivePermissions(
+    board: BoardRow,
+    role: BoardRole | null
+  ): Promise<EffectiveBoardPermissions> {
+    const isUnownedLinkOrPublic =
+      board.owner_id === null && (board.visibility === 'link' || board.visibility === 'public')
+    if (role === 'owner' || isUnownedLinkOrPublic || role === null) {
+      return buildEffectivePermissions(role, [], isUnownedLinkOrPublic)
+    }
+    const stored = await this.loadBoardPolicies(board.id)
+    return buildEffectivePermissions(role, stored, false)
   }
 
   async canReadBoardForRealtime(
@@ -394,6 +436,11 @@ export class KanbanService {
     }
 
     const { board, role } = access
+    const permissions = await this.getEffectivePermissions(board, role)
+    if (!evaluateAbac(permissions['board:read'], { actorId: actor?.id ?? null })) {
+      return { status: 'forbidden' }
+    }
+
     const columns = await this.db.query<Column>(
       `SELECT id, board_id, name, position, created_at
        FROM columns
@@ -457,6 +504,7 @@ export class KanbanService {
       cards,
       card_history: cardHistory,
       ...(params.include_history ? { events } : {}),
+      permissions,
     }
   }
 
@@ -479,6 +527,8 @@ export class KanbanService {
 
     const boardId = access.board.id
     const now = new Date().toISOString()
+    const actorId = actor?.id ?? null
+    const permissions = await this.getEffectivePermissions(access.board, access.role)
 
     const boardColumns = await this.db.query<{ id: string; name: string }>(
       'SELECT id, name FROM columns WHERE board_id = ?',
@@ -518,8 +568,86 @@ export class KanbanService {
       }
     }
 
-    // Deletions scoped strictly to this board
+    // ABAC pre-flight check for all deletions, inserts, and updates
     const deleteIds = params.delete_ids ?? []
+    for (const deleteId of deleteIds) {
+      const existing = existingMap.get(deleteId)
+      if (!existing) continue
+      const existingAssignees = parseJsonArray<CardAssignee>(existing.assignees_json).map(
+        (a) => a.user_id
+      )
+      if (
+        !evaluateAbac(permissions['card:delete'], {
+          actorId,
+          resourceOwnerId: existing.created_by_id,
+          assigneeIds: existingAssignees,
+          columnId: existing.column_id,
+        })
+      ) {
+        return 'forbidden'
+      }
+    }
+
+    for (const card of incomingCards) {
+      const existing = existingMap.get(card.id)
+      if (!existing) {
+        if (
+          !evaluateAbac(permissions['card:create'], {
+            actorId,
+            columnId: card.column_id,
+          })
+        ) {
+          return 'forbidden'
+        }
+      } else {
+        const existingAssignees = parseJsonArray<CardAssignee>(existing.assignees_json)
+        const existingAssigneeIds = existingAssignees.map((a) => a.user_id)
+        const movedColumn = existing.column_id !== card.column_id
+        const positionChanged = existing.position !== card.position
+
+        const prevLinks = parseJsonArray<CardLink>(existing.links_json)
+        const prevImages = parseJsonArray<CardImage>(existing.images_json)
+        const nonPositionChanged =
+          existing.title !== card.title ||
+          (existing.description ?? null) !== (card.description ?? null) ||
+          (existing.color ?? null) !== (card.color ?? null) ||
+          (existing.due_date ?? null) !== (card.due_date ?? null) ||
+          (card.assignees !== undefined &&
+            JSON.stringify(existingAssignees) !== JSON.stringify(card.assignees)) ||
+          (card.links !== undefined &&
+            JSON.stringify(prevLinks) !== JSON.stringify(card.links)) ||
+          (card.images !== undefined &&
+            JSON.stringify(prevImages) !== JSON.stringify(card.images))
+
+        if (movedColumn || positionChanged) {
+          if (
+            !evaluateAbac(permissions['card:move'], {
+              actorId,
+              resourceOwnerId: existing.created_by_id,
+              assigneeIds: existingAssigneeIds,
+              columnId: existing.column_id,
+            })
+          ) {
+            return 'forbidden'
+          }
+        }
+
+        if (nonPositionChanged) {
+          if (
+            !evaluateAbac(permissions['card:edit'], {
+              actorId,
+              resourceOwnerId: existing.created_by_id,
+              assigneeIds: existingAssigneeIds,
+              columnId: existing.column_id,
+            })
+          ) {
+            return 'forbidden'
+          }
+        }
+      }
+    }
+
+    // Deletions scoped strictly to this board
     for (const deleteId of deleteIds) {
       const existing = existingMap.get(deleteId)
       if (!existing) continue
@@ -761,6 +889,8 @@ export class KanbanService {
 
     const boardId = access.board.id
     const now = new Date().toISOString()
+    const actorId = actor?.id ?? null
+    const permissions = await this.getEffectivePermissions(access.board, access.role)
 
     const existingCols = await this.db.query<Column>(
       'SELECT id, board_id, name, position, created_at FROM columns WHERE board_id = ?',
@@ -781,7 +911,39 @@ export class KanbanService {
       }
     }
 
+    // ABAC pre-flight check for all column deletions, inserts, and updates
     const deleteIds = params.delete_ids ?? []
+    for (const deleteId of deleteIds) {
+      const existing = existingMap.get(deleteId)
+      if (!existing) continue
+      if (
+        !evaluateAbac(permissions['column:delete'], {
+          actorId,
+          columnId: deleteId,
+        })
+      ) {
+        return 'forbidden'
+      }
+    }
+
+    for (const col of incomingCols) {
+      const existing = existingMap.get(col.id)
+      if (!existing) {
+        if (!evaluateAbac(permissions['column:create'], { actorId })) {
+          return 'forbidden'
+        }
+      } else if (existing.name !== col.name || existing.position !== col.position) {
+        if (
+          !evaluateAbac(permissions['column:edit'], {
+            actorId,
+            columnId: col.id,
+          })
+        ) {
+          return 'forbidden'
+        }
+      }
+    }
+
     for (const deleteId of deleteIds) {
       const existing = existingMap.get(deleteId)
       if (!existing) continue
@@ -852,6 +1014,11 @@ export class KanbanService {
     )
     if (!access.ok) return access.status
 
+    const permissions = await this.getEffectivePermissions(access.board, access.role)
+    if (!evaluateAbac(permissions['board:manage'], { actorId: actor?.id ?? null })) {
+      return 'forbidden'
+    }
+
     const now = new Date().toISOString()
     const trimmed = params.new_name.trim() || 'Untitled Board'
 
@@ -887,6 +1054,11 @@ export class KanbanService {
     )
     if (!access.ok) return access.status
 
+    const permissions = await this.getEffectivePermissions(access.board, access.role)
+    if (!evaluateAbac(permissions['board:manage'], { actorId: actor?.id ?? null })) {
+      return 'forbidden'
+    }
+
     await this.db.execute('DELETE FROM boards WHERE id = ?', [access.board.id])
     return 'ok'
   }
@@ -902,6 +1074,11 @@ export class KanbanService {
       'password_change'
     )
     if (!access.ok) return access.status
+
+    const permissions = await this.getEffectivePermissions(access.board, access.role)
+    if (!evaluateAbac(permissions['board:manage'], { actorId: actor?.id ?? null })) {
+      return 'forbidden'
+    }
 
     const now = new Date().toISOString()
     const newHash =
@@ -1096,6 +1273,11 @@ export class KanbanService {
     )
     if (!access.ok) return access.status
 
+    const permissions = await this.getEffectivePermissions(access.board, access.role)
+    if (!evaluateAbac(permissions['board:brief_edit'], { actorId: actor?.id ?? null })) {
+      return 'forbidden'
+    }
+
     const now = new Date().toISOString()
     const cleaned = (params.brief_param ?? '').slice(0, 4000).trim() || null
 
@@ -1207,6 +1389,11 @@ export class KanbanService {
     )
     if (!access.ok) return { status: access.status }
 
+    const permissions = await this.getEffectivePermissions(access.board, access.role)
+    if (!evaluateAbac(permissions['share:manage'], { actorId: actor?.id ?? null })) {
+      return { status: 'forbidden' }
+    }
+
     if (access.board.view_token) {
       return { status: 'ok', view_token: access.board.view_token }
     }
@@ -1233,6 +1420,11 @@ export class KanbanService {
       'write'
     )
     if (!access.ok) return access.status
+
+    const permissions = await this.getEffectivePermissions(access.board, access.role)
+    if (!evaluateAbac(permissions['share:manage'], { actorId: actor?.id ?? null })) {
+      return 'forbidden'
+    }
 
     const now = new Date().toISOString()
     await this.db.execute('UPDATE boards SET view_token = NULL, updated_at = ? WHERE id = ?', [
@@ -1650,6 +1842,11 @@ export class KanbanService {
     const access = await this.resolveAccess(boardId, actor, passwordAttempt, 'write')
     if (!access.ok) return { status: access.status }
 
+    const permissions = await this.getEffectivePermissions(access.board, access.role)
+    if (!evaluateAbac(permissions['note:create'], { actorId: actor?.id ?? null })) {
+      return { status: 'forbidden' }
+    }
+
     let cardId: string | null = null
     let cardTitle: string | null = null
 
@@ -1790,13 +1987,14 @@ export class KanbanService {
       return { status: 'note_not_found' }
     }
 
-    if (access.board.owner_id !== null) {
-      const isOwner = access.role === 'owner'
-      const isAuthor =
-        actor !== null && existing.author_id !== null && existing.author_id === actor.id
-      if (!isOwner && !isAuthor) {
-        return { status: 'forbidden' }
-      }
+    const permissions = await this.getEffectivePermissions(access.board, access.role)
+    if (
+      !evaluateAbac(permissions['note:edit'], {
+        actorId: actor?.id ?? null,
+        resourceOwnerId: existing.author_id,
+      })
+    ) {
+      return { status: 'forbidden' }
     }
 
     let nextCardId = existing.card_id ?? null
@@ -1931,13 +2129,14 @@ export class KanbanService {
       return 'not_found'
     }
 
-    if (access.board.owner_id !== null) {
-      const isOwner = access.role === 'owner'
-      const isAuthor =
-        actor !== null && existing.author_id !== null && existing.author_id === actor.id
-      if (!isOwner && !isAuthor) {
-        return 'forbidden'
-      }
+    const permissions = await this.getEffectivePermissions(access.board, access.role)
+    if (
+      !evaluateAbac(permissions['note:delete'], {
+        actorId: actor?.id ?? null,
+        resourceOwnerId: existing.author_id,
+      })
+    ) {
+      return 'forbidden'
     }
 
     const now = new Date().toISOString()
@@ -2197,6 +2396,79 @@ export class KanbanService {
     const events: BoardEvent[] = slice.map(mapBoardEventRow)
 
     return { status: 'ok', events, hasMore }
+  }
+
+  async getBoardPolicies(
+    boardId: string,
+    user: User
+  ): Promise<
+    | { status: 'ok'; policies: RoleActionPolicy[]; columns: Column[] }
+    | { status: 'not_found' | 'forbidden' }
+  > {
+    const access = await this.resolveAccess(boardId, user, '', 'admin')
+    if (!access.ok) {
+      return { status: access.status === 'not_found' ? 'not_found' : 'forbidden' }
+    }
+
+    const stored = await this.loadBoardPolicies(access.board.id)
+    const policies = mergePolicies(stored)
+    const columns = await this.db.query<Column>(
+      `SELECT id, board_id, name, position, created_at
+       FROM columns
+       WHERE board_id = ?
+       ORDER BY position ASC, created_at ASC`,
+      [access.board.id]
+    )
+
+    return { status: 'ok', policies, columns }
+  }
+
+  async updateBoardPolicies(
+    boardId: string,
+    user: User,
+    policies: RoleActionPolicy[]
+  ): Promise<WriteResult> {
+    const access = await this.resolveAccess(boardId, user, '', 'admin')
+    if (!access.ok) return access.status
+
+    const now = new Date().toISOString()
+    for (const policy of policies) {
+      await this.db.execute(
+        `INSERT INTO board_role_policies
+          (board_id, role, action, allowed, own_only, assigned_only, allowed_columns_json, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (board_id, role, action) DO UPDATE SET
+           allowed = excluded.allowed,
+           own_only = excluded.own_only,
+           assigned_only = excluded.assigned_only,
+           allowed_columns_json = excluded.allowed_columns_json,
+           updated_at = excluded.updated_at`,
+        [
+          access.board.id,
+          policy.role,
+          policy.action,
+          policy.allowed ? 1 : 0,
+          policy.own_only ? 1 : 0,
+          policy.assigned_only ? 1 : 0,
+          JSON.stringify(policy.allowed_columns ?? []),
+          now,
+        ]
+      )
+    }
+
+    await this.logEvent({
+      boardId: access.board.id,
+      actor: user,
+      entityType: 'board',
+      entityId: access.board.id,
+      action: 'updated',
+      summary: 'Updated role permissions matrix',
+      diff: { policies_updated: policies.length },
+      createdAt: now,
+    })
+
+    await this.db.execute('UPDATE boards SET updated_at = ? WHERE id = ?', [now, access.board.id])
+    return 'ok'
   }
 
   async getGlobalStats(): Promise<{

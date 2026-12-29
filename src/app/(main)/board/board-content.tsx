@@ -85,14 +85,28 @@ import {
 import { useBoardAuth } from '@/hooks/use-board-auth'
 import { useBoardRealtime } from '@/hooks/use-board-realtime'
 import { useDocumentTitle } from '@/hooks/use-document-title'
-import type { BoardRole, BoardVisibility, Card, Column, DirectoryUser } from '@/types'
+import { createBoardPermissionHelpers } from '@/lib/board-permissions'
+import type {
+  BoardRole,
+  BoardVisibility,
+  Card,
+  Column,
+  DirectoryUser,
+  EffectiveBoardPermissions,
+} from '@/types'
 
 const fetchBoard = async (client: ApiClient, boardId: string) => {
   const payload = await readBoard(client, boardId)
   if (payload.status !== 'ok') return payload.status
 
   const { backlog, columns } = splitBacklog(payload.columns)
-  return { board: payload.board, backlog, columns, cards: payload.cards }
+  return {
+    board: payload.board,
+    backlog,
+    columns,
+    cards: payload.cards,
+    permissions: payload.permissions,
+  }
 }
 
 function BoardSkeleton() {
@@ -167,6 +181,7 @@ function EditableBoard() {
   const [ownerId, setOwnerId] = useState<string | null>(null)
   const [visibility, setVisibility] = useState<BoardVisibility>('link')
   const [role, setRole] = useState<BoardRole | null>(null)
+  const [permissions, setPermissions] = useState<EffectiveBoardPermissions | undefined>(undefined)
   const [isLoading, setIsLoading] = useState(true)
   const [boardNotFound, setBoardNotFound] = useState(false)
   const [boardForbidden, setBoardForbidden] = useState(false)
@@ -190,6 +205,10 @@ function EditableBoard() {
   const pendingFocusAfterDelete = useRef<DeletionFocusTarget | null>(null)
 
   const isViewer = role === 'viewer'
+  const perms = useMemo(
+    () => createBoardPermissionHelpers(permissions, role, user?.id ?? null, ownerId),
+    [permissions, role, user?.id, ownerId]
+  )
 
   useDocumentTitle(boardName ? `${boardName} | KanbanThing` : 'Board | KanbanThing')
 
@@ -252,6 +271,7 @@ function EditableBoard() {
     setOwnerId(board.board.owner_id ?? null)
     setVisibility(board.board.visibility ?? 'link')
     setRole(board.board.role ?? null)
+    setPermissions(board.permissions)
     setBacklogColumn(board.backlog)
     setColumns(board.columns)
     setCards(board.cards)
@@ -314,6 +334,7 @@ function EditableBoard() {
       setOwnerId(board.board.owner_id ?? null)
       setVisibility(board.board.visibility ?? 'link')
       setRole(board.board.role ?? null)
+      setPermissions(board.permissions)
       setBacklogColumn(board.backlog)
       setColumns(board.columns)
       setCards(board.cards)
@@ -773,14 +794,17 @@ function EditableBoard() {
   const cardActions = {
     readOnly: isViewer,
     moveTargets,
+    canEditCard: perms.canEditCard,
+    canMoveCard: perms.canMoveCard,
+    canDeleteCard: perms.canDeleteCard,
     onOpenCard: (card: Card) => setDetailCardId(card.id),
     onEditCard: openCardEditor,
     onDeleteCard: (card: Card) => {
-      if (!isViewer) setDeletingCard(card)
+      if (!isViewer && perms.canDeleteCard(card)) setDeletingCard(card)
     },
     onMoveCard: moveCardToColumn,
     onAddCard: (columnId: string) => {
-      if (!isViewer) setCardEditor({ columnId })
+      if (!isViewer && perms.canCreateCards) setCardEditor({ columnId })
     },
   }
 
@@ -797,6 +821,7 @@ function EditableBoard() {
         ownerId={ownerId}
         visibility={visibility}
         role={role}
+        permissions={permissions}
         onAccessUpdated={(patch) => {
           if (patch.ownerId !== undefined) setOwnerId(patch.ownerId)
           if (patch.visibility !== undefined) setVisibility(patch.visibility)
@@ -837,7 +862,7 @@ function EditableBoard() {
         />
       )}
 
-      <BoardBrief boardId={boardId} readOnly={isViewer} />
+      <BoardBrief boardId={boardId} readOnly={isViewer || !perms.canEditBrief} />
 
       {errorMessage && (
         <div className="px-3 pb-2">
@@ -871,6 +896,7 @@ function EditableBoard() {
                 columnId={backlogColumn.id}
                 cards={cardsIn(filteredCards, backlogColumn.id)}
                 emptyLabel={hasActiveCardFilters ? 'No matching cards' : 'Nothing queued'}
+                canAddCard={perms.canCreateCards}
                 {...cardActions}
               />
             )}
@@ -878,9 +904,17 @@ function EditableBoard() {
               columns={columns}
               cards={filteredCards}
               emptyLabel={hasActiveCardFilters ? 'No matching cards' : 'No cards'}
-              onAddColumn={() => !isViewer && setColumnEditor({})}
-              onRenameColumn={(column) => !isViewer && setColumnEditor({ column })}
-              onDeleteColumn={(column) => !isViewer && setDeletingColumn(column)}
+              canAddCard={perms.canCreateCards}
+              canAddColumn={perms.canCreateColumns}
+              canEditColumn={perms.canEditColumns}
+              canDeleteColumn={perms.canDeleteColumns}
+              onAddColumn={() => !isViewer && perms.canCreateColumns && setColumnEditor({})}
+              onRenameColumn={(column) =>
+                !isViewer && perms.canEditColumns && setColumnEditor({ column })
+              }
+              onDeleteColumn={(column) =>
+                !isViewer && perms.canDeleteColumns && setDeletingColumn(column)
+              }
               {...cardActions}
             />
           </HorizontalScrollArea>
@@ -928,6 +962,9 @@ function EditableBoard() {
             columns={allColumns}
             teamMembers={teamMembers}
             readOnly={isViewer}
+            canCreateNotes={perms.canCreateNotes}
+            canEditNote={perms.canEditNote}
+            canDeleteNote={perms.canDeleteNote}
             isBoardOwner={role === 'owner'}
             isOwnedBoard={ownerId !== null}
             realtimeVersion={realtimeVersion}
@@ -944,7 +981,7 @@ function EditableBoard() {
         <CardDetail
           card={detailCard}
           columnName={nameOfColumn(detailCard.column_id)}
-          readOnly={isViewer}
+          readOnly={isViewer || (!perms.canEditCard(detailCard) && !perms.canDeleteCard(detailCard))}
           onClose={() => setDetailCardId(null)}
           onEdit={(card) => {
             setDetailCardId(null)

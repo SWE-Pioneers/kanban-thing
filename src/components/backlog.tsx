@@ -10,11 +10,13 @@ interface BacklogProps extends CardActions {
   columnId: string
   cards: Card[]
   emptyLabel: string
+  canAddCard?: boolean
   onAddCard: (columnId: string) => void
 }
 
-export default function Backlog({ columnId, cards, emptyLabel, onAddCard, ...actions }: BacklogProps) {
+export default function Backlog({ columnId, cards, emptyLabel, canAddCard, onAddCard, ...actions }: BacklogProps) {
   const { setNodeRef } = useDroppable({ id: columnId })
+  const allowAdd = !actions.readOnly && (canAddCard ?? true)
 
   return (
     <section
@@ -38,7 +40,7 @@ export default function Backlog({ columnId, cards, emptyLabel, onAddCard, ...act
 
       <CardList columnId={columnId} cards={cards} emptyLabel={emptyLabel} {...actions} />
 
-      {!actions.readOnly && (
+      {allowAdd && (
         <button
           onClick={() => onAddCard(columnId)}
           data-add-card-for={columnId}

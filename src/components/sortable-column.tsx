@@ -1,9 +1,12 @@
 'use client'
 
+import { useState } from 'react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { GripVertical, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
 import {
+  ActionSheet,
+  type ActionSheetItem,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -11,6 +14,7 @@ import {
   DropdownMenuTrigger,
   IconButton,
 } from '@/components/ui'
+import { useLongPress } from '@/hooks/use-long-press'
 import { cn } from '@/lib/utils'
 import type { Card, Column } from '@/types'
 import { CardList } from './board/card-list'
@@ -20,6 +24,9 @@ interface SortableColumnProps extends CardActions {
   column: Column
   cards: Card[]
   emptyLabel: string
+  canAddCard?: boolean
+  canEditColumn?: boolean
+  canDeleteColumn?: boolean
   onAddCard: (columnId: string) => void
   onRenameColumn: (column: Column) => void
   onDeleteColumn: (column: Column) => void
@@ -29,85 +36,157 @@ export function SortableColumn({
   column,
   cards,
   emptyLabel,
+  canAddCard,
+  canEditColumn,
+  canDeleteColumn,
   onAddCard,
   onRenameColumn,
   onDeleteColumn,
   ...actions
 }: SortableColumnProps) {
   const readOnly = Boolean(actions.readOnly)
+  const allowAdd = !readOnly && (canAddCard ?? true)
+  const allowEdit = !readOnly && (canEditColumn ?? true)
+  const allowDelete = !readOnly && (canDeleteColumn ?? true)
+  const hasAnyColumnAction = allowAdd || allowEdit || allowDelete
+
+  const [sheetOpen, setSheetOpen] = useState(false)
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
-    useSortable({ id: column.id, data: { type: 'column' }, disabled: readOnly })
+    useSortable({ id: column.id, data: { type: 'column' }, disabled: !allowEdit })
+
+  const longPressHandlers = useLongPress({
+    onLongPress: () => setSheetOpen(true),
+    disabled: !hasAnyColumnAction,
+  })
+
+  const sheetItems: ActionSheetItem[] = [
+    ...(allowAdd
+      ? [
+          {
+            label: 'Add card',
+            icon: <Plus className="size-4" />,
+            onSelect: () => onAddCard(column.id),
+          },
+        ]
+      : []),
+    ...(allowEdit
+      ? [
+          {
+            label: 'Rename column',
+            icon: <Pencil className="size-4" />,
+            onSelect: () => onRenameColumn(column),
+          },
+        ]
+      : []),
+    ...(allowDelete
+      ? [
+          {
+            label: 'Delete column',
+            icon: <Trash2 className="size-4" />,
+            destructive: true,
+            onSelect: () => onDeleteColumn(column),
+          },
+        ]
+      : []),
+  ]
 
   return (
-    <section
-      ref={setNodeRef}
-      style={{ transform: CSS.Translate.toString(transform), transition }}
-      aria-label={column.name}
-      data-column
-      data-column-id={column.id}
-      data-column-sortable
-      className={cn(
-        'relative flex min-w-0 w-column shrink-0 flex-col rounded-panel border border-subtle bg-surface',
-        isDragging && 'z-10'
-      )}
-    >
-      <header data-column-head className="flex items-center gap-2 px-2 py-2">
-        {!readOnly && (
-          <IconButton
-            ref={setActivatorNodeRef}
-            label={`Reorder ${column.name}`}
-            size="sm"
-            icon={<GripVertical />}
-            className="-ml-1 cursor-grab active:cursor-grabbing"
-            {...attributes}
-            {...listeners}
-          />
+    <>
+      <section
+        ref={setNodeRef}
+        style={{ transform: CSS.Translate.toString(transform), transition }}
+        aria-label={column.name}
+        data-column
+        data-column-id={column.id}
+        data-column-sortable
+        className={cn(
+          'relative flex min-w-0 w-column shrink-0 flex-col rounded-panel border border-subtle bg-surface',
+          isDragging && 'z-10'
         )}
-        <h2
-          data-column-name
-          className="min-w-0 flex-1 truncate text-xs font-medium uppercase tracking-wide text-muted"
+      >
+        <header
+          data-column-head
+          {...longPressHandlers}
+          className="flex items-center gap-2 px-2 py-2"
         >
-          {column.name}
-        </h2>
-        <span data-column-count className="font-mono text-2xs tabular-nums">
-          {cards.length}
-        </span>
-        {!readOnly && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <IconButton label={`Options for ${column.name}`} size="sm" icon={<MoreHorizontal />} />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={() => onAddCard(column.id)}>
-                <Plus />
-                Add card
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => onRenameColumn(column)}>
-                <Pencil />
-                Rename
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem destructive onSelect={() => onDeleteColumn(column)}>
-                <Trash2 />
-                Delete column
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          {allowEdit && (
+            <IconButton
+              ref={setActivatorNodeRef}
+              label={`Reorder ${column.name}`}
+              size="sm"
+              icon={<GripVertical />}
+              className="-ml-1 cursor-grab active:cursor-grabbing"
+              onTouchStart={(e) => e.stopPropagation()}
+              {...attributes}
+              {...listeners}
+            />
+          )}
+          <h2
+            data-column-name
+            className="min-w-0 flex-1 truncate text-xs font-medium uppercase tracking-wide text-muted"
+          >
+            {column.name}
+          </h2>
+          <span data-column-count className="font-mono text-2xs tabular-nums">
+            {cards.length}
+          </span>
+          {hasAnyColumnAction && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <IconButton
+                  label={`Options for ${column.name}`}
+                  size="sm"
+                  icon={<MoreHorizontal />}
+                  className="hidden sm:inline-flex"
+                />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {allowAdd && (
+                  <DropdownMenuItem onSelect={() => onAddCard(column.id)}>
+                    <Plus />
+                    Add card
+                  </DropdownMenuItem>
+                )}
+                {allowEdit && (
+                  <DropdownMenuItem onSelect={() => onRenameColumn(column)}>
+                    <Pencil />
+                    Rename
+                  </DropdownMenuItem>
+                )}
+                {(allowAdd || allowEdit) && allowDelete && <DropdownMenuSeparator />}
+                {allowDelete && (
+                  <DropdownMenuItem destructive onSelect={() => onDeleteColumn(column)}>
+                    <Trash2 />
+                    Delete column
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+        </header>
+
+        <CardList columnId={column.id} cards={cards} emptyLabel={emptyLabel} {...actions} />
+
+        {allowAdd && (
+          <button
+            onClick={() => onAddCard(column.id)}
+            data-add-card-for={column.id}
+            className="touch-target focus-ring m-2 mt-0 flex items-center gap-1.5 rounded-control px-2 py-1.5 text-xs text-subtle hover:bg-surface-hover hover:text-fg"
+          >
+            <Plus className="size-3.5" />
+            Add card
+          </button>
         )}
-      </header>
+      </section>
 
-      <CardList columnId={column.id} cards={cards} emptyLabel={emptyLabel} {...actions} />
-
-      {!readOnly && (
-        <button
-          onClick={() => onAddCard(column.id)}
-          data-add-card-for={column.id}
-          className="touch-target focus-ring m-2 mt-0 flex items-center gap-1.5 rounded-control px-2 py-1.5 text-xs text-subtle hover:bg-surface-hover hover:text-fg"
-        >
-          <Plus className="size-3.5" />
-          Add card
-        </button>
+      {hasAnyColumnAction && (
+        <ActionSheet
+          open={sheetOpen}
+          onClose={() => setSheetOpen(false)}
+          title={column.name}
+          items={sheetItems}
+        />
       )}
-    </section>
+    </>
   )
 }

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { BellOff, Check, ChevronDown, LibraryBig, Lock, MoreHorizontal, Plus } from 'lucide-react'
+import { BellOff, Check, ChevronDown, ExternalLink, LibraryBig, Lock, MoreHorizontal, Plus } from 'lucide-react'
 import {
+  ActionSheet,
+  type ActionSheetItem,
   Button,
   DropdownMenu,
   DropdownMenuContent,
@@ -11,6 +13,7 @@ import {
   IconButton,
 } from '@/components/ui'
 import { useAuth } from '@/contexts/auth-context'
+import { useLongPress } from '@/hooks/use-long-press'
 import { fetchSwitcherBoards, markBoardNotificationsRead } from '@/lib/api-client'
 import type { BoardSwitcherItem } from '@/types'
 
@@ -22,6 +25,74 @@ interface BoardSwitcherProps {
   onError?: (message: string) => void
 }
 
+function BoardSwitcherRow({
+  board,
+  isCurrent,
+  clearing,
+  onSelect,
+  onClear,
+  onLongPress,
+}: {
+  board: BoardSwitcherItem
+  isCurrent: boolean
+  clearing: boolean
+  onSelect: () => void
+  onClear: () => void
+  onLongPress: () => void
+}) {
+  const longPressHandlers = useLongPress({
+    onLongPress,
+    disabled: board.unread_count <= 0,
+  })
+
+  return (
+    <div {...longPressHandlers} className="flex items-center gap-0.5">
+      <DropdownMenuItem
+        onSelect={onSelect}
+        className={
+          isCurrent
+            ? 'min-w-0 flex-1 bg-surface-hover font-medium text-fg'
+            : 'min-w-0 flex-1'
+        }
+      >
+        {board.unread_count > 0 && (
+          <span
+            data-testid={`board-unread-${board.id}`}
+            className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-red-500 px-1.5 text-2xs font-bold text-white tabular-nums"
+          >
+            {board.unread_count}
+          </span>
+        )}
+        <span className="min-w-0 flex-1 truncate">{board.name}</span>
+        {board.requires_password && <Lock aria-hidden className="size-3 shrink-0 text-subtle" />}
+        {isCurrent && <Check aria-hidden className="size-3.5 shrink-0 text-accent" />}
+      </DropdownMenuItem>
+
+      {board.unread_count > 0 && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <IconButton
+              label={`Notification actions for ${board.name}`}
+              size="sm"
+              icon={<MoreHorizontal />}
+              disabled={clearing}
+              onClick={(e) => e.stopPropagation()}
+              onPointerDown={(e) => e.stopPropagation()}
+              className="hidden sm:inline-flex"
+            />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={onClear}>
+              <BellOff />
+              Clear notifications
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+    </div>
+  )
+}
+
 export function BoardSwitcher({
   currentBoardId,
   boardName,
@@ -31,9 +102,11 @@ export function BoardSwitcher({
 }: BoardSwitcherProps) {
   const navigate = useNavigate()
   const { user } = useAuth()
+  const [menuOpen, setMenuOpen] = useState(false)
   const [boards, setBoards] = useState<BoardSwitcherItem[]>([])
   const [loading, setLoading] = useState(false)
   const [clearingBoardId, setClearingBoardId] = useState<string | null>(null)
+  const [sheetBoard, setSheetBoard] = useState<BoardSwitcherItem | null>(null)
 
   const loadBoards = useCallback(async () => {
     if (!user) {
@@ -80,7 +153,13 @@ export function BoardSwitcher({
 
   return (
     <div className="min-w-0 flex-1">
-      <DropdownMenu onOpenChange={(open) => open && void loadBoards()}>
+      <DropdownMenu
+        open={menuOpen}
+        onOpenChange={(open) => {
+          setMenuOpen(open)
+          if (open) void loadBoards()
+        }}
+      >
         <DropdownMenuTrigger asChild>
           <Button
             variant="ghost"
@@ -127,57 +206,22 @@ export function BoardSwitcher({
               boards.map((board) => {
                 const isCurrent = board.id === currentBoardId
                 return (
-                  <div key={board.id} className="flex items-center gap-0.5">
-                    <DropdownMenuItem
-                      onSelect={() => {
-                        if (!isCurrent) {
-                          navigate(`/board?id=${encodeURIComponent(board.id)}`)
-                        }
-                      }}
-                      className={
-                        isCurrent
-                          ? 'min-w-0 flex-1 bg-surface-hover font-medium text-fg'
-                          : 'min-w-0 flex-1'
+                  <BoardSwitcherRow
+                    key={board.id}
+                    board={board}
+                    isCurrent={isCurrent}
+                    clearing={clearingBoardId === board.id}
+                    onSelect={() => {
+                      if (!isCurrent) {
+                        navigate(`/board?id=${encodeURIComponent(board.id)}`)
                       }
-                    >
-                      {board.unread_count > 0 && (
-                        <span
-                          data-testid={`board-unread-${board.id}`}
-                          className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-red-500 px-1.5 text-2xs font-bold text-white tabular-nums"
-                        >
-                          {board.unread_count}
-                        </span>
-                      )}
-                      <span className="min-w-0 flex-1 truncate">{board.name}</span>
-                      {board.requires_password && (
-                        <Lock aria-hidden className="size-3 shrink-0 text-subtle" />
-                      )}
-                      {isCurrent && <Check aria-hidden className="size-3.5 shrink-0 text-accent" />}
-                    </DropdownMenuItem>
-
-                    {board.unread_count > 0 && (
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <IconButton
-                            label={`Notification actions for ${board.name}`}
-                            size="sm"
-                            icon={<MoreHorizontal />}
-                            disabled={clearingBoardId === board.id}
-                            onClick={(e) => e.stopPropagation()}
-                            onPointerDown={(e) => e.stopPropagation()}
-                          />
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem
-                            onSelect={() => void handleClearBoardNotifications(board.id)}
-                          >
-                            <BellOff />
-                            Clear notifications
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    )}
-                  </div>
+                    }}
+                    onClear={() => void handleClearBoardNotifications(board.id)}
+                    onLongPress={() => {
+                      setMenuOpen(false)
+                      setSheetBoard(board)
+                    }}
+                  />
                 )
               })
             )}
@@ -199,6 +243,32 @@ export function BoardSwitcher({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+
+      {sheetBoard && (
+        <ActionSheet
+          open={sheetBoard !== null}
+          onClose={() => setSheetBoard(null)}
+          title={sheetBoard.name}
+          description={`${sheetBoard.unread_count} unread notifications`}
+          items={[
+            ...(sheetBoard.id !== currentBoardId
+              ? ([
+                  {
+                    label: 'Open board',
+                    icon: <ExternalLink className="size-4" />,
+                    onSelect: () =>
+                      navigate(`/board?id=${encodeURIComponent(sheetBoard.id)}`),
+                  },
+                ] satisfies ActionSheetItem[])
+              : []),
+            {
+              label: 'Clear notifications',
+              icon: <BellOff className="size-4" />,
+              onSelect: () => void handleClearBoardNotifications(sheetBoard.id),
+            },
+          ]}
+        />
+      )}
     </div>
   )
 }

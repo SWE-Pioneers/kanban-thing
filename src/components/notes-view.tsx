@@ -27,6 +27,9 @@ export interface NotesViewProps {
   columns: Column[]
   teamMembers: DirectoryUser[]
   readOnly?: boolean
+  canCreateNotes?: boolean
+  canEditNote?: (note: BoardNote) => boolean
+  canDeleteNote?: (note: BoardNote) => boolean
   isBoardOwner?: boolean
   isOwnedBoard?: boolean
   realtimeVersion?: number
@@ -49,6 +52,9 @@ export default function NotesView({
   columns,
   teamMembers,
   readOnly = false,
+  canCreateNotes,
+  canEditNote,
+  canDeleteNote,
   isBoardOwner = false,
   isOwnedBoard = true,
   realtimeVersion = 0,
@@ -58,6 +64,7 @@ export default function NotesView({
   onOpenCard,
   onError,
 }: NotesViewProps) {
+  const allowCreate = !readOnly && (canCreateNotes ?? true)
   const { user } = useAuth()
   const [notes, setNotes] = useState<BoardNote[]>([])
   const [loading, setLoading] = useState(true)
@@ -105,7 +112,7 @@ export default function NotesView({
   }, [loadNotes, realtimeVersion])
 
   useEffect(() => {
-    if (!initialDraft || readOnly) return
+    if (!initialDraft || !allowCreate) return
     setEditingNote(null)
     setTitle(initialDraft.title ?? '')
     setAuthorName(user?.name ?? '')
@@ -117,7 +124,7 @@ export default function NotesView({
     setFormError('')
     setComposerOpen(true)
     onDraftConsumed?.()
-  }, [initialDraft, onDraftConsumed, readOnly, user?.name])
+  }, [allowCreate, initialDraft, onDraftConsumed, user?.name])
 
   const cardById = useMemo(() => new Map(cards.map((card) => [card.id, card])), [cards])
   const columnNameById = useMemo(
@@ -326,7 +333,7 @@ export default function NotesView({
           </Button>
         )}
 
-        {!readOnly && (
+        {allowCreate && (
           <Button
             type="button"
             variant="primary"
@@ -510,7 +517,7 @@ export default function NotesView({
               ? 'Capture meeting decisions, link notes to tasks, and tag teammates to notify them.'
               : 'Adjust the task filter or Tagged me toggle to see other notes.'}
           </p>
-          {!readOnly && notes.length === 0 && (
+          {allowCreate && notes.length === 0 && (
             <Button type="button" variant="primary" size="sm" className="mt-4" onClick={openNewComposer}>
               <Plus />
               New note
@@ -530,7 +537,9 @@ export default function NotesView({
                 : note.tagged_user_ids
                     .map((id) => teamMembers.find((member) => member.user_id === id))
                     .filter((m): m is DirectoryUser => Boolean(m))
-            const canModify = canModifyNote(note)
+            const defaultModify = canModifyNote(note)
+            const allowEdit = !readOnly && (canEditNote ? canEditNote(note) : defaultModify)
+            const allowDelete = !readOnly && (canDeleteNote ? canDeleteNote(note) : defaultModify)
 
             return (
               <article
@@ -551,21 +560,25 @@ export default function NotesView({
                     </div>
                   </div>
 
-                  {canModify && (
+                  {(allowEdit || allowDelete) && (
                     <div className="flex shrink-0 items-center gap-0.5">
-                      <IconButton
-                        label={`Edit note ${note.title}`}
-                        size="sm"
-                        icon={<Pencil />}
-                        onClick={() => openEditComposer(note)}
-                      />
-                      <IconButton
-                        label={`Delete note ${note.title}`}
-                        size="sm"
-                        icon={<Trash2 />}
-                        disabled={deletingId === note.id}
-                        onClick={() => void handleDelete(note)}
-                      />
+                      {allowEdit && (
+                        <IconButton
+                          label={`Edit note ${note.title}`}
+                          size="sm"
+                          icon={<Pencil />}
+                          onClick={() => openEditComposer(note)}
+                        />
+                      )}
+                      {allowDelete && (
+                        <IconButton
+                          label={`Delete note ${note.title}`}
+                          size="sm"
+                          icon={<Trash2 />}
+                          disabled={deletingId === note.id}
+                          onClick={() => void handleDelete(note)}
+                        />
+                      )}
                     </div>
                   )}
                 </div>

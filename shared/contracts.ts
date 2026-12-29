@@ -8,6 +8,44 @@ export type BoardVisibility = 'private' | 'link' | 'public'
 export type BoardRole = 'owner' | 'editor' | 'viewer'
 export type UserRole = 'user' | 'admin'
 
+export const BOARD_ACTIONS = [
+  'board:read',
+  'board:manage',
+  'board:brief_edit',
+  'column:create',
+  'column:edit',
+  'column:delete',
+  'card:create',
+  'card:edit',
+  'card:move',
+  'card:delete',
+  'note:create',
+  'note:edit',
+  'note:delete',
+  'share:manage',
+] as const
+
+export type BoardAction = (typeof BOARD_ACTIONS)[number]
+
+export interface RoleActionPolicy {
+  role: Exclude<BoardRole, 'owner'>
+  action: BoardAction
+  allowed: boolean
+  own_only: boolean
+  assigned_only: boolean
+  allowed_columns: string[]
+}
+
+export type EffectiveBoardPermissions = Record<
+  BoardAction,
+  {
+    allowed: boolean
+    own_only: boolean
+    assigned_only: boolean
+    allowed_columns: string[]
+  }
+>
+
 export type WriteResult = 'ok' | 'wrong_password' | 'not_found' | 'forbidden'
 
 export type BoardEventEntityType = 'board' | 'column' | 'card' | 'member' | 'note'
@@ -204,6 +242,7 @@ export type BoardRead =
       cards: Card[]
       card_history: CardHistory[]
       events?: BoardEvent[]
+      permissions?: EffectiveBoardPermissions
     }
 
 export type BoardSharedRead =
@@ -328,6 +367,19 @@ export const loginSchema = z.object({
 
 export const visibilityUpdateSchema = z.object({
   visibility: z.enum(['private', 'link', 'public']),
+})
+
+export const roleActionPolicySchema = z.object({
+  role: z.enum(['editor', 'viewer']),
+  action: z.enum(BOARD_ACTIONS),
+  allowed: z.boolean(),
+  own_only: z.boolean().default(false),
+  assigned_only: z.boolean().default(false),
+  allowed_columns: z.array(uuidSchema).max(100).default([]),
+})
+
+export const updateRolePoliciesSchema = z.object({
+  policies: z.array(roleActionPolicySchema).max(100),
 })
 
 export const addMemberSchema = z.object({

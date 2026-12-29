@@ -11,6 +11,10 @@ interface KanbanBoardProps extends CardActions {
   columns: Column[]
   cards: Card[]
   emptyLabel: string
+  canAddCard?: boolean
+  canAddColumn?: boolean
+  canEditColumn?: boolean
+  canDeleteColumn?: boolean
   onAddCard: (columnId: string) => void
   onAddColumn: () => void
   onRenameColumn: (column: Column) => void
@@ -21,9 +25,11 @@ export default function KanbanBoard({
   columns,
   cards,
   emptyLabel,
+  canAddColumn,
   onAddColumn,
   ...columnProps
 }: KanbanBoardProps) {
+  const allowAddColumn = !columnProps.readOnly && (canAddColumn ?? true)
   return (
     <>
       <SortableContext
@@ -41,7 +47,7 @@ export default function KanbanBoard({
         ))}
       </SortableContext>
 
-      {!columnProps.readOnly && (
+      {allowAddColumn && (
         <button
           onClick={onAddColumn}
           className="touch-target focus-ring flex h-9 w-column shrink-0 items-center gap-1.5 rounded-panel border border-dashed border-subtle px-3 text-xs text-subtle hover:border-strong hover:text-fg"

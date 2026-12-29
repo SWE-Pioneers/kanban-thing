@@ -27,12 +27,16 @@ import {
   startOfMonth,
   startOfWeek,
 } from 'date-fns'
-import { CalendarDays, ChevronLeft, ChevronRight, MoreHorizontal, Pencil, X } from 'lucide-react'
+import { CalendarDays, ChevronLeft, ChevronRight, GripVertical, MoreHorizontal, Pencil, X } from 'lucide-react'
 
 import DueDatePicker from '@/components/due-date-picker'
+import { useIsTouchViewport } from '@/hooks/use-is-touch-viewport'
+import { useLongPress } from '@/hooks/use-long-press'
 import { dayToDueDate, dueDateToDay } from '@/lib/date-utils'
 import { cn } from '@/lib/utils'
 import {
+  ActionSheet,
+  type ActionSheetItem,
   Badge,
   Button,
   DropdownMenu,
@@ -85,6 +89,7 @@ function CardMenu({ card, actions }: { card: Card; actions: CardActions }) {
   return (
     // Drag listeners sit on the card face, so the menu has to keep its own events to itself.
     <span
+      className="hidden sm:inline-flex"
       onMouseDown={(e) => e.stopPropagation()}
       onTouchStart={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
@@ -95,7 +100,7 @@ function CardMenu({ card, actions }: { card: Card; actions: CardActions }) {
             label={`Options for ${card.title}`}
             size="sm"
             icon={<MoreHorizontal />}
-            className="-mr-0.5 shrink-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+            className="hidden sm:inline-flex -mr-0.5 shrink-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
           />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
@@ -122,6 +127,31 @@ function CardMenu({ card, actions }: { card: Card; actions: CardActions }) {
   )
 }
 
+function calendarCardSheetItems(card: Card, actions: CardActions): ActionSheetItem[] {
+  return [
+    {
+      label: 'Open card',
+      icon: <Pencil className="size-4" />,
+      onSelect: () => actions.onOpenCard(card),
+    },
+    {
+      label: card.due_date ? 'Change due date' : 'Set due date',
+      icon: <CalendarDays className="size-4" />,
+      onSelect: () => actions.onPickDueDate(card),
+    },
+    ...(card.due_date
+      ? [
+          {
+            label: 'Remove due date',
+            icon: <X className="size-4" />,
+            destructive: true,
+            onSelect: () => actions.onClearDueDate(card),
+          },
+        ]
+      : []),
+  ]
+}
+
 function DraggableCard({
   card,
   columnName,
@@ -131,31 +161,59 @@ function DraggableCard({
   columnName?: string
   actions: CardActions
 }) {
-  const { setNodeRef, listeners, attributes, isDragging } = useDraggable({ id: card.id })
+  const isTouchViewport = useIsTouchViewport()
+  const [sheetOpen, setSheetOpen] = useState(false)
+  const { setNodeRef, setActivatorNodeRef, listeners, attributes, isDragging } = useDraggable({
+    id: card.id,
+  })
+  const longPressHandlers = useLongPress({
+    onLongPress: () => setSheetOpen(true),
+  })
 
   return (
-    <li
-      ref={setNodeRef}
-      className={cn(
-        'group relative rounded-card border py-1 pl-2 pr-1',
-        isDragging
-          ? 'border-dashed border-strong bg-surface'
-          : 'border-subtle bg-surface-raised hover:border-strong'
-      )}
-    >
-      <div className={cn('flex items-start gap-1', isDragging && 'invisible')}>
-        <button
-          type="button"
-          {...listeners}
-          {...attributes}
-          onClick={() => actions.onOpenCard(card)}
-          className="focus-ring flex min-w-0 flex-1 cursor-grab rounded-control text-left"
-        >
-          <CardBody card={card} columnName={columnName} />
-        </button>
-        <CardMenu card={card} actions={actions} />
-      </div>
-    </li>
+    <>
+      <li
+        ref={setNodeRef}
+        {...(isTouchViewport ? longPressHandlers : {})}
+        className={cn(
+          'group relative rounded-card border py-1 pl-2 pr-1',
+          isDragging
+            ? 'border-dashed border-strong bg-surface'
+            : 'border-subtle bg-surface-raised hover:border-strong'
+        )}
+      >
+        <div className={cn('flex items-start gap-1', isDragging && 'invisible')}>
+          <button
+            ref={isTouchViewport ? setActivatorNodeRef : undefined}
+            type="button"
+            aria-label={`Drag ${card.title}`}
+            onTouchStart={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            {...(isTouchViewport ? listeners : {})}
+            className="sm:hidden -ml-0.5 mt-0.5 flex size-5 shrink-0 touch-none items-center justify-center rounded-control text-subtle hover:bg-surface-hover hover:text-fg"
+          >
+            <GripVertical aria-hidden className="size-3" />
+          </button>
+          <button
+            type="button"
+            {...(!isTouchViewport ? listeners : {})}
+            {...attributes}
+            onClick={() => actions.onOpenCard(card)}
+            className="focus-ring flex min-w-0 flex-1 cursor-grab rounded-control text-left"
+          >
+            <CardBody card={card} columnName={columnName} />
+          </button>
+          <CardMenu card={card} actions={actions} />
+        </div>
+      </li>
+
+      <ActionSheet
+        open={sheetOpen}
+        onClose={() => setSheetOpen(false)}
+        title={card.title}
+        items={calendarCardSheetItems(card, actions)}
+      />
+    </>
   )
 }
 
@@ -170,17 +228,34 @@ function StaticCard({
   columnName?: string
   actions: CardActions
 }) {
+  const [sheetOpen, setSheetOpen] = useState(false)
+  const longPressHandlers = useLongPress({
+    onLongPress: () => setSheetOpen(true),
+  })
+
   return (
-    <li className="group relative flex items-start gap-1 rounded-card border border-subtle bg-surface-raised py-1.5 pl-2.5 pr-1">
-      <button
-        type="button"
-        onClick={() => actions.onOpenCard(card)}
-        className="focus-ring flex min-w-0 flex-1 rounded-control text-left"
+    <>
+      <li
+        {...longPressHandlers}
+        className="group relative flex items-start gap-1 rounded-card border border-subtle bg-surface-raised py-1.5 pl-2.5 pr-1"
       >
-        <CardBody card={card} columnName={columnName} />
-      </button>
-      <CardMenu card={card} actions={actions} />
-    </li>
+        <button
+          type="button"
+          onClick={() => actions.onOpenCard(card)}
+          className="focus-ring flex min-w-0 flex-1 rounded-control text-left"
+        >
+          <CardBody card={card} columnName={columnName} />
+        </button>
+        <CardMenu card={card} actions={actions} />
+      </li>
+
+      <ActionSheet
+        open={sheetOpen}
+        onClose={() => setSheetOpen(false)}
+        title={card.title}
+        items={calendarCardSheetItems(card, actions)}
+      />
+    </>
   )
 }
 

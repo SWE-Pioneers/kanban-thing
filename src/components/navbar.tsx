@@ -37,8 +37,16 @@ import { useHoursLeft } from '@/hooks/use-board-expiration'
 import { EXPIRY_WARNING_HOURS, expiryWarningText } from '@/lib/board-lifespan'
 import { numbered } from '@/components/board/dnd'
 import { createClient, markBoardNotificationsRead } from '@/lib/api-client'
+import { createBoardPermissionHelpers } from '@/lib/board-permissions'
 import { cardRow, columnRow, saveCards, saveColumns, writeMessage } from '@/lib/board-writes'
-import type { BoardRole, BoardVisibility, Card, Column, DirectoryUser } from '@/types'
+import type {
+  BoardRole,
+  BoardVisibility,
+  Card,
+  Column,
+  DirectoryUser,
+  EffectiveBoardPermissions,
+} from '@/types'
 
 interface NavbarProps {
   boardId?: string
@@ -51,6 +59,7 @@ interface NavbarProps {
   ownerId?: string | null
   visibility?: BoardVisibility
   role?: BoardRole | null
+  permissions?: EffectiveBoardPermissions
   onAccessUpdated?: (patch: {
     ownerId?: string | null
     visibility?: BoardVisibility
@@ -95,6 +104,7 @@ export default function Navbar({
   ownerId = null,
   visibility = 'link',
   role = null,
+  permissions,
   onAccessUpdated = () => {},
   onRenamed = () => {},
   onPasswordChanged = () => {},
@@ -118,7 +128,14 @@ export default function Navbar({
   const hoursLeft = useHoursLeft(expiresAt ?? null)
   const showsBoard = Boolean(boardId) || Boolean(readOnly)
   const canEdit = Boolean(boardId) && !readOnly && !viewerOnly
-  const canManage = canEdit && (ownerId === null || role === 'owner')
+  const perms = useMemo(
+    () => createBoardPermissionHelpers(permissions, role, user?.id ?? null, ownerId),
+    [permissions, role, user?.id, ownerId]
+  )
+  const canManage = canEdit && perms.canManageBoard
+  const canCreateAny = canEdit && (perms.canCreateCards || perms.canCreateColumns)
+  const canManageShare = canEdit && perms.canManageShare
+  const canReplyWithNote = canEdit && perms.canCreateNotes
 
   const cardTitles = useMemo(
     () =>
@@ -286,7 +303,7 @@ export default function Navbar({
                   <NotificationsBell
                     boardId={boardId}
                     refreshKey={switcherRefreshKey}
-                    canReplyWithNote={canEdit}
+                    canReplyWithNote={canReplyWithNote}
                     onReplyWithNote={onReplyWithNote}
                     onNotificationsCleared={onNotificationsCleared}
                     onError={onError}
@@ -297,7 +314,7 @@ export default function Navbar({
                     icon={<Users />}
                     onClick={() => setOpenModal('access')}
                   />
-                  {canEdit && <ShareLink boardId={boardId} />}
+                  {canManageShare && <ShareLink boardId={boardId} />}
                   {canEdit && (
                     <IconButton
                       label="Open terminal"
@@ -306,7 +323,7 @@ export default function Navbar({
                       onClick={() => setOpenModal('terminal')}
                     />
                   )}
-                  {canEdit && (
+                  {canCreateAny && (
                     <Button variant="primary" size="sm" onClick={() => setOpenModal('create')}>
                       <Plus />
                       Create

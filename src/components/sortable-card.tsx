@@ -1,9 +1,12 @@
 'use client'
 
+import { useState } from 'react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { Link2, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
+import { ArrowRight, GripVertical, Link2, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
 import {
+  ActionSheet,
+  type ActionSheetItem,
   Badge,
   DropdownMenu,
   DropdownMenuContent,
@@ -12,6 +15,8 @@ import {
   DropdownMenuTrigger,
   IconButton,
 } from '@/components/ui'
+import { useIsTouchViewport } from '@/hooks/use-is-touch-viewport'
+import { useLongPress } from '@/hooks/use-long-press'
 import { checklistProgress } from '@/lib/checklist'
 import { formatDueDate, isDueSoon } from '@/lib/date-utils'
 import { cn } from '@/lib/utils'
@@ -20,6 +25,9 @@ import type { Card } from '@/types'
 export interface CardActions {
   readOnly?: boolean
   moveTargets: { id: string; name: string }[]
+  canEditCard?: (card: Card) => boolean
+  canMoveCard?: (card: Card) => boolean
+  canDeleteCard?: (card: Card) => boolean
   onOpenCard: (card: Card) => void
   onEditCard: (card: Card) => void
   onDeleteCard: (card: Card) => void
@@ -32,7 +40,15 @@ function initialsFor(name: string): string {
   return (parts[0] ?? '?').slice(0, 2).toUpperCase()
 }
 
-function CardFace({ card, menu }: { card: Card; menu?: React.ReactNode }) {
+function CardFace({
+  card,
+  dragHandle,
+  menu,
+}: {
+  card: Card
+  dragHandle?: React.ReactNode
+  menu?: React.ReactNode
+}) {
   const progress = checklistProgress(card.description ?? '')
   const assignees = card.assignees ?? []
   const linkCount = card.links?.length ?? 0
@@ -51,7 +67,8 @@ function CardFace({ card, menu }: { card: Card; menu?: React.ReactNode }) {
         />
       )}
       <span aria-hidden data-card-glyphs />
-      <div className="flex items-start gap-2">
+      <div className="flex items-start gap-1.5">
+        {dragHandle}
         <p
           data-card-title
           className={cn(
@@ -143,21 +160,47 @@ export function SortableCard({
   card,
   readOnly = false,
   moveTargets,
+  canEditCard,
+  canMoveCard,
+  canDeleteCard,
   onOpenCard,
   onEditCard,
   onDeleteCard,
   onMoveCard,
 }: { card: Card } & CardActions) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+  const isTouchViewport = useIsTouchViewport()
+  const [sheetOpen, setSheetOpen] = useState(false)
+
+  const canEdit = !readOnly && (canEditCard ? canEditCard(card) : true)
+  const canMove = !readOnly && (canMoveCard ? canMoveCard(card) : true)
+  const canDelete = !readOnly && (canDeleteCard ? canDeleteCard(card) : true)
+  const otherTargets = canMove ? moveTargets.filter((target) => target.id !== card.column_id) : []
+  const hasAnyAction = canEdit || otherTargets.length > 0 || canDelete
+
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    setActivatorNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({
     id: card.id,
     data: { type: 'card' },
-    disabled: readOnly,
+    disabled: !canMove,
     attributes: { role: 'listitem' },
   })
 
-  const menu = readOnly ? null : (
-    // The drag listeners sit on the whole card, so the menu has to keep its own events to itself.
+  const longPressHandlers = useLongPress({
+    onLongPress: () => setSheetOpen(true),
+    disabled: !hasAnyAction,
+  })
+
+  const menu = !hasAnyAction ? null : (
+    // The drag listeners sit on the whole card on desktop, so the menu keeps its own events to itself.
     <span
+      className="hidden sm:inline-flex"
       onMouseDown={(e) => e.stopPropagation()}
       onTouchStart={(e) => e.stopPropagation()}
       onKeyDown={(e) => e.stopPropagation()}
@@ -169,53 +212,108 @@ export function SortableCard({
             label={`Options for ${card.title}`}
             size="sm"
             icon={<MoreHorizontal />}
-            className="-mr-1 opacity-0 transition-opacity duration-fast ease-out group-hover:opacity-100 focus-visible:opacity-100"
+            className="hidden sm:inline-flex -mr-1 opacity-0 transition-opacity duration-fast ease-out group-hover:opacity-100 focus-visible:opacity-100"
           />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={() => onEditCard(card)}>
-            <Pencil />
-            Edit card
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          {moveTargets
-            .filter((target) => target.id !== card.column_id)
-            .map((target) => (
-              <DropdownMenuItem key={target.id} onSelect={() => onMoveCard(card, target.id)}>
-                Move to {target.name}
-              </DropdownMenuItem>
-            ))}
-          <DropdownMenuSeparator />
-          <DropdownMenuItem destructive onSelect={() => onDeleteCard(card)}>
-            <Trash2 />
-            Delete card
-          </DropdownMenuItem>
+          {canEdit && (
+            <DropdownMenuItem onSelect={() => onEditCard(card)}>
+              <Pencil />
+              Edit card
+            </DropdownMenuItem>
+          )}
+          {canEdit && otherTargets.length > 0 && <DropdownMenuSeparator />}
+          {otherTargets.map((target) => (
+            <DropdownMenuItem key={target.id} onSelect={() => onMoveCard(card, target.id)}>
+              Move to {target.name}
+            </DropdownMenuItem>
+          ))}
+          {(canEdit || otherTargets.length > 0) && canDelete && <DropdownMenuSeparator />}
+          {canDelete && (
+            <DropdownMenuItem destructive onSelect={() => onDeleteCard(card)}>
+              <Trash2 />
+              Delete card
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
     </span>
   )
 
-  return (
-    <li
-      ref={setNodeRef}
-      style={{ transform: isDragging ? undefined : CSS.Translate.toString(transform), transition }}
-      {...attributes}
-      {...listeners}
-      onClick={() => onOpenCard(card)}
-      data-card
-      data-card-id={card.id}
-      className={cn(
-        'group relative min-w-0 rounded-card border px-2.5 py-2 focus-ring',
-        isDragging
-          ? 'border-dashed border-strong bg-surface'
-          : readOnly
-            ? 'cursor-pointer border-subtle bg-surface-raised hover:border-strong'
-            : 'cursor-grab border-subtle bg-surface-raised hover:border-strong'
-      )}
+  const dragHandle = canMove ? (
+    <button
+      ref={isTouchViewport ? setActivatorNodeRef : undefined}
+      type="button"
+      aria-label={`Drag ${card.title}`}
+      onTouchStart={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+      {...(isTouchViewport ? listeners : {})}
+      className="sm:hidden -ml-1 mt-0.5 flex size-6 shrink-0 touch-none items-center justify-center rounded-control text-subtle hover:bg-surface-hover hover:text-fg"
     >
-      <div className={cn(isDragging && 'invisible')}>
-        <CardFace card={card} menu={menu} />
-      </div>
-    </li>
+      <GripVertical aria-hidden className="size-3.5" />
+    </button>
+  ) : null
+
+  const sheetItems: ActionSheetItem[] = [
+    ...(canEdit
+      ? [
+          {
+            label: 'Edit card',
+            icon: <Pencil className="size-4" />,
+            onSelect: () => onEditCard(card),
+          },
+        ]
+      : []),
+    ...otherTargets.map((target) => ({
+      label: `Move to ${target.name}`,
+      icon: <ArrowRight className="size-4" />,
+      onSelect: () => onMoveCard(card, target.id),
+    })),
+    ...(canDelete
+      ? [
+          {
+            label: 'Delete card',
+            icon: <Trash2 className="size-4" />,
+            destructive: true,
+            onSelect: () => onDeleteCard(card),
+          },
+        ]
+      : []),
+  ]
+
+  return (
+    <>
+      <li
+        ref={setNodeRef}
+        style={{ transform: isDragging ? undefined : CSS.Translate.toString(transform), transition }}
+        {...attributes}
+        {...(!isTouchViewport && canMove ? listeners : {})}
+        {...(isTouchViewport ? longPressHandlers : {})}
+        onClick={() => onOpenCard(card)}
+        data-card
+        data-card-id={card.id}
+        className={cn(
+          'group relative min-w-0 rounded-card border px-2.5 py-2 focus-ring',
+          isDragging
+            ? 'border-dashed border-strong bg-surface'
+            : !canMove
+              ? 'cursor-pointer border-subtle bg-surface-raised hover:border-strong'
+              : 'cursor-grab border-subtle bg-surface-raised hover:border-strong'
+        )}
+      >
+        <div className={cn(isDragging && 'invisible')}>
+          <CardFace card={card} dragHandle={dragHandle} menu={menu} />
+        </div>
+      </li>
+
+      {hasAnyAction && (
+        <ActionSheet
+          open={sheetOpen}
+          onClose={() => setSheetOpen(false)}
+          title={card.title}
+          items={sheetItems}
+        />
+      )}
+    </>
   )
 }

@@ -9,6 +9,7 @@ import type {
   BoardVisibility,
   DirectoryUser,
   MyBoardSummary,
+  RoleActionPolicy,
   User,
 } from '@shared/contracts'
 
@@ -409,4 +410,27 @@ export async function deleteBoardNote(
       headers: boardPasswordHeaders(password),
     }
   )
+}
+
+export async function fetchBoardPolicies(
+  boardId: string
+): Promise<{ policies: RoleActionPolicy[] }> {
+  const data = await requestJson<{ policies?: RoleActionPolicy[] }>(
+    `/api/boards/${encodeURIComponent(boardId)}/policies`
+  )
+  return { policies: data?.policies ?? [] }
+}
+
+export async function updateBoardPolicies(
+  boardId: string,
+  policies: RoleActionPolicy[]
+): Promise<{ policies: RoleActionPolicy[] }> {
+  const data = await requestJson<{ policies?: RoleActionPolicy[] }>(
+    `/api/boards/${encodeURIComponent(boardId)}/policies`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ policies }),
+    }
+  )
+  return { policies: data?.policies ?? policies }
 }

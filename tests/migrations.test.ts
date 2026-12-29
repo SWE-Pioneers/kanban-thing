@@ -34,6 +34,7 @@ const EXPECTED_ALL_TABLES = [
   'board_members',
   'board_notes',
   'board_notifications',
+  'board_role_policies',
   'boards',
   'card_history',
   'card_tags',
@@ -187,6 +188,7 @@ describe('Database migrations & dual-dialect SQL parity', () => {
       '0001_init.sql',
       '0002_team_features.sql',
       '0003_card_creator.sql',
+      '0004_rbac_abac.sql',
     ])
     expect(second).toEqual([])
 

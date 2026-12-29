@@ -1,6 +1,9 @@
+export { BOARD_ACTIONS } from '@shared/contracts'
+
 export type {
   AdminOtpItem,
   Board,
+  BoardAction,
   BoardBriefResult,
   BoardDuplicateResult,
   BoardEvent,
@@ -25,7 +28,9 @@ export type {
   Column,
   ColumnRowInput,
   DirectoryUser,
+  EffectiveBoardPermissions,
   MyBoardSummary,
+  RoleActionPolicy,
   User,
   UserRole,
   WriteResult,

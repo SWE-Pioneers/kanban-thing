@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { formatDistanceToNow } from 'date-fns'
 import { Bell, BellOff, Check, MessageSquareReply, MoreHorizontal } from 'lucide-react'
 import {
+  ActionSheet,
+  type ActionSheetItem,
   Button,
   DropdownMenu,
   DropdownMenuContent,
@@ -10,6 +12,7 @@ import {
   IconButton,
 } from '@/components/ui'
 import type { NoteDraft } from '@/components/notes-view'
+import { useLongPress } from '@/hooks/use-long-press'
 import {
   fetchBoardNotifications,
   markBoardNotificationsRead,
@@ -34,6 +37,83 @@ function formatNotifTime(iso: string): string {
   return formatDistanceToNow(date, { addSuffix: true })
 }
 
+function NotificationRow({
+  notif,
+  busy,
+  canReplyWithNote,
+  onReply,
+  onClear,
+  onLongPress,
+}: {
+  notif: BoardNotification
+  busy: boolean
+  canReplyWithNote: boolean
+  onReply?: () => void
+  onClear: () => void
+  onLongPress: () => void
+}) {
+  const isUnread = !notif.read_at
+  const hasActions = Boolean((canReplyWithNote && onReply) || isUnread)
+  const longPressHandlers = useLongPress({
+    onLongPress,
+    disabled: !hasActions || busy,
+  })
+
+  return (
+    <div
+      {...longPressHandlers}
+      className={cn(
+        'flex items-start gap-2 px-3 py-2.5 text-xs transition-colors duration-fast',
+        isUnread ? 'bg-surface' : 'bg-surface-raised'
+      )}
+    >
+      <span
+        aria-label={isUnread ? 'Unread' : 'Read'}
+        className={cn(
+          'mt-1.5 size-2 shrink-0 rounded-full',
+          isUnread ? 'bg-red-500' : 'bg-transparent'
+        )}
+      />
+      <div className="min-w-0 flex-1">
+        <p className={cn('text-xs leading-snug', isUnread ? 'font-medium text-fg' : 'text-muted')}>
+          {notif.message}
+        </p>
+        <p className="mt-0.5 text-2xs text-subtle">
+          {notif.actor_name} · {formatNotifTime(notif.created_at)}
+        </p>
+      </div>
+
+      {hasActions && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <IconButton
+              label="Notification actions"
+              size="sm"
+              icon={<MoreHorizontal />}
+              disabled={busy}
+              className="hidden sm:inline-flex"
+            />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {canReplyWithNote && onReply && (
+              <DropdownMenuItem onSelect={onReply}>
+                <MessageSquareReply />
+                Reply with note
+              </DropdownMenuItem>
+            )}
+            {isUnread && (
+              <DropdownMenuItem onSelect={onClear}>
+                <Check />
+                Clear notification
+              </DropdownMenuItem>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+    </div>
+  )
+}
+
 export function NotificationsBell({
   boardId,
   refreshKey = 0,
@@ -48,6 +128,7 @@ export function NotificationsBell({
   const [loading, setLoading] = useState(false)
   const [clearingAll, setClearingAll] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [sheetNotif, setSheetNotif] = useState<BoardNotification | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
 
   const loadNotifications = useCallback(async () => {
@@ -213,62 +294,49 @@ export function NotificationsBell({
             ) : notifications.length === 0 ? (
               <p className="px-3 py-6 text-center text-xs text-subtle">No notifications yet.</p>
             ) : (
-              notifications.map((notif) => {
-                const isUnread = !notif.read_at
-                return (
-                  <div
-                    key={notif.id}
-                    className={cn(
-                      'flex items-start gap-2 px-3 py-2.5 text-xs transition-colors duration-fast',
-                      isUnread ? 'bg-surface' : 'bg-surface-raised'
-                    )}
-                  >
-                    <span
-                      aria-label={isUnread ? 'Unread' : 'Read'}
-                      className={cn(
-                        'mt-1.5 size-2 shrink-0 rounded-full',
-                        isUnread ? 'bg-red-500' : 'bg-transparent'
-                      )}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <p className={cn('text-xs leading-snug', isUnread ? 'font-medium text-fg' : 'text-muted')}>
-                        {notif.message}
-                      </p>
-                      <p className="mt-0.5 text-2xs text-subtle">
-                        {notif.actor_name} · {formatNotifTime(notif.created_at)}
-                      </p>
-                    </div>
-
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <IconButton
-                          label="Notification actions"
-                          size="sm"
-                          icon={<MoreHorizontal />}
-                          disabled={busyId === notif.id}
-                        />
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        {canReplyWithNote && onReplyWithNote && (
-                          <DropdownMenuItem onSelect={() => handleReplyWithNote(notif)}>
-                            <MessageSquareReply />
-                            Reply with note
-                          </DropdownMenuItem>
-                        )}
-                        {isUnread && (
-                          <DropdownMenuItem onSelect={() => void handleClearOne(notif)}>
-                            <Check />
-                            Clear notification
-                          </DropdownMenuItem>
-                        )}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
-                )
-              })
+              notifications.map((notif) => (
+                <NotificationRow
+                  key={notif.id}
+                  notif={notif}
+                  busy={busyId === notif.id}
+                  canReplyWithNote={canReplyWithNote}
+                  onReply={onReplyWithNote ? () => handleReplyWithNote(notif) : undefined}
+                  onClear={() => void handleClearOne(notif)}
+                  onLongPress={() => setSheetNotif(notif)}
+                />
+              ))
             )}
           </div>
         </div>
+      )}
+
+      {sheetNotif && (
+        <ActionSheet
+          open={sheetNotif !== null}
+          onClose={() => setSheetNotif(null)}
+          title={sheetNotif.actor_name}
+          description={sheetNotif.message}
+          items={[
+            ...(canReplyWithNote && onReplyWithNote
+              ? ([
+                  {
+                    label: 'Reply with note',
+                    icon: <MessageSquareReply className="size-4" />,
+                    onSelect: () => handleReplyWithNote(sheetNotif),
+                  },
+                ] satisfies ActionSheetItem[])
+              : []),
+            ...(!sheetNotif.read_at
+              ? ([
+                  {
+                    label: 'Clear notification',
+                    icon: <Check className="size-4" />,
+                    onSelect: () => void handleClearOne(sheetNotif),
+                  },
+                ] satisfies ActionSheetItem[])
+              : []),
+          ]}
+        />
       )}
     </div>
   )
