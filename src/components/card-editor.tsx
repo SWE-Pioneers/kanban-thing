@@ -45,6 +45,7 @@ interface CardEditorProps {
   isOpen: boolean
   onClose: () => void
   onSave: (data: CardEditorData) => void | Promise<void>
+  cardId?: string
   columnName?: string
   initialData?: CardEditorData
   isEditing?: boolean
@@ -55,6 +56,7 @@ export default function CardEditor({
   isOpen,
   onClose,
   onSave,
+  cardId,
   columnName,
   initialData,
   isEditing,
@@ -190,7 +192,13 @@ export default function CardEditor({
       : messages.board.addCard
 
   return (
-    <Modal open={isOpen} onClose={onClose} title={modalTitle} size="lg">
+    <Modal
+      open={isOpen}
+      onClose={onClose}
+      title={modalTitle}
+      description={cardId ? `#${cardId.slice(0, 8)} · ${cardId}` : undefined}
+      size="lg"
+    >
       <form onSubmit={handleSubmit}>
         <div className="space-y-4">
           <div>

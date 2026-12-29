@@ -55,9 +55,7 @@ function CardFace({
   const assignees = card.assignees ?? []
   const linkCount = card.links?.length ?? 0
   const creatorName = card.created_by_name?.trim() || null
-  const hasFooter = Boolean(
-    card.due_date || progress || linkCount > 0 || assignees.length > 0 || creatorName
-  )
+  const shortId = card.id.slice(0, 8)
 
   return (
     <>
@@ -83,66 +81,71 @@ function CardFace({
         {menu}
       </div>
       {card.description && <p className="mt-1 line-clamp-2 text-xs text-muted">{card.description}</p>}
-      {hasFooter && (
-        <div className="mt-1.5 flex flex-wrap items-center gap-1">
-          {progress && (
-            <Badge className="font-mono tabular-nums">
-              <span aria-hidden>
-                {progress.done}/{progress.total}
-              </span>
-              <span className="sr-only">
-                {`${progress.done} of ${progress.total} checklist items done`}
-              </span>
-            </Badge>
-          )}
-          {card.due_date && (
-            <Badge variant={isDueSoon(card.due_date) ? 'danger' : 'neutral'}>
-              {formatDueDate(card.due_date)}
-            </Badge>
-          )}
-          {linkCount > 0 && (
-            <Badge className="font-mono tabular-nums" title={`${linkCount} attached ${linkCount === 1 ? 'link' : 'links'}`}>
-              <Link2 aria-hidden className="size-2.5" />
-              <span>{linkCount}</span>
-            </Badge>
-          )}
-          {creatorName && (
-            <span
-              title={format(messages.board.createdBy, { name: creatorName })}
-              className="max-w-[9rem] truncate text-2xs text-subtle"
-            >
-              {format(messages.board.byCreator, { name: creatorName })}
+      <div className="mt-1.5 flex flex-wrap items-center gap-1">
+        <span
+          dir="ltr"
+          title={card.id}
+          className="font-mono text-2xs tabular-nums text-subtle"
+        >
+          #{shortId}
+        </span>
+        {progress && (
+          <Badge className="font-mono tabular-nums">
+            <span aria-hidden>
+              {progress.done}/{progress.total}
             </span>
-          )}
-          {assignees.length > 0 && (
-            <div
-              className="ms-auto flex items-center -space-x-1 rtl:space-x-reverse"
-              aria-label={assignees.map((a) => a.name).join(', ')}
-            >
-              {assignees.slice(0, 3).map((assignee) => (
-                <span
-                  key={assignee.user_id}
-                  title={assignee.name}
-                  className="flex size-5 items-center justify-center rounded-full border border-surface-raised bg-accent-soft font-mono text-2xs font-semibold text-accent"
-                >
-                  {initialsFor(assignee.name)}
-                </span>
-              ))}
-              {assignees.length > 3 && (
-                <span
-                  title={assignees
-                    .slice(3)
-                    .map((a) => a.name)
-                    .join(', ')}
-                  className="flex size-5 items-center justify-center rounded-full border border-surface-raised bg-surface font-mono text-2xs font-semibold text-muted"
-                >
-                  +{assignees.length - 3}
-                </span>
-              )}
-            </div>
-          )}
-        </div>
-      )}
+            <span className="sr-only">
+              {`${progress.done} of ${progress.total} checklist items done`}
+            </span>
+          </Badge>
+        )}
+        {card.due_date && (
+          <Badge variant={isDueSoon(card.due_date) ? 'danger' : 'neutral'}>
+            {formatDueDate(card.due_date)}
+          </Badge>
+        )}
+        {linkCount > 0 && (
+          <Badge className="font-mono tabular-nums" title={`${linkCount} attached ${linkCount === 1 ? 'link' : 'links'}`}>
+            <Link2 aria-hidden className="size-2.5" />
+            <span>{linkCount}</span>
+          </Badge>
+        )}
+        {creatorName && (
+          <span
+            title={format(messages.board.createdBy, { name: creatorName })}
+            className="max-w-[9rem] truncate text-2xs text-subtle"
+          >
+            {format(messages.board.byCreator, { name: creatorName })}
+          </span>
+        )}
+        {assignees.length > 0 && (
+          <div
+            className="ms-auto flex items-center -space-x-1 rtl:space-x-reverse"
+            aria-label={assignees.map((a) => a.name).join(', ')}
+          >
+            {assignees.slice(0, 3).map((assignee) => (
+              <span
+                key={assignee.user_id}
+                title={assignee.name}
+                className="flex size-5 items-center justify-center rounded-full border border-surface-raised bg-accent-soft font-mono text-2xs font-semibold text-accent"
+              >
+                {initialsFor(assignee.name)}
+              </span>
+            ))}
+            {assignees.length > 3 && (
+              <span
+                title={assignees
+                  .slice(3)
+                  .map((a) => a.name)
+                  .join(', ')}
+                className="flex size-5 items-center justify-center rounded-full border border-surface-raised bg-surface font-mono text-2xs font-semibold text-muted"
+              >
+                +{assignees.length - 3}
+              </span>
+            )}
+          </div>
+        )}
+      </div>
     </>
   )
 }

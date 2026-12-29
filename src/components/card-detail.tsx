@@ -1,7 +1,8 @@
 'use client'
 
+import { useState } from 'react'
 import { format } from 'date-fns'
-import { ExternalLink, Link2, Pencil, Trash2, User, Users } from 'lucide-react'
+import { Check, Copy, ExternalLink, Link2, Pencil, Trash2, User, Users } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import { Badge, Button, Modal, ModalFooter } from '@/components/ui'
 import { useI18n } from '@/contexts/locale-context'
@@ -44,6 +45,7 @@ export default function CardDetail({
   onSaveDescription,
 }: CardDetailProps) {
   const { messages, format: formatMsg, dateLocale } = useI18n()
+  const [copiedId, setCopiedId] = useState(false)
   const description = card.description ?? ''
   const checklist = parseChecklist(description)
   const done = checklist.filter((item) => item.checked).length
@@ -67,6 +69,24 @@ export default function CardDetail({
               {formatDueDate(card.due_date)}
             </Badge>
           )}
+          <button
+            type="button"
+            dir="ltr"
+            title={card.id}
+            onClick={() => {
+              void navigator.clipboard?.writeText(card.id)
+              setCopiedId(true)
+              setTimeout(() => setCopiedId(false), 1800)
+            }}
+            className="focus-ring ms-auto inline-flex items-center gap-1 rounded-tag border border-subtle bg-surface px-1.5 py-0.5 font-mono text-2xs tabular-nums text-subtle hover:border-strong hover:text-fg"
+          >
+            <span>#{card.id.slice(0, 8)}</span>
+            {copiedId ? (
+              <Check aria-hidden className="size-3 text-accent" />
+            ) : (
+              <Copy aria-hidden className="size-3" />
+            )}
+          </button>
         </div>
 
         {(creatorName || createdAtLabel) && (
