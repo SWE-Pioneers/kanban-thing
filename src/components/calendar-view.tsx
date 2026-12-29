@@ -30,6 +30,7 @@ import {
 import { CalendarDays, ChevronLeft, ChevronRight, GripVertical, MoreHorizontal, Pencil, X } from 'lucide-react'
 
 import DueDatePicker from '@/components/due-date-picker'
+import { useI18n } from '@/contexts/locale-context'
 import { useIsTouchViewport } from '@/hooks/use-is-touch-viewport'
 import { useLongPress } from '@/hooks/use-long-press'
 import { dayToDueDate, dueDateToDay } from '@/lib/date-utils'
@@ -49,7 +50,6 @@ import {
 } from '@/components/ui'
 import type { Card, Column } from '@/types'
 
-const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const WEEK_OPTIONS = { weekStartsOn: 1 } as const
 const CARDS_PER_CELL = 3
 
@@ -75,7 +75,7 @@ function CardBody({ card, columnName }: { card: Card; columnName?: string }) {
       {card.color && (
         <span
           aria-hidden
-          className="absolute inset-y-1 left-0 w-[3px] rounded-full"
+          className="absolute inset-y-1 start-0 w-[3px] rounded-full"
           style={{ backgroundColor: card.color }}
         />
       )}
@@ -86,6 +86,7 @@ function CardBody({ card, columnName }: { card: Card; columnName?: string }) {
 }
 
 function CardMenu({ card, actions }: { card: Card; actions: CardActions }) {
+  const { locale, messages } = useI18n()
   return (
     // Drag listeners sit on the card face, so the menu has to keep its own events to itself.
     <span
@@ -97,27 +98,27 @@ function CardMenu({ card, actions }: { card: Card; actions: CardActions }) {
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <IconButton
-            label={`Options for ${card.title}`}
+            label={locale === 'ar' ? `خيارات ${card.title}` : `Options for ${card.title}`}
             size="sm"
             icon={<MoreHorizontal />}
-            className="hidden sm:inline-flex -mr-0.5 shrink-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+            className="hidden sm:inline-flex -me-0.5 shrink-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
           />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem onSelect={() => actions.onOpenCard(card)}>
             <Pencil />
-            Open card
+            {messages.board.openCard}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => actions.onPickDueDate(card)}>
             <CalendarDays />
-            {card.due_date ? 'Change due date' : 'Set due date'}
+            {card.due_date ? messages.views.calendarChangeDueDate : messages.views.calendarSetDueDate}
           </DropdownMenuItem>
           {card.due_date && (
             <>
               <DropdownMenuSeparator />
               <DropdownMenuItem destructive onSelect={() => actions.onClearDueDate(card)}>
                 <X />
-                Remove due date
+                {messages.views.calendarRemoveDueDate}
               </DropdownMenuItem>
             </>
           )}
@@ -127,22 +128,26 @@ function CardMenu({ card, actions }: { card: Card; actions: CardActions }) {
   )
 }
 
-function calendarCardSheetItems(card: Card, actions: CardActions): ActionSheetItem[] {
+function calendarCardSheetItems(
+  card: Card,
+  actions: CardActions,
+  messages: ReturnType<typeof useI18n>['messages']
+): ActionSheetItem[] {
   return [
     {
-      label: 'Open card',
+      label: messages.board.openCard,
       icon: <Pencil className="size-4" />,
       onSelect: () => actions.onOpenCard(card),
     },
     {
-      label: card.due_date ? 'Change due date' : 'Set due date',
+      label: card.due_date ? messages.views.calendarChangeDueDate : messages.views.calendarSetDueDate,
       icon: <CalendarDays className="size-4" />,
       onSelect: () => actions.onPickDueDate(card),
     },
     ...(card.due_date
       ? [
           {
-            label: 'Remove due date',
+            label: messages.views.calendarRemoveDueDate,
             icon: <X className="size-4" />,
             destructive: true,
             onSelect: () => actions.onClearDueDate(card),
@@ -161,6 +166,7 @@ function DraggableCard({
   columnName?: string
   actions: CardActions
 }) {
+  const { locale, messages } = useI18n()
   const isTouchViewport = useIsTouchViewport()
   const [sheetOpen, setSheetOpen] = useState(false)
   const { setNodeRef, setActivatorNodeRef, listeners, attributes, isDragging } = useDraggable({
@@ -176,7 +182,7 @@ function DraggableCard({
         ref={setNodeRef}
         {...(isTouchViewport ? longPressHandlers : {})}
         className={cn(
-          'group relative rounded-card border py-1 pl-2 pr-1',
+          'group relative rounded-card border py-1 ps-2 pe-1',
           isDragging
             ? 'border-dashed border-strong bg-surface'
             : 'border-subtle bg-surface-raised hover:border-strong'
@@ -186,11 +192,11 @@ function DraggableCard({
           <button
             ref={isTouchViewport ? setActivatorNodeRef : undefined}
             type="button"
-            aria-label={`Drag ${card.title}`}
+            aria-label={locale === 'ar' ? `اسحب ${card.title}` : `Drag ${card.title}`}
             onTouchStart={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
             {...(isTouchViewport ? listeners : {})}
-            className="sm:hidden -ml-0.5 mt-0.5 flex size-5 shrink-0 touch-none items-center justify-center rounded-control text-subtle hover:bg-surface-hover hover:text-fg"
+            className="sm:hidden -ms-0.5 mt-0.5 flex size-5 shrink-0 touch-none items-center justify-center rounded-control text-subtle hover:bg-surface-hover hover:text-fg"
           >
             <GripVertical aria-hidden className="size-3" />
           </button>
@@ -199,7 +205,7 @@ function DraggableCard({
             {...(!isTouchViewport ? listeners : {})}
             {...attributes}
             onClick={() => actions.onOpenCard(card)}
-            className="focus-ring flex min-w-0 flex-1 cursor-grab rounded-control text-left"
+            className="focus-ring flex min-w-0 flex-1 cursor-grab rounded-control text-start"
           >
             <CardBody card={card} columnName={columnName} />
           </button>
@@ -211,7 +217,7 @@ function DraggableCard({
         open={sheetOpen}
         onClose={() => setSheetOpen(false)}
         title={card.title}
-        items={calendarCardSheetItems(card, actions)}
+        items={calendarCardSheetItems(card, actions, messages)}
       />
     </>
   )
@@ -228,6 +234,7 @@ function StaticCard({
   columnName?: string
   actions: CardActions
 }) {
+  const { messages } = useI18n()
   const [sheetOpen, setSheetOpen] = useState(false)
   const longPressHandlers = useLongPress({
     onLongPress: () => setSheetOpen(true),
@@ -237,12 +244,12 @@ function StaticCard({
     <>
       <li
         {...longPressHandlers}
-        className="group relative flex items-start gap-1 rounded-card border border-subtle bg-surface-raised py-1.5 pl-2.5 pr-1"
+        className="group relative flex items-start gap-1 rounded-card border border-subtle bg-surface-raised py-1.5 ps-2.5 pe-1"
       >
         <button
           type="button"
           onClick={() => actions.onOpenCard(card)}
-          className="focus-ring flex min-w-0 flex-1 rounded-control text-left"
+          className="focus-ring flex min-w-0 flex-1 rounded-control text-start"
         >
           <CardBody card={card} columnName={columnName} />
         </button>
@@ -253,7 +260,7 @@ function StaticCard({
         open={sheetOpen}
         onClose={() => setSheetOpen(false)}
         title={card.title}
-        items={calendarCardSheetItems(card, actions)}
+        items={calendarCardSheetItems(card, actions, messages)}
       />
     </>
   )
@@ -272,6 +279,7 @@ function DayCell({
   actions: CardActions
   onExpand: () => void
 }) {
+  const { locale, messages, format: formatMsg } = useI18n()
   const { setNodeRef, isOver } = useDroppable({ id: dayKey(day) })
   const inMonth = isSameMonth(day, month)
   const today = isToday(day)
@@ -295,11 +303,11 @@ function DayCell({
           )}
         >
           {format(day, 'd')}
-          {today && <span className="sr-only"> (today)</span>}
+          {today && <span className="sr-only"> ({messages.views.calendarToday})</span>}
         </span>
         {overdue && (
           <Badge variant="danger" className="min-w-0 truncate">
-            {cards.length} overdue
+            {locale === 'ar' ? `${cards.length} متأخرة` : `${cards.length} overdue`}
           </Badge>
         )}
       </div>
@@ -319,7 +327,7 @@ function DayCell({
           onClick={onExpand}
           className="mt-1 h-5 w-full px-1 font-mono text-2xs tabular-nums"
         >
-          {hidden} more
+          {formatMsg(messages.views.calendarMore, { count: hidden })}
         </Button>
       )}
     </td>
@@ -335,21 +343,22 @@ function UnscheduledRail({
   columnNames: Map<string, string>
   actions: CardActions
 }) {
+  const { locale, messages } = useI18n()
   return (
     <section
-      aria-label="Unscheduled cards"
+      aria-label={messages.views.calendarUnscheduled}
       className="flex w-full shrink-0 flex-col rounded-panel border border-subtle bg-surface p-2 md:w-column"
     >
       <header className="flex items-center gap-2 px-1 pb-2">
         <h3 className="min-w-0 flex-1 truncate text-xs font-medium uppercase tracking-wide text-muted">
-          Unscheduled
+          {messages.views.calendarUnscheduled}
         </h3>
         <span className="font-mono text-2xs tabular-nums text-subtle">{cards.length}</span>
       </header>
 
       {cards.length === 0 ? (
         <p className="rounded-card border border-dashed border-subtle py-6 text-center text-xs text-subtle">
-          Every card has a due date.
+          {locale === 'ar' ? 'كل البطاقات لها تاريخ استحقاق.' : 'Every card has a due date.'}
         </p>
       ) : (
         <ul className="flex max-h-[60vh] flex-col gap-2 overflow-y-auto scrollbar-thin">
@@ -380,6 +389,7 @@ export default function CalendarView({
   onOpenCard,
   onSetDueDate,
 }: CalendarViewProps) {
+  const { locale, messages, dateLocale } = useI18n()
   const [month, setMonth] = useState(() => startOfMonth(new Date()))
   const [expandedDay, setExpandedDay] = useState<Date | null>(null)
   const [pickingFor, setPickingFor] = useState<Card | null>(null)
@@ -436,7 +446,7 @@ export default function CalendarView({
   }
 
   const weeks = useMemo(() => weeksOfMonth(month), [month])
-  const monthLabel = format(month, 'MMMM yyyy')
+  const monthLabel = format(month, 'MMMM yyyy', { locale: dateLocale })
   const monthIsEmpty = weeks.every((week) => week.every((day) => !cardsByDay.get(dayKey(day))))
   const draggingCard = cards.find((card) => card.id === draggingId)
   const expandedCards = expandedDay ? cardsByDay.get(dayKey(expandedDay)) ?? [] : []
@@ -456,30 +466,31 @@ export default function CalendarView({
           <div className="mb-3 flex items-center gap-2">
             <h2 className="min-w-0 flex-1 truncate text-md font-semibold text-fg">{monthLabel}</h2>
             <Button size="sm" onClick={() => setMonth(startOfMonth(new Date()))}>
-              Today
+              {messages.views.calendarToday}
             </Button>
             <IconButton
-              label="Previous month"
+              label={messages.views.calendarPrevMonth}
               size="sm"
-              icon={<ChevronLeft />}
+              icon={<ChevronLeft className="rtl:rotate-180" />}
               onClick={() => setMonth((prev) => addMonths(prev, -1))}
             />
             <IconButton
-              label="Next month"
+              label={messages.views.calendarNextMonth}
               size="sm"
-              icon={<ChevronRight />}
+              icon={<ChevronRight className="rtl:rotate-180" />}
               onClick={() => setMonth((prev) => addMonths(prev, 1))}
             />
           </div>
 
           <table className="w-full table-fixed border-collapse">
             <caption className="sr-only">
-              Cards by due date, {monthLabel}. Drag a card onto a day to schedule it, or use the
-              card menu to set a due date.
+              {locale === 'ar'
+                ? `البطاقات حسب تاريخ الاستحقاق، ${monthLabel}.`
+                : `Cards by due date, ${monthLabel}. Drag a card onto a day to schedule it, or use the card menu to set a due date.`}
             </caption>
             <thead>
               <tr>
-                {WEEKDAYS.map((weekday) => (
+                {messages.dates.weekdaysShortMon.map((weekday) => (
                   <th
                     key={weekday}
                     scope="col"
@@ -510,7 +521,9 @@ export default function CalendarView({
 
           {monthIsEmpty && (
             <p className="mt-3 rounded-card border border-dashed border-subtle py-6 text-center text-xs text-subtle">
-              Nothing is due in {monthLabel}.
+              {locale === 'ar'
+                ? `لا توجد مواعيد استحقاق في ${monthLabel}.`
+                : `Nothing is due in ${monthLabel}.`}
             </p>
           )}
         </div>
@@ -518,7 +531,7 @@ export default function CalendarView({
 
       <DragOverlay dropAnimation={null}>
         {draggingCard && (
-          <div className="relative rounded-card border border-subtle bg-surface-raised py-1 pl-2 pr-2 opacity-90 shadow-drag">
+          <div className="relative rounded-card border border-subtle bg-surface-raised py-1 ps-2 pe-2 opacity-90 shadow-drag">
             <CardBody card={draggingCard} />
           </div>
         )}
@@ -527,7 +540,7 @@ export default function CalendarView({
       <Modal
         open={expandedDay !== null}
         onClose={() => setExpandedDay(null)}
-        title={expandedDay ? format(expandedDay, 'EEEE, MMMM d') : ''}
+        title={expandedDay ? format(expandedDay, 'EEEE, MMMM d', { locale: dateLocale }) : ''}
       >
         <ul className="flex flex-col gap-2">
           {expandedCards.map((card) => (
@@ -544,7 +557,7 @@ export default function CalendarView({
       <Modal
         open={pickingFor !== null}
         onClose={() => setPickingFor(null)}
-        title="Set due date"
+        title={messages.views.calendarSetDueDate}
         description={pickingFor?.title}
         size="sm"
       >

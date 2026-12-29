@@ -56,6 +56,7 @@ import {
   touchedColumns,
 } from '@/components/board/dnd'
 import { useAuth } from '@/contexts/auth-context'
+import { useI18n } from '@/contexts/locale-context'
 import {
   createClient,
   fetchBoardDirectory,
@@ -158,6 +159,7 @@ function EditableBoard() {
   const boardId = searchParams.get('id')
   const client = useMemo(() => createClient(), [])
   const { user, openAuthModal, logout } = useAuth()
+  const { messages, format, isRtl } = useI18n()
   const {
     isAuthenticated,
     isLoading: isAuthLoading,
@@ -210,12 +212,18 @@ function EditableBoard() {
     [permissions, role, user?.id, ownerId]
   )
 
-  useDocumentTitle(boardName ? `${boardName} | KanbanThing` : 'Board | KanbanThing')
+  useDocumentTitle(
+    boardName
+      ? `${boardName} | ${messages.common.brand}`
+      : `${messages.views.board} | ${messages.common.brand}`
+  )
 
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 6 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: boardKeyboardCoordinates })
+    useSensor(KeyboardSensor, {
+      coordinateGetter: (event, args) => boardKeyboardCoordinates(event, args, isRtl),
+    })
   )
 
   const allColumns = useMemo(
@@ -242,7 +250,7 @@ function EditableBoard() {
   const hasActiveCardFilters = hasCardFilters(cardFilters)
 
   const nameOfColumn = (columnId: string) =>
-    allColumns.find((column) => column.id === columnId)?.name ?? 'Unknown'
+    allColumns.find((column) => column.id === columnId)?.name ?? messages.common.unknown
 
   const handleWriteResult = (result: WriteResult, message: string) => {
     if (result === 'not_found') return setBoardNotFound(true)
@@ -674,7 +682,7 @@ function EditableBoard() {
       navigate(`/board?id=${newBoardId}`)
     } catch (error) {
       console.error('Error creating board:', error)
-      setErrorMessage('Could not create the board.')
+      setErrorMessage(messages.writes.creationFailed)
     }
   }
 
@@ -688,7 +696,7 @@ function EditableBoard() {
 
   if (boardId && !isAuthenticated) {
     const checkFailedNotice = checkFailed
-      ? 'Could not check this board. Enter its password to try again.'
+      ? messages.board.checkPasswordFailed
       : null
     return <PasswordProtection unlock={unlock} notice={errorMessage ?? checkFailedNotice} />
   }
@@ -703,23 +711,23 @@ function EditableBoard() {
           <Lock className="size-5" />
         </span>
         <div>
-          <h1 className="text-xl font-semibold text-fg">Private board</h1>
+          <h1 className="text-xl font-semibold text-fg">{messages.board.boardForbiddenTitle}</h1>
           <p className="mt-1.5 max-w-sm text-sm text-muted">
             {user
-              ? `Signed in as ${user.email}, which does not have permission to view this private board.`
-              : 'This board is private. Sign in with an account that owns or is invited to this board.'}
+              ? messages.board.boardForbiddenOtherDesc
+              : messages.board.boardForbiddenSignInDesc}
           </p>
         </div>
         <div className="flex flex-wrap items-center justify-center gap-2">
           {!user ? (
             <Button variant="primary" onClick={() => openAuthModal('login')}>
               <LogIn />
-              Sign in
+              {messages.auth.signIn}
             </Button>
           ) : (
             <>
               <Button variant="primary" onClick={() => navigate('/boards')}>
-                Go to My Boards
+                {messages.navbar.myBoards}
               </Button>
               <Button
                 variant="ghost"
@@ -728,12 +736,12 @@ function EditableBoard() {
                   openAuthModal('login')
                 }}
               >
-                Switch account
+                {messages.auth.signOut}
               </Button>
             </>
           )}
           <Button variant="ghost" onClick={() => navigate('/')}>
-            Home
+            {messages.home.backHome}
           </Button>
         </div>
       </div>
@@ -743,10 +751,10 @@ function EditableBoard() {
   if (boardNotFound) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 bg-canvas px-4 text-center">
-        <h1 className="text-xl font-semibold text-fg">Board not found</h1>
-        <p className="text-sm text-muted">This board may have expired or never existed.</p>
+        <h1 className="text-xl font-semibold text-fg">{messages.board.boardNotFoundTitle}</h1>
+        <p className="text-sm text-muted">{messages.board.boardNotFoundDesc}</p>
         <Button variant="primary" onClick={() => navigate('/')}>
-          Go to home page
+          {messages.home.backHome}
         </Button>
       </div>
     )
@@ -759,26 +767,26 @@ function EditableBoard() {
           onSubmit={handleCreateBoard}
           className="w-full max-w-sm rounded-panel border border-subtle bg-surface-raised p-5"
         >
-          <h1 className="mb-4 text-md font-semibold text-fg">Create a new board</h1>
+          <h1 className="mb-4 text-md font-semibold text-fg">{messages.board.createBoardTitle}</h1>
           {errorMessage && (
             <div className="mb-3">
               <ErrorBanner message={errorMessage} onDismiss={() => setErrorMessage(null)} />
             </div>
           )}
           <label htmlFor="board-name" className="block text-xs font-medium text-muted mb-1.5">
-            Board name
+            {messages.board.boardNameLabel}
           </label>
           <Input
             id="board-name"
             value={newBoardName}
             onChange={(e) => setNewBoardName(e.target.value)}
-            placeholder="Board name"
+            placeholder={messages.board.boardNamePlaceholder}
             required
           />
           <div className="mt-4 flex justify-end">
             <Button type="submit" variant="primary" disabled={!newBoardName.trim()}>
               <Plus />
-              Create board
+              {messages.onboarding.createAction}
             </Button>
           </div>
         </form>
@@ -888,14 +896,16 @@ function EditableBoard() {
           onDragCancel={handleDragCancel}
         >
           <HorizontalScrollArea
-            aria-label="Board columns"
+            aria-label={messages.views.board}
             viewportClassName="flex h-full min-h-0 gap-3 px-3 pb-3"
           >
             {backlogColumn && (
               <Backlog
                 columnId={backlogColumn.id}
                 cards={cardsIn(filteredCards, backlogColumn.id)}
-                emptyLabel={hasActiveCardFilters ? 'No matching cards' : 'Nothing queued'}
+                emptyLabel={
+                  hasActiveCardFilters ? messages.board.emptyColumn : messages.board.emptyBacklog
+                }
                 canAddCard={perms.canCreateCards}
                 {...cardActions}
               />
@@ -903,7 +913,7 @@ function EditableBoard() {
             <KanbanBoard
               columns={columns}
               cards={filteredCards}
-              emptyLabel={hasActiveCardFilters ? 'No matching cards' : 'No cards'}
+              emptyLabel={messages.board.emptyColumn}
               canAddCard={perms.canCreateCards}
               canAddColumn={perms.canCreateColumns}
               canEditColumn={perms.canEditColumns}
@@ -1029,18 +1039,18 @@ function EditableBoard() {
       <Modal
         open={deletingCard !== null}
         onClose={() => setDeletingCard(null)}
-        title="Delete card"
+        title={messages.board.deleteCard}
         size="sm"
       >
         <p className="text-sm text-muted">
-          {`"${deletingCard?.title}" will be removed from this board permanently.`}
+          {format(messages.board.deleteCardConfirm, { title: deletingCard?.title ?? '' })}
         </p>
         <ModalFooter>
           <Button variant="ghost" onClick={() => setDeletingCard(null)}>
-            Cancel
+            {messages.common.cancel}
           </Button>
           <Button variant="danger" onClick={() => deletingCard && deleteCard(deletingCard)}>
-            Delete card
+            {messages.board.deleteCard}
           </Button>
         </ModalFooter>
       </Modal>
@@ -1048,18 +1058,21 @@ function EditableBoard() {
       <Modal
         open={deletingColumn !== null}
         onClose={() => setDeletingColumn(null)}
-        title="Delete column"
+        title={messages.board.deleteColumn}
         size="sm"
       >
         <p className="text-sm text-muted">
-          {`"${deletingColumn?.name}" and every card inside it will be removed permanently.`}
+          {format(messages.board.deleteColumnConfirm, {
+            name: deletingColumn?.name ?? '',
+            count: deletingColumn ? cardsIn(cards, deletingColumn.id).length : 0,
+          })}
         </p>
         <ModalFooter>
           <Button variant="ghost" onClick={() => setDeletingColumn(null)}>
-            Cancel
+            {messages.common.cancel}
           </Button>
           <Button variant="danger" onClick={() => deletingColumn && deleteColumn(deletingColumn)}>
-            Delete column
+            {messages.board.deleteColumn}
           </Button>
         </ModalFooter>
       </Modal>

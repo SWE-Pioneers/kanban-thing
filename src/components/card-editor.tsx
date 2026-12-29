@@ -5,6 +5,7 @@ import { Ban, Image as ImageIcon, Link2, Plus, Users, X } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import { Badge, Button, IconButton, Input, Modal, ModalFooter, Textarea } from '@/components/ui'
 import DueDatePicker from '@/components/due-date-picker'
+import { useI18n } from '@/contexts/locale-context'
 import { dayToDueDate, dueDateToDay } from '@/lib/date-utils'
 import { LABEL_COLORS, LABEL_COLOR_NAMES } from '@/lib/colors'
 import { cn } from '@/lib/utils'
@@ -59,6 +60,7 @@ export default function CardEditor({
   isEditing,
   teamMembers = [],
 }: CardEditorProps) {
+  const { messages, format } = useI18n()
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [color, setColor] = useState('')
@@ -117,7 +119,7 @@ export default function CardEditor({
     const trimmedUrl = linkUrl.trim()
     const parsed = parseHttpUrl(trimmedUrl)
     if (!parsed) {
-      setLinkError('Link URL must start with http:// or https://')
+      setLinkError(messages.board.linkUrlInvalid)
       return
     }
 
@@ -143,14 +145,14 @@ export default function CardEditor({
     e.preventDefault()
 
     if (!title.trim()) {
-      setTitleError('Title is required')
+      setTitleError(messages.board.cardTitleRequired)
       titleRef.current?.focus()
       return
     }
 
     const normalizedColor = color.trim()
     if (normalizedColor && !CUSTOM_COLOR_PATTERN.test(normalizedColor)) {
-      setColorError('Colour must be a 3- or 6-digit hex value')
+      setColorError(messages.board.customColourInvalid)
       colorRef.current?.focus()
       return
     }
@@ -181,7 +183,11 @@ export default function CardEditor({
       .map((a) => ({ user_id: a.user_id, name: a.name, email: a.email ?? '', phone: null })),
   ]
 
-  const modalTitle = isEditing ? 'Edit card' : columnName ? `Add card to ${columnName}` : 'Add card'
+  const modalTitle = isEditing
+    ? messages.board.editCard
+    : columnName
+      ? format(messages.board.addCardTo, { column: columnName })
+      : messages.board.addCard
 
   return (
     <Modal open={isOpen} onClose={onClose} title={modalTitle} size="lg">
@@ -189,7 +195,7 @@ export default function CardEditor({
         <div className="space-y-4">
           <div>
             <label htmlFor="card-title" className="block text-xs font-medium text-muted mb-1.5">
-              Title
+              {messages.board.cardTitle}
             </label>
             <Input
               id="card-title"
@@ -199,7 +205,7 @@ export default function CardEditor({
                 setTitle(e.target.value)
                 if (titleError) setTitleError('')
               }}
-              placeholder="Card title"
+              placeholder={messages.board.cardTitlePlaceholder}
               aria-invalid={Boolean(titleError)}
               aria-describedby="card-title-error"
               autoFocus
@@ -212,7 +218,7 @@ export default function CardEditor({
           <div>
             <div className="mb-1.5 flex items-center justify-between">
               <label htmlFor="card-description" className="block text-xs font-medium text-muted">
-                Description
+                {messages.board.description}
               </label>
               <Button
                 variant="link"
@@ -220,7 +226,7 @@ export default function CardEditor({
                 className="h-auto px-0"
                 onClick={() => setIsPreview(!isPreview)}
               >
-                {isPreview ? 'Edit' : 'Preview'}
+                {isPreview ? messages.common.edit : messages.common.preview}
               </Button>
             </div>
             {isPreview ? (
@@ -232,20 +238,20 @@ export default function CardEditor({
                 id="card-description"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="Supports markdown formatting"
+                placeholder={messages.board.descriptionPlaceholder}
               />
             )}
           </div>
 
           <div>
             <label htmlFor="card-color" className="block text-xs font-medium text-muted mb-1.5">
-              Colour
+              {messages.board.colour}
             </label>
-            <div role="radiogroup" aria-label="Card colour" className="flex items-center gap-1">
+            <div role="radiogroup" aria-label={messages.board.colour} className="flex items-center gap-1">
               <IconButton
                 role="radio"
                 aria-checked={color === ''}
-                label="No colour"
+                label={messages.board.noColour}
                 size="sm"
                 onClick={() => {
                   setColor('')
@@ -277,6 +283,7 @@ export default function CardEditor({
             </div>
             <Input
               id="card-color"
+              dir="ltr"
               ref={colorRef}
               value={color}
               onChange={(e) => {
@@ -284,7 +291,7 @@ export default function CardEditor({
                 if (colorError) setColorError('')
               }}
               className="mt-1.5"
-              placeholder="Custom colour, e.g. #30a46c. Leave empty for none"
+              placeholder={messages.board.customColourPlaceholder}
               aria-invalid={Boolean(colorError)}
               aria-describedby="card-color-error"
             />
@@ -295,7 +302,7 @@ export default function CardEditor({
 
           <div>
             <label htmlFor="card-due-date" className="block text-xs font-medium text-muted mb-1.5">
-              Due date
+              {messages.board.dueDate}
             </label>
             <DueDatePicker id="card-due-date" value={dueDate} onChange={setDueDate} />
           </div>
@@ -303,10 +310,10 @@ export default function CardEditor({
           <div>
             <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted">
               <Users aria-hidden className="size-3.5" />
-              <span>Assignees</span>
+              <span>{messages.board.assignees}</span>
             </div>
             {selectableMembers.length > 0 ? (
-              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Assignees">
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label={messages.board.assignees}>
                 {selectableMembers.map((member) => {
                   const selected = assignees.some((item) => item.user_id === member.user_id)
                   return (
@@ -338,7 +345,7 @@ export default function CardEditor({
               </div>
             ) : (
               <p className="text-xs text-subtle">
-                No teammates available yet. Verified team members will appear here to assign.
+                {messages.board.noTeammatesYet}
               </p>
             )}
           </div>
@@ -346,11 +353,11 @@ export default function CardEditor({
           <div>
             <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted">
               <Link2 aria-hidden className="size-3.5" />
-              <span>Attached links</span>
+              <span>{messages.board.attachedLinks}</span>
             </div>
 
             {links.length > 0 && (
-              <ul aria-label="Attached links" className="mb-2 space-y-1.5">
+              <ul aria-label={messages.board.attachedLinks} className="mb-2 space-y-1.5">
                 {links.map((link) => (
                   <li
                     key={link.id}
@@ -359,10 +366,12 @@ export default function CardEditor({
                     <Link2 aria-hidden className="size-3.5 shrink-0 text-accent" />
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-medium text-fg">{link.label}</p>
-                      <p className="truncate text-2xs text-subtle">{link.url}</p>
+                      <p dir="ltr" className="truncate text-2xs text-subtle">
+                        {link.url}
+                      </p>
                     </div>
                     <IconButton
-                      label={`Remove link ${link.label}`}
+                      label={`${messages.board.removeLink}: ${link.label}`}
                       size="sm"
                       icon={<X />}
                       onClick={() => handleRemoveLink(link.id)}
@@ -374,13 +383,14 @@ export default function CardEditor({
 
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1.4fr_auto]">
               <Input
-                aria-label="Link label"
+                aria-label={messages.board.linkLabelPlaceholder}
                 value={linkLabel}
                 onChange={(e) => setLinkLabel(e.target.value)}
-                placeholder="Label (optional)"
+                placeholder={messages.board.linkLabelPlaceholder}
               />
               <Input
-                aria-label="Link URL"
+                aria-label={messages.board.linkUrlPlaceholder}
+                dir="ltr"
                 value={linkUrl}
                 onChange={(e) => {
                   setLinkUrl(e.target.value)
@@ -392,13 +402,13 @@ export default function CardEditor({
                     handleAddLink()
                   }
                 }}
-                placeholder="https://..."
+                placeholder={messages.board.linkUrlPlaceholder}
                 aria-invalid={Boolean(linkError)}
                 aria-describedby="card-link-error"
               />
               <Button type="button" size="sm" onClick={handleAddLink} className="h-9 sm:h-auto">
                 <Plus />
-                Add link
+                {messages.board.addLink}
               </Button>
             </div>
             <p id="card-link-error" role="alert" className="mt-1 min-h-4 text-xs text-danger">
@@ -410,9 +420,9 @@ export default function CardEditor({
             <div className="mb-1.5 flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted">
                 <ImageIcon aria-hidden className="size-3.5" />
-                Attach images
+                {messages.board.attachImages}
               </span>
-              <Badge variant="neutral">Disabled — coming soon</Badge>
+              <Badge variant="neutral">{messages.board.disabledComingSoon}</Badge>
             </div>
             <button
               type="button"
@@ -421,17 +431,17 @@ export default function CardEditor({
               className="flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-control border border-dashed border-subtle bg-surface px-3 py-3 text-xs text-subtle opacity-60"
             >
               <ImageIcon aria-hidden className="size-4" />
-              <span>Attach images (coming soon)</span>
+              <span>{messages.board.imageUploadHint}</span>
             </button>
           </div>
         </div>
 
         <ModalFooter>
           <Button variant="ghost" onClick={onClose} disabled={isSaving}>
-            Cancel
+            {messages.common.cancel}
           </Button>
           <Button type="submit" variant="primary" disabled={isSaving}>
-            {isSaving ? 'Saving' : 'Save card'}
+            {isSaving ? messages.common.saving : messages.common.save}
           </Button>
         </ModalFooter>
       </form>

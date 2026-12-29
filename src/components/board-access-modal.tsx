@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Globe, Link2, Lock, Shield, ShieldCheck, Trash2, UserPlus, Users } from 'lucide-react'
 import { Badge, Button, IconButton, Input, Modal, ModalFooter, Select } from '@/components/ui'
 import { useAuth } from '@/contexts/auth-context'
+import { useI18n } from '@/contexts/locale-context'
 import {
   addBoardMember,
   claimBoard,
@@ -33,49 +34,6 @@ interface BoardAccessModalProps {
     visibility?: BoardVisibility
     role?: BoardRole | null
   }) => void
-}
-
-const VISIBILITY_OPTIONS: {
-  value: BoardVisibility
-  label: string
-  description: string
-  icon: typeof Lock
-}[] = [
-  {
-    value: 'private',
-    label: 'Private',
-    description: 'Only the owner and invited members can access this board.',
-    icon: Lock,
-  },
-  {
-    value: 'link',
-    label: 'Anyone with link',
-    description: 'Anyone with the board link (and password, if set) can open it.',
-    icon: Link2,
-  },
-  {
-    value: 'public',
-    label: 'Public',
-    description: 'Open board accessible via link without account restrictions.',
-    icon: Globe,
-  },
-]
-
-const ACTION_LABELS: Record<BoardAction, string> = {
-  'board:read': 'View board',
-  'board:manage': 'Manage board',
-  'board:brief_edit': 'Edit brief',
-  'column:create': 'Create columns',
-  'column:edit': 'Edit columns',
-  'column:delete': 'Delete columns',
-  'card:create': 'Create cards',
-  'card:edit': 'Edit cards',
-  'card:move': 'Move cards',
-  'card:delete': 'Delete cards',
-  'note:create': 'Create notes',
-  'note:edit': 'Edit notes',
-  'note:delete': 'Delete notes',
-  'share:manage': 'Manage share links',
 }
 
 const OWN_ONLY_ACTIONS = new Set<BoardAction>([
@@ -139,6 +97,7 @@ export function BoardAccessModal({
   onUpdated,
 }: BoardAccessModalProps) {
   const { user, openAuthModal } = useAuth()
+  const { messages } = useI18n()
   const [activeTab, setActiveTab] = useState<'members' | 'permissions'>('members')
   const [members, setMembers] = useState<BoardMember[]>([])
   const [loadingMembers, setLoadingMembers] = useState(false)
@@ -301,7 +260,7 @@ export function BoardAccessModal({
     try {
       const res = await updateBoardPolicies(boardId, policies)
       setPolicies(buildInitialPolicies(res.policies))
-      setNotice('Permissions matrix saved.')
+      setNotice(messages.access.matrixSaved)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save permissions matrix.')
     } finally {
@@ -309,12 +268,38 @@ export function BoardAccessModal({
     }
   }
 
+  const visibilityOptions = [
+    {
+      value: 'private' as const,
+      label: messages.access.visPrivate,
+      description: messages.access.visPrivateDesc,
+      icon: Lock,
+    },
+    {
+      value: 'link' as const,
+      label: messages.access.visLink,
+      description: messages.access.visLinkDesc,
+      icon: Link2,
+    },
+    {
+      value: 'public' as const,
+      label: messages.access.visPublic,
+      description: messages.access.visPublicDesc,
+      icon: Globe,
+    },
+  ]
+
+  const roleLabels: Record<BoardRole, string> = {
+    owner: messages.access.roleOwner,
+    editor: messages.access.roleEditor,
+    viewer: messages.access.roleViewer,
+  }
+
   return (
     <Modal
       open={open}
       onClose={onClose}
-      title="Access & members"
-      description="Manage ownership, visibility, and account collaborators for this board."
+      title={messages.access.title}
       size={isOwner && activeTab === 'permissions' ? 'lg' : 'md'}
     >
       {ownerId === null && (
@@ -322,20 +307,15 @@ export function BoardAccessModal({
           <div className="flex items-start gap-3">
             <ShieldCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-accent" />
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-medium text-fg">Unowned board</p>
-              <p className="mt-1 text-xs text-muted">
-                This board is currently accessible by link and password only. Claim it to your
-                account to make it private, invite specific members, and keep it synced across
-                devices.
-              </p>
+              <p className="text-sm font-medium text-fg">{messages.access.unownedNotice}</p>
               <div className="mt-3">
                 {user ? (
                   <Button variant="primary" size="sm" onClick={handleClaim} disabled={busy}>
-                    {busy ? 'Claiming…' : 'Claim this board to your account'}
+                    {busy ? messages.access.claiming : messages.access.claimBoard}
                   </Button>
                 ) : (
                   <Button variant="primary" size="sm" onClick={() => openAuthModal('login')}>
-                    Sign in to claim this board
+                    {messages.auth.signIn}
                   </Button>
                 )}
               </div>
@@ -347,18 +327,17 @@ export function BoardAccessModal({
       {ownerId !== null && !isOwner && (
         <div className="rounded-panel border border-subtle bg-surface p-4">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-sm font-medium text-fg">Board visibility</span>
-            <Badge variant="neutral">{visibility}</Badge>
+            <span className="text-sm font-medium text-fg">{messages.access.visibilityLabel}</span>
+            <Badge variant="neutral">
+              {visibilityOptions.find((v) => v.value === visibility)?.label ?? visibility}
+            </Badge>
           </div>
           {role && (
             <div className="mt-2 flex items-center justify-between gap-2">
-              <span className="text-xs text-muted">Your role</span>
-              <Badge variant="accent">{role}</Badge>
+              <span className="text-xs text-muted">{messages.access.membersLabel}</span>
+              <Badge variant="accent">{roleLabels[role]}</Badge>
             </div>
           )}
-          <p className="mt-3 text-xs text-subtle">
-            Only the board owner can change visibility or manage members.
-          </p>
         </div>
       )}
 
@@ -366,7 +345,7 @@ export function BoardAccessModal({
         <div className="space-y-5">
           <div
             role="tablist"
-            aria-label="Access settings"
+            aria-label={messages.access.title}
             className="flex gap-1 rounded-panel border border-subtle bg-surface p-1"
           >
             <button
@@ -381,7 +360,7 @@ export function BoardAccessModal({
               }`}
             >
               <Users aria-hidden className="size-3.5" />
-              Members &amp; Visibility
+              {messages.access.tabMembers}
             </button>
             <button
               type="button"
@@ -395,7 +374,7 @@ export function BoardAccessModal({
               }`}
             >
               <Shield aria-hidden className="size-3.5" />
-              Permissions Matrix
+              {messages.access.tabPermissions}
             </button>
           </div>
 
@@ -403,10 +382,10 @@ export function BoardAccessModal({
             <>
               <div>
                 <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">
-                  Visibility
+                  {messages.access.visibilityLabel}
                 </p>
                 <div className="grid gap-2">
-                  {VISIBILITY_OPTIONS.map((option) => {
+                  {visibilityOptions.map((option) => {
                     const Icon = option.icon
                     const selected = visibility === option.value
                     return (
@@ -416,7 +395,7 @@ export function BoardAccessModal({
                         disabled={busy}
                         onClick={() => void handleVisibilityChange(option.value)}
                         aria-pressed={selected}
-                        className={`focus-ring flex items-start gap-3 rounded-card border p-3 text-left transition-colors duration-fast ${
+                        className={`focus-ring flex items-start gap-3 rounded-card border p-3 text-start transition-colors duration-fast ${
                           selected
                             ? 'border-accent bg-accent-soft'
                             : 'border-subtle bg-surface hover:border-strong'
@@ -431,7 +410,6 @@ export function BoardAccessModal({
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
                             <span className="text-sm font-medium text-fg">{option.label}</span>
-                            {selected && <Badge variant="accent">Active</Badge>}
                           </div>
                           <p className="mt-0.5 text-xs text-muted">{option.description}</p>
                         </div>
@@ -443,28 +421,29 @@ export function BoardAccessModal({
 
               <div className="border-t border-subtle pt-4">
                 <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">
-                  Add member
+                  {messages.access.inviteAction}
                 </p>
                 <form onSubmit={handleAddMember} className="flex flex-wrap items-center gap-2">
                   <Input
                     type="email"
+                    dir="ltr"
                     value={inviteEmail}
                     onChange={(e) => setInviteEmail(e.target.value)}
-                    placeholder="collaborator@example.com"
-                    aria-label="Member email"
+                    placeholder={messages.access.inviteEmailPlaceholder}
+                    aria-label={messages.auth.email}
                     className="min-w-[12rem] flex-1"
                     disabled={busy}
                     required
                   />
                   <Select
-                    aria-label="Member role"
+                    aria-label={messages.access.membersLabel}
                     value={inviteRole}
                     onChange={(e) => setInviteRole(e.target.value as 'editor' | 'viewer')}
                     disabled={busy}
                     className="w-28"
                   >
-                    <option value="editor">Editor</option>
-                    <option value="viewer">Viewer</option>
+                    <option value="editor">{messages.access.inviteRoleEditor}</option>
+                    <option value="viewer">{messages.access.inviteRoleViewer}</option>
                   </Select>
                   <Button
                     type="submit"
@@ -473,33 +452,35 @@ export function BoardAccessModal({
                     disabled={busy || !inviteEmail.trim()}
                   >
                     <UserPlus />
-                    Add
+                    {messages.access.inviteAction}
                   </Button>
                 </form>
               </div>
 
               <div className="border-t border-subtle pt-4">
                 <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">
-                  Members ({members.length})
+                  {messages.access.membersLabel} ({members.length})
                 </p>
                 {loadingMembers ? (
-                  <p className="text-xs text-subtle">Loading members…</p>
+                  <p className="text-xs text-subtle">{messages.common.loading}</p>
                 ) : members.length === 0 ? (
-                  <p className="text-xs text-subtle">No invited members yet.</p>
+                  <p className="text-xs text-subtle">{messages.access.noMembers}</p>
                 ) : (
                   <ul className="divide-y divide-subtle rounded-card border border-subtle bg-surface">
                     {members.map((member) => (
                       <li key={member.user_id} className="flex items-center gap-2 px-3 py-2">
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-sm font-medium text-fg">{member.name}</p>
-                          <p className="truncate text-2xs text-subtle">{member.email}</p>
+                          <p dir="ltr" className="truncate text-2xs text-subtle">
+                            {member.email}
+                          </p>
                         </div>
                         <Badge variant={member.role === 'owner' ? 'accent' : 'neutral'}>
-                          {member.role}
+                          {roleLabels[member.role]}
                         </Badge>
                         {member.role !== 'owner' && (
                           <IconButton
-                            label={`Remove ${member.email}`}
+                            label={`${messages.access.removeMember}: ${member.email}`}
                             variant="danger"
                             size="sm"
                             icon={<Trash2 />}
@@ -517,35 +498,34 @@ export function BoardAccessModal({
 
           {activeTab === 'permissions' && (
             <div className="space-y-4">
-              <p className="text-xs text-muted">
-                Configure role permissions and attribute-based restrictions (Own only / Assigned
-                only) for Editors and Viewers.
-              </p>
-
               {loadingPolicies ? (
-                <p className="text-xs text-subtle">Loading permissions…</p>
+                <p className="text-xs text-subtle">{messages.common.loading}</p>
               ) : (
                 <div className="overflow-x-auto rounded-card border border-subtle bg-surface">
-                  <table className="w-full border-collapse text-left text-xs">
+                  <table className="w-full border-collapse text-start text-xs">
                     <thead>
                       <tr className="border-b border-subtle bg-surface-raised text-2xs font-medium uppercase tracking-wide text-muted">
-                        <th className="px-3 py-2">Action</th>
-                        <th className="px-3 py-2">Editor</th>
-                        <th className="px-3 py-2">Viewer</th>
+                        <th className="px-3 py-2">{messages.access.matrixAction}</th>
+                        <th className="px-3 py-2">{messages.access.roleEditor}</th>
+                        <th className="px-3 py-2">{messages.access.roleViewer}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-subtle">
                       {BOARD_ACTIONS.map((action) => {
                         const supportsOwnOnly = OWN_ONLY_ACTIONS.has(action)
                         const supportsAssignedOnly = ASSIGNED_ONLY_ACTIONS.has(action)
+                        const actionLabel = messages.access.actions[action] ?? action
                         return (
                           <tr key={action} className="align-top">
                             <td className="px-3 py-2.5 font-medium text-fg">
-                              {ACTION_LABELS[action]}
+                              {actionLabel}
                             </td>
                             {POLICY_ROLES.map((targetRole) => {
                               const policy = getPolicy(targetRole, action)
-                              const roleLabel = targetRole === 'editor' ? 'Editor' : 'Viewer'
+                              const roleLabel =
+                                targetRole === 'editor'
+                                  ? messages.access.roleEditor
+                                  : messages.access.roleViewer
                               return (
                                 <td key={targetRole} className="px-3 py-2.5">
                                   <div className="flex flex-col gap-1.5">
@@ -559,14 +539,13 @@ export function BoardAccessModal({
                                             allowed: e.target.checked,
                                           })
                                         }
-                                        aria-label={`${roleLabel} allow ${ACTION_LABELS[action]}`}
+                                        aria-label={`${roleLabel} ${actionLabel}`}
                                         className="size-3.5 rounded border-subtle accent-accent"
                                       />
-                                      <span>Allow</span>
                                     </label>
                                     {supportsOwnOnly && (
                                       <label
-                                        className={`inline-flex items-center gap-2 pl-5 text-2xs ${
+                                        className={`inline-flex items-center gap-2 ps-5 text-2xs ${
                                           policy.allowed
                                             ? 'cursor-pointer text-muted'
                                             : 'cursor-not-allowed text-subtle opacity-60'
@@ -581,15 +560,15 @@ export function BoardAccessModal({
                                               own_only: e.target.checked,
                                             })
                                           }
-                                          aria-label={`${roleLabel} own only ${ACTION_LABELS[action]}`}
+                                          aria-label={`${roleLabel} ${messages.access.ownOnly} ${actionLabel}`}
                                           className="size-3 rounded border-subtle accent-accent"
                                         />
-                                        <span>Own only</span>
+                                        <span>{messages.access.ownOnly}</span>
                                       </label>
                                     )}
                                     {supportsAssignedOnly && (
                                       <label
-                                        className={`inline-flex items-center gap-2 pl-5 text-2xs ${
+                                        className={`inline-flex items-center gap-2 ps-5 text-2xs ${
                                           policy.allowed
                                             ? 'cursor-pointer text-muted'
                                             : 'cursor-not-allowed text-subtle opacity-60'
@@ -604,10 +583,10 @@ export function BoardAccessModal({
                                               assigned_only: e.target.checked,
                                             })
                                           }
-                                          aria-label={`${roleLabel} assigned only ${ACTION_LABELS[action]}`}
+                                          aria-label={`${roleLabel} ${messages.access.assignedOnly} ${actionLabel}`}
                                           className="size-3 rounded border-subtle accent-accent"
                                         />
-                                        <span>Assigned only</span>
+                                        <span>{messages.access.assignedOnly}</span>
                                       </label>
                                     )}
                                   </div>
@@ -630,7 +609,7 @@ export function BoardAccessModal({
                   disabled={loadingPolicies || savingPolicies}
                   onClick={() => void handleSavePolicies()}
                 >
-                  {savingPolicies ? 'Saving…' : 'Save permissions'}
+                  {savingPolicies ? messages.common.saving : messages.access.matrixSave}
                 </Button>
               </div>
             </div>
@@ -651,7 +630,7 @@ export function BoardAccessModal({
 
       <ModalFooter>
         <Button variant="ghost" onClick={onClose}>
-          Close
+          {messages.common.close}
         </Button>
       </ModalFooter>
     </Modal>

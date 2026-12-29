@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, ArrowRight } from 'lucide-react'
 import { IconButton } from '@/components/ui'
+import { useI18n } from '@/contexts/locale-context'
 import { cn } from '@/lib/utils'
 
 export interface HorizontalScrollState {
@@ -11,13 +12,15 @@ export interface HorizontalScrollState {
 }
 
 export function getHorizontalScrollState(
-  element: Pick<HTMLElement, 'clientWidth' | 'scrollLeft' | 'scrollWidth'>
+  element: Pick<HTMLElement, 'clientWidth' | 'scrollLeft' | 'scrollWidth'>,
+  isRtl = false
 ): HorizontalScrollState {
   const maxScrollLeft = Math.max(0, element.scrollWidth - element.clientWidth)
+  const offset = isRtl ? Math.abs(element.scrollLeft) : element.scrollLeft
 
   return {
-    canScrollLeft: element.scrollLeft > 1,
-    canScrollRight: element.scrollLeft < maxScrollLeft - 1,
+    canScrollLeft: offset > 1,
+    canScrollRight: offset < maxScrollLeft - 1,
   }
 }
 
@@ -34,6 +37,7 @@ export function HorizontalScrollArea({
   className,
   viewportClassName,
 }: HorizontalScrollAreaProps) {
+  const { isRtl } = useI18n()
   const viewportRef = useRef<HTMLDivElement>(null)
   const [scrollState, setScrollState] = useState<HorizontalScrollState>({
     canScrollLeft: false,
@@ -45,7 +49,7 @@ export function HorizontalScrollArea({
     const viewport = viewportRef.current
     if (!viewport) return
 
-    const updateScrollState = () => setScrollState(getHorizontalScrollState(viewport))
+    const updateScrollState = () => setScrollState(getHorizontalScrollState(viewport, isRtl))
     updateScrollState()
     viewport.addEventListener('scroll', updateScrollState, { passive: true })
 
@@ -62,14 +66,15 @@ export function HorizontalScrollArea({
       resizeObserver?.disconnect()
       mutationObserver?.disconnect()
     }
-  }, [])
+  }, [isRtl])
 
   const scrollBy = (direction: -1 | 1) => {
     const viewport = viewportRef.current
     if (!viewport) return
 
+    const sign = isRtl ? -direction : direction
     viewport.scrollBy({
-      left: direction * Math.max(viewport.clientWidth * 0.8, 280),
+      left: sign * Math.max(viewport.clientWidth * 0.8, 280),
       behavior: 'smooth',
     })
   }
@@ -102,7 +107,7 @@ export function HorizontalScrollArea({
       {canScrollRight && (
         <div
           aria-hidden
-          className="pointer-events-none absolute inset-y-0 right-0 w-16 bg-gradient-to-l from-canvas to-transparent"
+          className="pointer-events-none absolute inset-y-0 end-0 w-16 bg-gradient-to-l rtl:bg-gradient-to-r from-canvas to-transparent"
         />
       )}
 
@@ -118,7 +123,7 @@ export function HorizontalScrollArea({
               size="sm"
               variant="secondary"
               className="pointer-events-auto border border-subtle bg-surface-raised shadow-popover"
-              icon={<ArrowLeft />}
+              icon={<ArrowLeft className="rtl:rotate-180" />}
               onClick={() => scrollBy(-1)}
             />
           ) : (
@@ -132,7 +137,7 @@ export function HorizontalScrollArea({
                 label="Scroll board right"
                 size="sm"
                 variant="secondary"
-                icon={<ArrowRight />}
+                icon={<ArrowRight className="rtl:rotate-180" />}
                 onClick={() => scrollBy(1)}
               />
             </div>

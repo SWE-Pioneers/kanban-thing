@@ -1,3 +1,5 @@
+import { formatTemplate, getActiveLocale, getMessages } from '@/lib/i18n'
+
 const startOfLocalDay = (date: Date) => {
   const copy = new Date(date)
   copy.setHours(0, 0, 0, 0)
@@ -23,14 +25,16 @@ const daysUntilDue = (dueDate: string) => {
 
 export const formatDueDate = (dueDate: string) => {
   const days = daysUntilDue(dueDate)
+  const messages = getMessages()
 
-  if (days === 0) return 'Today'
-  if (days === 1) return 'Tomorrow'
-  if (days === -1) return 'Yesterday'
-  if (days < 0) return `${Math.abs(days)} days ago`
-  if (days === 2) return 'In 2 days'
+  if (days === 0) return messages.dates.today
+  if (days === 1) return messages.dates.tomorrow
+  if (days === -1) return messages.dates.yesterday
+  if (days < 0) return formatTemplate(messages.dates.daysAgo, { days: Math.abs(days) })
+  if (days === 2) return messages.dates.inTwoDays
 
-  return parseDueDate(dueDate).toLocaleDateString(undefined, {
+  const locale = getActiveLocale()
+  return parseDueDate(dueDate).toLocaleDateString(locale === 'ar' ? 'ar-LY' : undefined, {
     month: 'short',
     day: 'numeric',
   })

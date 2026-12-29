@@ -15,6 +15,7 @@ import {
   DropdownMenuTrigger,
   IconButton,
 } from '@/components/ui'
+import { useI18n } from '@/contexts/locale-context'
 import { useIsTouchViewport } from '@/hooks/use-is-touch-viewport'
 import { useLongPress } from '@/hooks/use-long-press'
 import { checklistProgress } from '@/lib/checklist'
@@ -49,6 +50,7 @@ function CardFace({
   dragHandle?: React.ReactNode
   menu?: React.ReactNode
 }) {
+  const { messages, format } = useI18n()
   const progress = checklistProgress(card.description ?? '')
   const assignees = card.assignees ?? []
   const linkCount = card.links?.length ?? 0
@@ -62,7 +64,7 @@ function CardFace({
       {card.color && (
         <span
           aria-hidden
-          className="absolute inset-y-1 left-0 w-[3px] rounded-full"
+          className="absolute inset-y-1 start-0 w-[3px] rounded-full"
           style={{ backgroundColor: card.color }}
         />
       )}
@@ -106,16 +108,16 @@ function CardFace({
           )}
           {creatorName && (
             <span
-              title={`Created by ${creatorName}`}
+              title={format(messages.board.createdBy, { name: creatorName })}
               className="max-w-[9rem] truncate text-2xs text-subtle"
             >
-              by {creatorName}
+              {format(messages.board.byCreator, { name: creatorName })}
             </span>
           )}
           {assignees.length > 0 && (
             <div
-              className="ml-auto flex items-center -space-x-1"
-              aria-label={`Assigned to ${assignees.map((a) => a.name).join(', ')}`}
+              className="ms-auto flex items-center -space-x-1 rtl:space-x-reverse"
+              aria-label={assignees.map((a) => a.name).join(', ')}
             >
               {assignees.slice(0, 3).map((assignee) => (
                 <span
@@ -168,6 +170,7 @@ export function SortableCard({
   onDeleteCard,
   onMoveCard,
 }: { card: Card } & CardActions) {
+  const { messages, format } = useI18n()
   const isTouchViewport = useIsTouchViewport()
   const [sheetOpen, setSheetOpen] = useState(false)
 
@@ -209,30 +212,30 @@ export function SortableCard({
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <IconButton
-            label={`Options for ${card.title}`}
+            label={card.title}
             size="sm"
             icon={<MoreHorizontal />}
-            className="hidden sm:inline-flex -mr-1 opacity-0 transition-opacity duration-fast ease-out group-hover:opacity-100 focus-visible:opacity-100"
+            className="hidden sm:inline-flex -me-1 opacity-0 transition-opacity duration-fast ease-out group-hover:opacity-100 focus-visible:opacity-100"
           />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           {canEdit && (
             <DropdownMenuItem onSelect={() => onEditCard(card)}>
               <Pencil />
-              Edit card
+              {messages.board.editCard}
             </DropdownMenuItem>
           )}
           {canEdit && otherTargets.length > 0 && <DropdownMenuSeparator />}
           {otherTargets.map((target) => (
             <DropdownMenuItem key={target.id} onSelect={() => onMoveCard(card, target.id)}>
-              Move to {target.name}
+              {format(messages.board.moveTo, { column: target.name })}
             </DropdownMenuItem>
           ))}
           {(canEdit || otherTargets.length > 0) && canDelete && <DropdownMenuSeparator />}
           {canDelete && (
             <DropdownMenuItem destructive onSelect={() => onDeleteCard(card)}>
               <Trash2 />
-              Delete card
+              {messages.board.deleteCard}
             </DropdownMenuItem>
           )}
         </DropdownMenuContent>
@@ -244,11 +247,11 @@ export function SortableCard({
     <button
       ref={isTouchViewport ? setActivatorNodeRef : undefined}
       type="button"
-      aria-label={`Drag ${card.title}`}
+      aria-label={card.title}
       onTouchStart={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
       {...(isTouchViewport ? listeners : {})}
-      className="sm:hidden -ml-1 mt-0.5 flex size-6 shrink-0 touch-none items-center justify-center rounded-control text-subtle hover:bg-surface-hover hover:text-fg"
+      className="sm:hidden -ms-1 mt-0.5 flex size-6 shrink-0 touch-none items-center justify-center rounded-control text-subtle hover:bg-surface-hover hover:text-fg"
     >
       <GripVertical aria-hidden className="size-3.5" />
     </button>
@@ -258,21 +261,21 @@ export function SortableCard({
     ...(canEdit
       ? [
           {
-            label: 'Edit card',
+            label: messages.board.editCard,
             icon: <Pencil className="size-4" />,
             onSelect: () => onEditCard(card),
           },
         ]
       : []),
     ...otherTargets.map((target) => ({
-      label: `Move to ${target.name}`,
-      icon: <ArrowRight className="size-4" />,
+      label: format(messages.board.moveTo, { column: target.name }),
+      icon: <ArrowRight className="size-4 rtl:rotate-180" />,
       onSelect: () => onMoveCard(card, target.id),
     })),
     ...(canDelete
       ? [
           {
-            label: 'Delete card',
+            label: messages.board.deleteCard,
             icon: <Trash2 className="size-4" />,
             destructive: true,
             onSelect: () => onDeleteCard(card),

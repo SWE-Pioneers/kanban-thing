@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react'
 import { Button, Modal, ModalFooter, Select, Textarea } from '@/components/ui'
+import { useI18n } from '@/contexts/locale-context'
 
 const MAX_BULK_CARDS = 200
 const MAX_TITLE_LENGTH = 200
@@ -23,6 +24,7 @@ interface BulkAddProps {
 }
 
 export default function BulkAdd({ isOpen, onClose, columns, onSave }: BulkAddProps) {
+  const { messages } = useI18n()
   const defaultColumnId =
     columns.find((column) => column.name === 'Backlog')?.id ?? columns[0]?.id ?? ''
   const [selectedColumnId, setSelectedColumnId] = useState('')
@@ -43,7 +45,7 @@ export default function BulkAdd({ isOpen, onClose, columns, onSave }: BulkAddPro
     e.preventDefault()
     if (!columnId || isSaving) return
     if (titles.length === 0) {
-      setListError('Enter at least one card')
+      setListError(messages.board.bulkEmptyError)
       textRef.current?.focus()
       return
     }
@@ -61,12 +63,11 @@ export default function BulkAdd({ isOpen, onClose, columns, onSave }: BulkAddPro
     <Modal
       open={isOpen}
       onClose={onClose}
-      title="Paste a list"
-      description="One card per line. Bullets, numbering and checkboxes are stripped."
+      title={messages.board.createBulkCards}
     >
       <form onSubmit={handleSubmit}>
         <label htmlFor="bulk-column" className="block text-xs font-medium text-muted mb-1.5">
-          Column
+          {messages.board.columnLabel}
         </label>
         <Select
           id="bulk-column"
@@ -81,7 +82,7 @@ export default function BulkAdd({ isOpen, onClose, columns, onSave }: BulkAddPro
         </Select>
 
         <label htmlFor="bulk-lines" className="mt-4 block text-xs font-medium text-muted mb-1.5">
-          Cards
+          {messages.views.historyFilterCards}
         </label>
         <Textarea
           id="bulk-lines"
@@ -91,7 +92,7 @@ export default function BulkAdd({ isOpen, onClose, columns, onSave }: BulkAddPro
             setText(e.target.value)
             if (listError) setListError('')
           }}
-          placeholder="One card per line"
+          placeholder={messages.board.bulkPlaceholder}
           rows={6}
           aria-invalid={Boolean(listError)}
           aria-describedby="bulk-summary bulk-lines-error"
@@ -99,16 +100,9 @@ export default function BulkAdd({ isOpen, onClose, columns, onSave }: BulkAddPro
         />
 
         <p id="bulk-summary" role="status" aria-live="polite" className="mt-1 text-xs text-subtle">
-          {titles.length === 0 ? (
-            'Blank lines are skipped.'
-          ) : (
-            <>
-              <span className="font-mono tabular-nums">{titles.length}</span>
-              {titles.length === 1 ? ' card' : ' cards'} will be added to {columnName}.
-            </>
-          )}
+          <span className="font-mono tabular-nums">{titles.length}</span> · {columnName}
           {parsed.length > MAX_BULK_CARDS && (
-            <span className="text-danger"> Only the first {MAX_BULK_CARDS} lines will be added.</span>
+            <span className="text-danger"> ({MAX_BULK_CARDS} max)</span>
           )}
         </p>
         <p id="bulk-lines-error" role="alert" className="mt-1 min-h-4 text-xs text-danger">
@@ -117,10 +111,10 @@ export default function BulkAdd({ isOpen, onClose, columns, onSave }: BulkAddPro
 
         <ModalFooter>
           <Button variant="ghost" onClick={onClose} disabled={isSaving}>
-            Cancel
+            {messages.common.cancel}
           </Button>
           <Button type="submit" variant="primary" disabled={isSaving || !columnId}>
-            {titles.length === 1 ? 'Add 1 card' : `Add ${titles.length} cards`}
+            {messages.common.add} ({titles.length})
           </Button>
         </ModalFooter>
       </form>

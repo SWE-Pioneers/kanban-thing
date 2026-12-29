@@ -34,8 +34,8 @@ describe('AuthGate', () => {
     )
 
     expect(screen.queryByText('Private workspace content')).toBeNull()
-    expect(screen.getByText('KanbanThing Workspace')).toBeTruthy()
-    expect(screen.getByLabelText('Email or phone')).toBeTruthy()
+    expect(screen.getByText('KanbanThing')).toBeTruthy()
+    expect(screen.getByLabelText('Email or phone number')).toBeTruthy()
   })
 
   it('allows read-only ?view=<token> board links without signing in', () => {
@@ -62,7 +62,7 @@ describe('AuthGate', () => {
     )
 
     expect(
-      screen.getByText(/First-time admin setup — create the administrator account/i)
+      screen.getByText(/Create the initial administrator account/i)
     ).toBeTruthy()
   })
 })

@@ -18,8 +18,10 @@ import {
 } from 'lucide-react'
 import { Badge, Button, IconButton, Input, Modal, ModalFooter, Skeleton } from '@/components/ui'
 import { useAuth } from '@/contexts/auth-context'
+import { useI18n } from '@/contexts/locale-context'
 import { claimBoard, createClient, fetchMyBoards } from '@/lib/api-client'
 import { boardPassword } from '@/lib/board-writes'
+import { formatTemplate, getMessages } from '@/lib/i18n'
 import {
   forgetBoards,
   isCurrentLibraryRefresh,
@@ -58,39 +60,54 @@ const fetchBoardSummaries = async (ids: string[]) => {
 }
 
 export const timeLeft = (expiresAt: string | null) => {
-  if (expiresAt === null) return { label: 'Permanent', urgent: false }
+  const messages = getMessages()
+  if (expiresAt === null) return { label: messages.common.permanent, urgent: false }
 
   const remaining = new Date(expiresAt).getTime() - Date.now()
-  if (remaining <= 0) return { label: 'Expired', urgent: true }
+  if (remaining <= 0) return { label: messages.lifespan.expired, urgent: true }
 
   const days = Math.floor(remaining / 86400000)
-  if (days > 0) return { label: `${days}d left`, urgent: days <= 7 }
+  if (days > 0) return { label: formatTemplate(messages.lifespan.daysLeft, { days }), urgent: days <= 7 }
 
   const hours = Math.floor(remaining / 3600000)
-  if (hours > 0) return { label: `${hours}h left`, urgent: true }
-  return { label: `${Math.max(1, Math.floor(remaining / 60000))}m left`, urgent: true }
+  if (hours > 0) return { label: formatTemplate(messages.lifespan.hoursLeft, { hours }), urgent: true }
+  return {
+    label: formatTemplate(messages.lifespan.minutesLeft, {
+      minutes: Math.max(1, Math.floor(remaining / 60000)),
+    }),
+    urgent: true,
+  }
 }
-
-const relative = (iso: string) => formatDistanceToNow(new Date(iso), { addSuffix: true })
 
 const plural = (count: number, singular: string) =>
   `${count} ${singular}${count === 1 ? '' : 's'}`
 
 function VisibilityBadge({ visibility }: { visibility: BoardVisibility }) {
+  const { messages } = useI18n()
   const Icon = visibility === 'private' ? Lock : visibility === 'public' ? Globe : Link2
+  const label =
+    visibility === 'private'
+      ? messages.access.visPrivate
+      : visibility === 'public'
+        ? messages.access.visPublic
+        : messages.access.visLink
   return (
     <Badge variant={visibility === 'private' ? 'accent' : 'neutral'} className="shrink-0">
       <Icon aria-hidden className="size-3" />
-      {visibility}
+      {label}
     </Badge>
   )
 }
 
 function BoardThumbnail({ preview }: { preview: PreviewColumn[] }) {
+  const { locale } = useI18n()
+  const isAr = locale === 'ar'
   if (preview.length === 0) {
     return (
       <div className="flex h-28 items-center justify-center rounded-card border border-dashed border-strong bg-canvas">
-        <span className="text-2xs text-subtle">No preview yet</span>
+        <span className="text-2xs text-subtle">
+          {isAr ? 'لا توجد معاينة بعد' : 'No preview yet'}
+        </span>
       </div>
     )
   }
@@ -100,11 +117,15 @@ function BoardThumbnail({ preview }: { preview: PreviewColumn[] }) {
       {preview.map((column, columnIndex) => (
         <div
           key={columnIndex}
-          aria-label={`Column ${columnIndex + 1}, ${column.cardCount} cards`}
+          aria-label={
+            isAr
+              ? `العمود ${columnIndex + 1}، ${column.cardCount} بطاقات`
+              : `Column ${columnIndex + 1}, ${column.cardCount} cards`
+          }
           className="flex min-w-0 flex-1 flex-col gap-1 overflow-hidden rounded-tag bg-surface p-1"
         >
           <p className="truncate text-2xs uppercase tracking-wide text-subtle">
-            Column {columnIndex + 1}
+            {isAr ? `العمود ${columnIndex + 1}` : `Column ${columnIndex + 1}`}
           </p>
           {Array.from({ length: column.cardCount }, (_, cardIndex) => (
             <span
@@ -119,8 +140,15 @@ function BoardThumbnail({ preview }: { preview: PreviewColumn[] }) {
 }
 
 function AccountBoardCard({ board }: { board: MyBoardSummary }) {
+  const { messages, format } = useI18n()
   const { label, urgent } = timeLeft(board.expires_at)
   const to = `/board?id=${board.id}`
+  const roleLabel =
+    board.role === 'owner'
+      ? messages.access.roleOwner
+      : board.role === 'editor'
+        ? messages.access.roleEditor
+        : messages.access.roleViewer
 
   return (
     <li className="rounded-panel border border-subtle bg-surface-raised p-3 transition-colors duration-fast ease-out hover:border-strong">
@@ -134,15 +162,16 @@ function AccountBoardCard({ board }: { board: MyBoardSummary }) {
             {board.name}
           </Link>
           <p className="mt-0.5 text-2xs text-subtle">
-            {plural(board.column_count, 'column')} &middot; {plural(board.card_count, 'card')}
+            {format(messages.library.columnsCount, { count: board.column_count })} &middot;{' '}
+            {format(messages.library.cardsCount, { count: board.card_count })}
           </p>
         </div>
       </div>
 
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
         <VisibilityBadge visibility={board.visibility} />
-        <Badge variant="neutral">{board.role}</Badge>
-        <Badge variant={urgent ? 'danger' : 'neutral'} className="ml-auto">
+        <Badge variant="neutral">{roleLabel}</Badge>
+        <Badge variant={urgent ? 'danger' : 'neutral'} className="ms-auto">
           {board.expires_at === null ? (
             <InfinityIcon aria-hidden className="size-3" />
           ) : urgent ? (
@@ -170,8 +199,14 @@ function BoardCard({
   onClaim: () => void
   onForget: () => void
 }) {
+  const { locale, messages, dateLocale } = useI18n()
+  const isAr = locale === 'ar'
   const { label, urgent } = timeLeft(entry.expiresAt)
   const to = `/board?id=${entry.id}`
+  const openedRelative = formatDistanceToNow(new Date(entry.openedAt), {
+    addSuffix: true,
+    locale: dateLocale,
+  })
 
   return (
     <li className="rounded-panel border border-subtle bg-surface-raised p-3 transition-colors duration-fast ease-out hover:border-strong">
@@ -194,13 +229,15 @@ function BoardCard({
               {entry.name}
             </Link>
           )}
-          <p className="mt-0.5 text-2xs text-subtle">Opened {relative(entry.openedAt)}</p>
+          <p className="mt-0.5 text-2xs text-subtle">
+            {isAr ? `فُتحت ${openedRelative}` : `Opened ${openedRelative}`}
+          </p>
         </div>
 
         {isGone ? (
           <Badge variant="danger" className="shrink-0">
             <AlertTriangle aria-hidden className="size-3" />
-            Gone
+            {messages.library.gone}
           </Badge>
         ) : (
           <Badge variant={urgent ? 'danger' : 'neutral'} className="shrink-0">
@@ -214,7 +251,7 @@ function BoardCard({
         )}
 
         <IconButton
-          label={`Forget ${entry.name}`}
+          label={isAr ? `إزالة ${entry.name}` : `Forget ${entry.name}`}
           variant="danger"
           size="sm"
           icon={<X />}
@@ -226,7 +263,7 @@ function BoardCard({
         <div className="mt-2.5 flex justify-end border-t border-subtle pt-2">
           <Button size="sm" variant="ghost" onClick={onClaim} disabled={claiming}>
             <ShieldCheck />
-            {claiming ? 'Claiming…' : 'Claim to account'}
+            {claiming ? messages.access.claiming : messages.library.claimAction}
           </Button>
         </div>
       )}
@@ -236,6 +273,8 @@ function BoardCard({
 
 export function BoardLibrary() {
   const { user, loading: authLoading, openAuthModal } = useAuth()
+  const { locale, messages, dateLocale } = useI18n()
+  const isAr = locale === 'ar'
   const [accountBoards, setAccountBoards] = useState<MyBoardSummary[]>([])
   const [loadingAccountBoards, setLoadingAccountBoards] = useState(false)
   const [claimingId, setClaimingId] = useState<string | null>(null)
@@ -422,10 +461,9 @@ export function BoardLibrary() {
 
   return (
     <div className="mx-auto w-full max-w-5xl px-6 py-10">
-      <h1 className="text-2xl font-semibold text-fg md:text-3xl">Your boards</h1>
+      <h1 className="text-2xl font-semibold text-fg md:text-3xl">{messages.library.title}</h1>
       <p className="mt-3 max-w-[62ch] text-md text-muted">
-        Boards synced to your account stay available on every device. Any board you open in this
-        browser is also kept in your local browser library.
+        {messages.library.subtitle}
       </p>
 
       {!authLoading && !user && (
@@ -433,19 +471,20 @@ export function BoardLibrary() {
           <div className="flex flex-wrap items-center gap-3">
             <Cloud aria-hidden className="size-4 shrink-0 text-accent" />
             <div className="min-w-0 flex-1">
-              <h2 className="text-sm font-medium text-fg">Sync boards across devices</h2>
+              <h2 className="text-sm font-medium text-fg">
+                {isAr ? 'مزامنة اللوحات عبر الأجهزة' : 'Sync boards across devices'}
+              </h2>
               <p className="mt-0.5 text-sm text-muted">
-                Sign in or create a free account to own boards permanently, make boards private, and
-                claim existing browser boards.
+                {messages.library.signInPrompt}
               </p>
             </div>
             <div className="flex items-center gap-2">
               <Button size="sm" variant="primary" onClick={() => openAuthModal('login')}>
                 <LogIn />
-                Sign in
+                {messages.auth.signIn}
               </Button>
               <Button size="sm" variant="ghost" onClick={() => openAuthModal('register')}>
-                Create account
+                {messages.auth.createAccount}
               </Button>
             </div>
           </div>
@@ -458,12 +497,12 @@ export function BoardLibrary() {
             <div className="flex items-center gap-2">
               <Cloud aria-hidden className="size-4 text-accent" />
               <h2 id="account-boards-heading" className="text-base font-semibold text-fg">
-                Account boards
+                {messages.library.accountBoards}
               </h2>
               <Badge variant="neutral">{accountBoards.length}</Badge>
             </div>
             <Button asChild size="sm" variant="primary">
-              <Link to="/onboarding">New board</Link>
+              <Link to="/onboarding">{messages.navbar.newBoard}</Link>
             </Button>
           </div>
 
@@ -481,10 +520,11 @@ export function BoardLibrary() {
             </ul>
           ) : accountBoards.length === 0 ? (
             <div className="mt-4 rounded-panel border border-dashed border-strong px-6 py-8 text-center">
-              <p className="text-sm font-medium text-fg">No account boards yet</p>
+              <p className="text-sm font-medium text-fg">{messages.library.emptyAccount}</p>
               <p className="mx-auto mt-1 max-w-[54ch] text-xs text-muted">
-                Create a new board while signed in, or claim any board from your browser library
-                below.
+                {isAr
+                  ? 'أنشئ لوحة جديدة أثناء تسجيل الدخول، أو اربط أي لوحة من مكتبة المتصفح أدناه.'
+                  : 'Create a new board while signed in, or claim any board from your browser library below.'}
               </p>
             </div>
           ) : (
@@ -501,7 +541,7 @@ export function BoardLibrary() {
         <div className="flex items-center gap-2">
           <HardDrive aria-hidden className="size-4 text-muted" />
           <h2 id="browser-library-heading" className="text-base font-semibold text-fg">
-            Browser library
+            {messages.library.browserLibrary}
           </h2>
           {library && <Badge variant="neutral">{entries.length}</Badge>}
         </div>
@@ -510,26 +550,33 @@ export function BoardLibrary() {
           <div className="flex gap-3">
             <HardDrive aria-hidden className="mt-0.5 size-4 shrink-0 text-muted" />
             <div className="min-w-0 flex-1">
-              <h3 className="text-sm font-medium text-fg">Saved in this browser only</h3>
+              <h3 className="text-sm font-medium text-fg">
+                {isAr ? 'محفوظة في هذا المتصفح فقط' : 'Saved in this browser only'}
+              </h3>
               <p className="mt-1.5 max-w-[62ch] text-sm text-muted">
-                Clearing your browser cache or site data wipes this local list. Claim boards to your
-                account or export this list to keep a backup.
+                {isAr
+                  ? 'مسح ذاكرة المتصفح المؤقتة يمسح هذه القائمة المحلية. اربط اللوحات بحسابك أو صدّر القائمة للاحتفاظ بنسخة احتياطية.'
+                  : 'Clearing your browser cache or site data wipes this local list. Claim boards to your account or export this list to keep a backup.'}
               </p>
               {library && library.entries.length > 0 && (
                 <p className="mt-2 text-xs text-subtle">
                   {library.exportedAt
-                    ? `${plural(library.entries.length, 'board')} saved. Last exported ${relative(library.exportedAt)}.`
-                    : `${plural(library.entries.length, 'board')} saved, never exported.`}
+                    ? isAr
+                      ? `${library.entries.length} لوحة محفوظة. آخر تصدير ${formatDistanceToNow(new Date(library.exportedAt), { addSuffix: true, locale: dateLocale })}.`
+                      : `${plural(library.entries.length, 'board')} saved. Last exported ${formatDistanceToNow(new Date(library.exportedAt), { addSuffix: true, locale: dateLocale })}.`
+                    : isAr
+                      ? `${library.entries.length} لوحة محفوظة، لم يتم التصدير بعد.`
+                      : `${plural(library.entries.length, 'board')} saved, never exported.`}
                 </p>
               )}
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <Button size="sm" onClick={exportList} disabled={entries.length === 0}>
                   <Download />
-                  Export list
+                  {messages.library.exportLibrary}
                 </Button>
                 <Button size="sm" onClick={() => fileInput.current?.click()}>
                   <Upload />
-                  Import list
+                  {messages.library.importLibrary}
                 </Button>
               </div>
             </div>
@@ -562,13 +609,12 @@ export function BoardLibrary() {
             className="mt-4 flex flex-wrap items-center gap-3 rounded-panel border border-subtle bg-surface px-4 py-3"
           >
             <p className="min-w-0 flex-1 text-sm text-muted">
-              {undoForget.forgotten.length === 1
-                ? 'Board removed from this browser.'
-                : `${undoForget.forgotten.length} boards removed from this browser.`}{' '}
-              Undo is available briefly.
+              {isAr
+                ? `تمت إزالة ${undoForget.forgotten.length} لوحة من هذا المتصفح. يمكنك التراجع لفترة وجيزة.`
+                : `${undoForget.forgotten.length === 1 ? 'Board removed from this browser.' : `${undoForget.forgotten.length} boards removed from this browser.`} Undo is available briefly.`}
             </p>
             <Button size="sm" onClick={undo}>
-              Undo
+              {messages.library.undoForget}
             </Button>
           </div>
         )}
@@ -580,19 +626,23 @@ export function BoardLibrary() {
           >
             <AlertTriangle aria-hidden className="size-4 shrink-0 text-danger" />
             <p className="min-w-0 flex-1 text-sm text-danger">
-              {goneIds.length === 1
-                ? 'One board is gone. It expired or was deleted, and its link no longer works.'
-                : `${goneIds.length} boards are gone. They expired or were deleted, and their links no longer work.`}
+              {isAr
+                ? `${goneIds.length} لوحة لم تعد موجودة (انتهت صلاحيتها أو حُذفت).`
+                : goneIds.length === 1
+                  ? 'One board is gone. It expired or was deleted, and its link no longer works.'
+                  : `${goneIds.length} boards are gone. They expired or were deleted, and their links no longer work.`}
             </p>
             <Button size="sm" onClick={() => requestForget(goneIds)}>
-              Remove {goneIds.length === 1 ? 'it' : 'them'}
+              {isAr ? `إزالة (${goneIds.length})` : `Remove ${goneIds.length === 1 ? 'it' : 'them'}`}
             </Button>
           </div>
         )}
 
         {checkFailed && (
           <p className="mt-4 text-xs text-subtle">
-            Could not check which boards are still alive. The times below are from your last visit.
+            {isAr
+              ? 'تعذّر التحقق من اللوحات المتاحة حالياً.'
+              : 'Could not check which boards are still alive. The times below are from your last visit.'}
           </p>
         )}
 
@@ -612,18 +662,19 @@ export function BoardLibrary() {
 
         {library !== null && entries.length === 0 && (
           <div className="mt-6 rounded-panel border border-dashed border-strong px-6 py-12 text-center">
-            <h3 className="text-sm font-medium text-fg">No local browser boards yet</h3>
+            <h3 className="text-sm font-medium text-fg">{messages.library.emptyBrowser}</h3>
             <p className="mx-auto mt-2 max-w-[54ch] text-sm text-muted">
-              Create or open a board and it appears here, so you never have to keep the link
-              yourself.
+              {isAr
+                ? 'أنشئ لوحة أو افتحها وستظهر هنا تلقائياً دون الحاجة لحفظ الرابط.'
+                : 'Create or open a board and it appears here, so you never have to keep the link yourself.'}
             </p>
             <div className="mt-5 flex flex-wrap justify-center gap-2">
               <Button asChild size="sm">
-                <Link to="/onboarding">Create a board</Link>
+                <Link to="/onboarding">{messages.home.createBoard}</Link>
               </Button>
               <Button size="sm" onClick={() => fileInput.current?.click()}>
                 <Upload />
-                Import a list
+                {messages.library.importLibrary}
               </Button>
             </div>
           </div>
@@ -649,20 +700,28 @@ export function BoardLibrary() {
       <Modal
         open={pendingForgetIds !== null}
         onClose={() => setPendingForgetIds(null)}
-        title={pendingForgetIds?.length === 1 ? 'Forget this board?' : 'Forget these boards?'}
+        title={
+          isAr
+            ? 'إزالة من المتصفح؟'
+            : pendingForgetIds?.length === 1
+              ? 'Forget this board?'
+              : 'Forget these boards?'
+        }
         size="sm"
       >
         <p className="text-sm text-muted">
-          This removes the board{pendingForgetIds?.length === 1 ? '' : 's'} from this browser and
-          clears the saved password in this tab. It does not delete anything on the server. You can
-          undo for a few seconds; after that, recovery requires the board link and password.
+          {isAr
+            ? 'سيؤدي هذا إلى إزالة اللوحة من هذا المتصفح ومسح كلمة المرور المحفوظة في هذا التبويب فقط، ولن يحذف أي شيء من الخادم.'
+            : `This removes the board${pendingForgetIds?.length === 1 ? '' : 's'} from this browser and clears the saved password in this tab. It does not delete anything on the server. You can undo for a few seconds; after that, recovery requires the board link and password.`}
         </p>
         <ModalFooter>
           <Button variant="ghost" onClick={() => setPendingForgetIds(null)}>
-            Cancel
+            {messages.common.cancel}
           </Button>
           <Button variant="danger" onClick={forget}>
-            Forget {pendingForgetIds?.length === 1 ? 'board' : 'boards'}
+            {isAr
+              ? 'إزالة'
+              : `Forget ${pendingForgetIds?.length === 1 ? 'board' : 'boards'}`}
           </Button>
         </ModalFooter>
       </Modal>

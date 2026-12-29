@@ -66,7 +66,7 @@ describe('ReadOnlyBoard', () => {
 
   it('exposes the board columns as a keyboard-focusable horizontal region', async () => {
     render(<ReadOnlyBoard viewToken="token" />)
-    const region = await screen.findByRole('region', { name: 'Shared board columns' })
+    const region = await screen.findByRole('region', { name: 'Shared board' })
 
     expect(region.getAttribute('tabindex')).toBe('0')
     expect(screen.getByText(/scroll horizontally to see all columns/i)).toBeTruthy()

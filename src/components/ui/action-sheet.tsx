@@ -48,7 +48,7 @@ export function ActionSheet({
               item.onSelect()
             }}
             className={cn(
-              'focus-ring flex min-h-[44px] w-full items-center gap-3 rounded-control px-3 py-2 text-left text-sm font-medium transition-colors duration-fast disabled:pointer-events-none disabled:opacity-50',
+              'focus-ring flex min-h-[44px] w-full items-center gap-3 rounded-control px-3 py-2 text-start text-sm font-medium transition-colors duration-fast disabled:pointer-events-none disabled:opacity-50',
               item.destructive
                 ? 'text-danger hover:bg-danger-soft'
                 : 'text-fg hover:bg-surface-hover'

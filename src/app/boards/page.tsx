@@ -2,12 +2,16 @@ import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui'
 import { AccountMenu } from '@/components/account-menu'
 import { BoardLibrary } from '@/components/board-library'
+import { LanguageToggle } from '@/components/language-toggle'
+import { useI18n } from '@/contexts/locale-context'
 import { useDocumentTitle } from '@/hooks/use-document-title'
 
 export default function BoardsPage() {
+  const { messages } = useI18n()
+
   useDocumentTitle(
-    'Your boards | KanbanThing',
-    'Your synced account boards and local browser board library.'
+    `${messages.library.title} | ${messages.common.brand}`,
+    messages.library.subtitle
   )
 
   return (
@@ -15,12 +19,13 @@ export default function BoardsPage() {
       <header className="border-b border-subtle">
         <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3 px-6 py-4">
           <Link to="/" className="focus-ring rounded text-sm font-semibold text-fg">
-            KanbanThing
+            {messages.common.brand}
           </Link>
           <div className="flex items-center gap-2">
+            <LanguageToggle />
             <AccountMenu />
             <Button asChild variant="primary" size="sm">
-              <Link to="/onboarding">Create board</Link>
+              <Link to="/onboarding">{messages.home.createBoard}</Link>
             </Button>
           </div>
         </div>

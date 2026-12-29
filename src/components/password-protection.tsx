@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { Button, Input } from '@/components/ui'
+import { useI18n } from '@/contexts/locale-context'
 import type { WriteResult } from '@/lib/board-writes'
 
 interface PasswordProtectionProps {
@@ -11,6 +12,7 @@ interface PasswordProtectionProps {
 }
 
 export function PasswordProtection({ unlock, notice }: PasswordProtectionProps) {
+  const { messages } = useI18n()
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [isVerifying, setIsVerifying] = useState(false)
@@ -22,11 +24,11 @@ export function PasswordProtection({ unlock, notice }: PasswordProtectionProps) 
 
     try {
       const result = await unlock(password)
-      if (result === 'wrong_password') setError('Incorrect password')
-      if (result === 'not_found') setError('This board no longer exists.')
+      if (result === 'wrong_password') setError(messages.board.wrongBoardPassword)
+      if (result === 'not_found') setError(messages.writes.notFound)
     } catch (err) {
       console.error('Error verifying password:', err)
-      setError('Could not verify the password. Try again.')
+      setError(messages.board.checkPasswordFailed)
     } finally {
       setIsVerifying(false)
     }
@@ -38,9 +40,9 @@ export function PasswordProtection({ unlock, notice }: PasswordProtectionProps) 
         onSubmit={handleSubmit}
         className="w-full max-w-sm rounded-panel border border-subtle bg-surface-raised p-5"
       >
-        <h1 className="text-md font-semibold text-fg">This board is password protected</h1>
+        <h1 className="text-md font-semibold text-fg">{messages.board.unlockBoardTitle}</h1>
         <p className="mt-1 text-xs text-muted">
-          Enter the board password to continue.
+          {messages.board.unlockBoardDesc}
         </p>
 
         {notice && (
@@ -51,14 +53,15 @@ export function PasswordProtection({ unlock, notice }: PasswordProtectionProps) 
 
         <div className="mt-4">
           <label htmlFor="board-password" className="block text-xs font-medium text-muted mb-1.5">
-            Password
+            {messages.board.boardPassword}
           </label>
           <Input
             id="board-password"
             type="password"
+            dir="ltr"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            placeholder="Board password"
+            placeholder={messages.board.boardPassword}
             aria-invalid={Boolean(error)}
             aria-describedby="board-password-error"
             autoFocus
@@ -70,7 +73,7 @@ export function PasswordProtection({ unlock, notice }: PasswordProtectionProps) 
         </div>
 
         <Button type="submit" variant="primary" className="mt-2 w-full" disabled={isVerifying}>
-          {isVerifying ? 'Verifying' : 'Unlock board'}
+          {isVerifying ? messages.auth.verifying : messages.board.unlockBoardAction}
         </Button>
       </form>
     </div>

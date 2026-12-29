@@ -2,14 +2,15 @@
 
 import { LayoutGrid, Calendar, Clock, Activity, StickyNote } from 'lucide-react'
 import { Button } from '@/components/ui'
+import { useI18n } from '@/contexts/locale-context'
 import { cn } from '@/lib/utils'
 
 const VIEWS = [
-  { id: 'kanban', label: 'Board', icon: LayoutGrid },
-  { id: 'calendar', label: 'Calendar', icon: Calendar },
-  { id: 'timeline', label: 'Timeline', icon: Clock },
-  { id: 'pulse', label: 'Pulse', icon: Activity },
-  { id: 'notes', label: 'Notes', icon: StickyNote },
+  { id: 'kanban', key: 'board', icon: LayoutGrid },
+  { id: 'calendar', key: 'calendar', icon: Calendar },
+  { id: 'timeline', key: 'timeline', icon: Clock },
+  { id: 'pulse', key: 'pulse', icon: Activity },
+  { id: 'notes', key: 'notes', icon: StickyNote },
 ] as const
 
 export type BoardView = (typeof VIEWS)[number]['id']
@@ -21,13 +22,15 @@ interface ViewSwitcherProps {
 }
 
 export default function ViewSwitcher({ currentView, onViewChange }: ViewSwitcherProps) {
+  const { locale, messages } = useI18n()
+
   return (
     <div
       role="tablist"
-      aria-label="Board view"
+      aria-label={locale === 'ar' ? 'عرض اللوحة' : 'Board view'}
       className="inline-flex items-center gap-0.5 rounded-control border border-subtle bg-surface p-0.5"
     >
-      {VIEWS.map(({ id, label, icon: Icon }) => (
+      {VIEWS.map(({ id, key, icon: Icon }) => (
         <Button
           key={id}
           role="tab"
@@ -40,7 +43,7 @@ export default function ViewSwitcher({ currentView, onViewChange }: ViewSwitcher
           )}
         >
           <Icon />
-          {label}
+          {messages.views[key]}
         </Button>
       ))}
     </div>

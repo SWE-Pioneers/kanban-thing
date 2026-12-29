@@ -13,6 +13,7 @@ import {
   IconButton,
 } from '@/components/ui'
 import { useAuth } from '@/contexts/auth-context'
+import { useI18n } from '@/contexts/locale-context'
 import { useLongPress } from '@/hooks/use-long-press'
 import { fetchSwitcherBoards, markBoardNotificationsRead } from '@/lib/api-client'
 import type { BoardSwitcherItem } from '@/types'
@@ -29,6 +30,7 @@ function BoardSwitcherRow({
   board,
   isCurrent,
   clearing,
+  clearLabel,
   onSelect,
   onClear,
   onLongPress,
@@ -36,6 +38,7 @@ function BoardSwitcherRow({
   board: BoardSwitcherItem
   isCurrent: boolean
   clearing: boolean
+  clearLabel: string
   onSelect: () => void
   onClear: () => void
   onLongPress: () => void
@@ -72,7 +75,7 @@ function BoardSwitcherRow({
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <IconButton
-              label={`Notification actions for ${board.name}`}
+              label={`${clearLabel}: ${board.name}`}
               size="sm"
               icon={<MoreHorizontal />}
               disabled={clearing}
@@ -84,7 +87,7 @@ function BoardSwitcherRow({
           <DropdownMenuContent align="end">
             <DropdownMenuItem onSelect={onClear}>
               <BellOff />
-              Clear notifications
+              {clearLabel}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -102,6 +105,7 @@ export function BoardSwitcher({
 }: BoardSwitcherProps) {
   const navigate = useNavigate()
   const { user } = useAuth()
+  const { messages } = useI18n()
   const [menuOpen, setMenuOpen] = useState(false)
   const [boards, setBoards] = useState<BoardSwitcherItem[]>([])
   const [loading, setLoading] = useState(false)
@@ -167,17 +171,17 @@ export function BoardSwitcher({
             className="max-w-full gap-1.5 px-1.5 font-semibold text-fg"
             aria-label={
               totalUnread > 0
-                ? `Switch board (${boardName || 'Board'}, ${totalUnread} unread notifications)`
-                : `Switch board (${boardName || 'Board'})`
+                ? `${messages.navbar.switchBoard} (${boardName || messages.views.board}, ${totalUnread})`
+                : `${messages.navbar.switchBoard} (${boardName || messages.views.board})`
             }
           >
             <h1 className="min-w-0 truncate text-sm font-semibold text-fg">
-              {boardName || 'Board'}
+              {boardName || messages.views.board}
             </h1>
             {totalUnread > 0 && (
               <span
                 data-testid="board-switcher-unread-dot"
-                aria-label={`${totalUnread} unread notifications`}
+                aria-label={`${totalUnread} ${messages.navbar.notifications}`}
                 className="size-2.5 shrink-0 rounded-full bg-red-500"
               />
             )}
@@ -188,11 +192,11 @@ export function BoardSwitcher({
         <DropdownMenuContent align="start" className="w-72">
           <div className="flex items-center justify-between px-2 py-1">
             <span className="text-2xs font-medium uppercase tracking-wide text-subtle">
-              Switch board
+              {messages.navbar.switchBoard}
             </span>
             {totalUnread > 0 && (
               <span className="text-2xs font-medium text-red-500 tabular-nums">
-                {totalUnread} unread
+                {totalUnread}
               </span>
             )}
           </div>
@@ -200,7 +204,7 @@ export function BoardSwitcher({
           <div className="max-h-64 overflow-y-auto scrollbar-thin">
             {boards.length === 0 ? (
               <p className="px-2 py-3 text-center text-xs text-subtle">
-                {loading ? 'Loading boards…' : 'No boards found.'}
+                {loading ? messages.common.loading : messages.navbar.noBoardsYet}
               </p>
             ) : (
               boards.map((board) => {
@@ -211,6 +215,7 @@ export function BoardSwitcher({
                     board={board}
                     isCurrent={isCurrent}
                     clearing={clearingBoardId === board.id}
+                    clearLabel={messages.navbar.clearNotifications}
                     onSelect={() => {
                       if (!isCurrent) {
                         navigate(`/board?id=${encodeURIComponent(board.id)}`)
@@ -232,13 +237,13 @@ export function BoardSwitcher({
           <DropdownMenuItem asChild>
             <Link to="/boards">
               <LibraryBig />
-              All boards
+              {messages.navbar.allBoards}
             </Link>
           </DropdownMenuItem>
           <DropdownMenuItem asChild>
             <Link to="/onboarding">
               <Plus />
-              New board
+              {messages.navbar.newBoard}
             </Link>
           </DropdownMenuItem>
         </DropdownMenuContent>
@@ -249,12 +254,12 @@ export function BoardSwitcher({
           open={sheetBoard !== null}
           onClose={() => setSheetBoard(null)}
           title={sheetBoard.name}
-          description={`${sheetBoard.unread_count} unread notifications`}
+          description={`${sheetBoard.unread_count} ${messages.navbar.notifications}`}
           items={[
             ...(sheetBoard.id !== currentBoardId
               ? ([
                   {
-                    label: 'Open board',
+                    label: messages.common.open,
                     icon: <ExternalLink className="size-4" />,
                     onSelect: () =>
                       navigate(`/board?id=${encodeURIComponent(sheetBoard.id)}`),
@@ -262,7 +267,7 @@ export function BoardSwitcher({
                 ] satisfies ActionSheetItem[])
               : []),
             {
-              label: 'Clear notifications',
+              label: messages.navbar.clearNotifications,
               icon: <BellOff className="size-4" />,
               onSelect: () => void handleClearBoardNotifications(sheetBoard.id),
             },

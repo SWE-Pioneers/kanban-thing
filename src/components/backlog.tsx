@@ -2,6 +2,7 @@
 
 import { useDroppable } from '@dnd-kit/core'
 import { Plus } from 'lucide-react'
+import { useI18n } from '@/contexts/locale-context'
 import type { Card } from '@/types'
 import { CardList } from './board/card-list'
 import type { CardActions } from './sortable-card'
@@ -15,13 +16,14 @@ interface BacklogProps extends CardActions {
 }
 
 export default function Backlog({ columnId, cards, emptyLabel, canAddCard, onAddCard, ...actions }: BacklogProps) {
+  const { messages } = useI18n()
   const { setNodeRef } = useDroppable({ id: columnId })
   const allowAdd = !actions.readOnly && (canAddCard ?? true)
 
   return (
     <section
       ref={setNodeRef}
-      aria-label="Backlog"
+      aria-label={messages.board.backlog}
       data-column
       data-column-id={columnId}
       className="flex min-w-0 w-column shrink-0 flex-col rounded-panel border border-subtle bg-surface"
@@ -31,7 +33,7 @@ export default function Backlog({ columnId, cards, emptyLabel, canAddCard, onAdd
           data-column-name
           className="min-w-0 flex-1 truncate text-xs font-medium uppercase tracking-wide text-muted"
         >
-          Backlog
+          {messages.board.backlog}
         </h2>
         <span data-column-count className="font-mono text-2xs tabular-nums">
           {cards.length}
@@ -47,7 +49,7 @@ export default function Backlog({ columnId, cards, emptyLabel, canAddCard, onAdd
           className="touch-target focus-ring m-2 mt-0 flex items-center gap-1.5 rounded-control px-2 py-1.5 text-xs text-subtle hover:bg-surface-hover hover:text-fg"
         >
           <Plus className="size-3.5" />
-          Add card
+          {messages.board.addCard}
         </button>
       )}
     </section>

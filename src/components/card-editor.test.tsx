@@ -33,7 +33,7 @@ describe('CardEditor', () => {
     const onSave = renderEditor()
     const title = screen.getByLabelText('Title')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save card' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     expect(screen.getByText('Title is required')).toBeTruthy()
     expect(title.getAttribute('aria-invalid')).toBe('true')
@@ -47,7 +47,7 @@ describe('CardEditor', () => {
     const color = screen.getByPlaceholderText('Custom colour, e.g. #30a46c. Leave empty for none')
     fireEvent.change(color, { target: { value: 'not-a-colour' } })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save card' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     expect(screen.getByText('Colour must be a 3- or 6-digit hex value')).toBeTruthy()
     expect(color.getAttribute('aria-invalid')).toBe('true')
@@ -60,7 +60,7 @@ describe('CardEditor', () => {
     renderEditor()
 
     expect(screen.getByText('Disabled — coming soon')).toBeTruthy()
-    const attachButton = screen.getByRole('button', { name: /attach images/i })
+    const attachButton = screen.getByRole('button', { name: /image attachments/i })
     expect((attachButton as HTMLButtonElement).disabled).toBe(true)
     expect(attachButton.getAttribute('aria-disabled')).toBe('true')
   })
@@ -76,19 +76,19 @@ describe('CardEditor', () => {
     expect(omarButton.getAttribute('aria-pressed')).toBe('true')
 
     // Reject invalid link URL
-    fireEvent.change(screen.getByLabelText('Link URL'), { target: { value: 'ftp://bad.example' } })
+    fireEvent.change(screen.getByLabelText('https://...'), { target: { value: 'ftp://bad.example' } })
     fireEvent.click(screen.getByRole('button', { name: /Add link/i }))
-    expect(screen.getByText('Link URL must start with http:// or https://')).toBeTruthy()
+    expect(screen.getByText('Enter a valid http:// or https:// URL')).toBeTruthy()
 
     // Add valid link
-    fireEvent.change(screen.getByLabelText('Link label'), { target: { value: 'Design spec' } })
-    fireEvent.change(screen.getByLabelText('Link URL'), {
+    fireEvent.change(screen.getByLabelText('Label (optional)'), { target: { value: 'Design spec' } })
+    fireEvent.change(screen.getByLabelText('https://...'), {
       target: { value: 'https://example.com/spec' },
     })
     fireEvent.click(screen.getByRole('button', { name: /Add link/i }))
     expect(screen.getByText('Design spec')).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save card' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
     const payload = onSave.mock.calls[0][0]

@@ -4,11 +4,13 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { format, subDays } from 'date-fns'
 import { ArrowRight, GitCommit, Pencil, StickyNote, Trash2, User } from 'lucide-react'
 
+import { useI18n } from '@/contexts/locale-context'
 import { createClient } from '@/lib/api-client'
 import { readBoard } from '@/lib/board-writes'
 import { DEFAULT_CARD_FILTERS, filterCards, type CardFilters } from '@/lib/card-filters'
 import { formatDueDate, isDueSoon } from '@/lib/date-utils'
 import { Badge, Button, Modal, Select, Skeleton } from '@/components/ui'
+import { cn } from '@/lib/utils'
 import type { BoardEvent, BoardEventAction, BoardEventEntityType, CardHistory } from '@/types'
 
 interface TimelineCard {
@@ -47,7 +49,7 @@ interface TimelineViewProps {
 const VISIBLE_ENTRIES = 4
 const TICK_MS = 60000
 
-const entriesOf = (card: TimelineCard): Entry[] => {
+const entriesOf = (card: TimelineCard, cardCreatedLabel: string): Entry[] => {
   if (card.events.length > 0) {
     return card.events
       .map((event): Entry => ({
@@ -75,7 +77,7 @@ const entriesOf = (card: TimelineCard): Entry[] => {
     {
       id: `${card.id}-created`,
       timestamp: card.created_at,
-      label: 'Card created',
+      label: cardCreatedLabel,
       actorName: card.created_by_name?.trim() || null,
       action: 'created',
       entityType: 'card',
@@ -128,16 +130,23 @@ function entryIcon(entry: Entry) {
 }
 
 function EntryRow({ entry }: { entry: Entry }) {
+  const { dateLocale } = useI18n()
   const Icon = entryIcon(entry)
   const chips = diffChipsOf(entry.diff)
   const parsedTime = new Date(entry.timestamp)
   const formattedTime = Number.isNaN(parsedTime.getTime())
     ? ''
-    : format(parsedTime, 'MMM d, yyyy HH:mm')
+    : format(parsedTime, 'MMM d, yyyy HH:mm', { locale: dateLocale })
 
   return (
     <li className="flex items-start gap-2">
-      <Icon aria-hidden className="mt-0.5 size-3 shrink-0 text-subtle" />
+      <Icon
+        aria-hidden
+        className={cn(
+          'mt-0.5 size-3 shrink-0 text-subtle',
+          Icon === ArrowRight && 'rtl:rotate-180'
+        )}
+      />
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
           {formattedTime && (
@@ -171,17 +180,18 @@ function EntryRow({ entry }: { entry: Entry }) {
 }
 
 function CardTimeline({ card }: { card: TimelineCard }) {
+  const { messages, dateLocale, format: formatMsg } = useI18n()
   const [showAll, setShowAll] = useState(false)
-  const entries = entriesOf(card)
+  const entries = entriesOf(card, messages.views.timelineCardCreated)
   const hidden = entries.length - VISIBLE_ENTRIES
   const creatorName = card.created_by_name?.trim() || null
 
   return (
-    <li className="relative rounded-card border border-subtle bg-surface-raised px-2.5 py-2 pl-3">
+    <li className="relative rounded-card border border-subtle bg-surface-raised px-2.5 py-2 ps-3">
       {card.color && (
         <span
           aria-hidden
-          className="absolute inset-y-1 left-0 w-[3px] rounded-full"
+          className="absolute inset-y-1 start-0 w-[3px] rounded-full"
           style={{ backgroundColor: card.color }}
         />
       )}
@@ -189,7 +199,7 @@ function CardTimeline({ card }: { card: TimelineCard }) {
       <div className="flex items-start gap-2">
         <p className="min-w-0 flex-1 text-sm font-medium text-fg">{card.title}</p>
         <time className="shrink-0 font-mono text-2xs tabular-nums text-subtle">
-          {format(lastActivityOf(card), 'MMM d')}
+          {format(lastActivityOf(card), 'MMM d', { locale: dateLocale })}
         </time>
       </div>
 
@@ -205,7 +215,7 @@ function CardTimeline({ card }: { card: TimelineCard }) {
         {creatorName && (
           <span className="inline-flex items-center gap-1 text-2xs text-subtle">
             <User aria-hidden className="size-3" />
-            <span>Created by {creatorName}</span>
+            <span>{formatMsg(messages.board.createdBy, { name: creatorName })}</span>
           </span>
         )}
       </div>
@@ -218,7 +228,7 @@ function CardTimeline({ card }: { card: TimelineCard }) {
 
       {hidden > 0 && (
         <Button variant="ghost" size="sm" className="mt-1 px-1" onClick={() => setShowAll(true)}>
-          Show {hidden} more
+          {formatMsg(messages.views.timelineShowMore, { count: hidden })}
         </Button>
       )}
 
@@ -253,6 +263,8 @@ export default function TimelineView({
   filters = DEFAULT_CARD_FILTERS,
   realtimeVersion = 0,
 }: TimelineViewProps) {
+  const { locale, messages } = useI18n()
+  const isAr = locale === 'ar'
   const [cards, setCards] = useState<TimelineCard[]>([])
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
@@ -356,7 +368,7 @@ export default function TimelineView({
   if (failed) {
     return (
       <p className="rounded-card border border-dashed border-subtle py-6 text-center text-xs text-subtle">
-        Could not read this board&apos;s history.
+        {isAr ? 'تعذّر قراءة سجل هذه اللوحة.' : "Could not read this board's history."}
       </p>
     )
   }
@@ -365,31 +377,31 @@ export default function TimelineView({
     <div>
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <Select
-          aria-label="Time range"
+          aria-label={isAr ? 'النطاق الزمني' : 'Time range'}
           value={range}
           onChange={(event) => setRange(event.target.value as Range)}
         >
-          <option value="7">Last 7 days</option>
-          <option value="30">Last 30 days</option>
-          <option value="90">Last 90 days</option>
-          <option value="all">All time</option>
+          <option value="7">{messages.views.timelineRange7}</option>
+          <option value="30">{messages.views.timelineRange30}</option>
+          <option value="90">{messages.views.timelineRange90}</option>
+          <option value="all">{messages.views.timelineRangeAll}</option>
         </Select>
         <Select
-          aria-label="Sort by"
+          aria-label={isAr ? 'الترتيب حسب' : 'Sort by'}
           value={sortBy}
           onChange={(event) => setSortBy(event.target.value as SortBy)}
         >
-          <option value="updated">Last updated</option>
-          <option value="created">Date created</option>
+          <option value="updated">{messages.views.timelineSortUpdated}</option>
+          <option value="created">{messages.views.timelineSortCreated}</option>
         </Select>
-        <span className="ml-auto font-mono text-2xs tabular-nums text-subtle">
+        <span className="ms-auto font-mono text-2xs tabular-nums text-subtle">
           {visible.length}
         </span>
       </div>
 
       {visible.length === 0 ? (
         <p className="rounded-card border border-dashed border-subtle py-6 text-center text-xs text-subtle">
-          No card activity in this period.
+          {messages.views.timelineEmpty}
         </p>
       ) : (
         <ul className="flex flex-col gap-2">

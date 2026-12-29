@@ -4,6 +4,7 @@ import { format } from 'date-fns'
 import { ExternalLink, Link2, Pencil, Trash2, User, Users } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import { Badge, Button, Modal, ModalFooter } from '@/components/ui'
+import { useI18n } from '@/contexts/locale-context'
 import { formatDueDate, isDueSoon } from '@/lib/date-utils'
 import { parseChecklist, toggleChecklistItem, withoutChecklist } from '@/lib/checklist'
 import type { Card } from '@/types'
@@ -42,6 +43,7 @@ export default function CardDetail({
   onDelete,
   onSaveDescription,
 }: CardDetailProps) {
+  const { messages, format: formatMsg, dateLocale } = useI18n()
   const description = card.description ?? ''
   const checklist = parseChecklist(description)
   const done = checklist.filter((item) => item.checked).length
@@ -52,7 +54,7 @@ export default function CardDetail({
   const createdDate = card.created_at ? new Date(card.created_at) : null
   const createdAtLabel =
     createdDate && !Number.isNaN(createdDate.getTime())
-      ? format(createdDate, 'MMM d, yyyy HH:mm')
+      ? format(createdDate, 'MMM d, yyyy HH:mm', { locale: dateLocale })
       : null
 
   return (
@@ -72,7 +74,7 @@ export default function CardDetail({
             {creatorName && (
               <span className="inline-flex items-center gap-1.5">
                 <User aria-hidden className="size-3.5 text-subtle" />
-                <span>Created by {creatorName}</span>
+                <span>{formatMsg(messages.board.createdBy, { name: creatorName })}</span>
               </span>
             )}
             {createdAtLabel && (
@@ -87,7 +89,7 @@ export default function CardDetail({
           <div>
             <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted">
               <Users aria-hidden className="size-3.5" />
-              <span>Assignees</span>
+              <span>{messages.board.assignees}</span>
             </div>
             <div className="flex flex-wrap gap-1.5">
               {assignees.map((assignee) => (
@@ -112,7 +114,7 @@ export default function CardDetail({
           <div>
             <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted">
               <Link2 aria-hidden className="size-3.5" />
-              <span>Links</span>
+              <span>{messages.board.attachedLinks}</span>
             </div>
             <ul className="space-y-1.5">
               {links.map((link) => {
@@ -128,10 +130,13 @@ export default function CardDetail({
                       >
                         <Link2 aria-hidden className="size-3.5 shrink-0 text-accent" />
                         <span className="min-w-0 flex-1 truncate font-medium">{link.label}</span>
-                        <span className="hidden max-w-[14rem] truncate text-2xs text-subtle sm:inline">
+                        <span
+                          dir="ltr"
+                          className="hidden max-w-[14rem] truncate text-2xs text-subtle sm:inline"
+                        >
                           {link.url}
                         </span>
-                        <ExternalLink aria-hidden className="size-3 shrink-0 text-muted" />
+                        <ExternalLink aria-hidden className="size-3 shrink-0 text-muted rtl:scale-x-[-1]" />
                       </a>
                     ) : (
                       <span className="flex items-center gap-2 rounded-control border border-subtle bg-surface px-2.5 py-1.5 text-xs text-muted">
@@ -149,12 +154,12 @@ export default function CardDetail({
         {checklist.length > 0 && (
           <div>
             <div className="mb-1.5 flex items-center gap-2">
-              <span className="text-xs font-medium text-muted">Checklist</span>
+              <span className="text-xs font-medium text-muted">{messages.board.checklist}</span>
               <span className="font-mono text-2xs tabular-nums text-subtle">
                 {done}/{checklist.length}
               </span>
             </div>
-            <ul aria-label="Checklist" className="space-y-0.5">
+            <ul aria-label={messages.board.checklist} className="space-y-0.5">
               {checklist.map((item) => (
                 <li key={item.index}>
                   <label className="flex cursor-pointer items-start gap-2 rounded-control px-1.5 py-1 text-sm text-fg hover:bg-surface-hover">
@@ -184,24 +189,26 @@ export default function CardDetail({
             <ReactMarkdown>{prose}</ReactMarkdown>
           </div>
         ) : (
-          checklist.length === 0 && <p className="text-sm text-subtle">No description.</p>
+          checklist.length === 0 && (
+            <p className="text-sm text-subtle">{messages.board.noDescription}</p>
+          )
         )}
       </div>
 
       <ModalFooter>
         {!readOnly && (
-          <Button variant="danger" onClick={() => onDelete(card)} className="mr-auto">
+          <Button variant="danger" onClick={() => onDelete(card)} className="me-auto">
             <Trash2 />
-            Delete card
+            {messages.board.deleteCard}
           </Button>
         )}
         <Button variant="ghost" onClick={onClose}>
-          Close
+          {messages.common.close}
         </Button>
         {!readOnly && (
           <Button variant="primary" onClick={() => onEdit(card)}>
             <Pencil />
-            Edit
+            {messages.common.edit}
           </Button>
         )}
       </ModalFooter>

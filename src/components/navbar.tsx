@@ -17,6 +17,7 @@ import { BoardSwitcher } from '@/components/board-switcher'
 import type { CardEditorData } from '@/components/card-editor'
 import { CreateModal } from '@/components/create-modal'
 import { HistoryDrawer } from '@/components/history-drawer'
+import { LanguageToggle } from '@/components/language-toggle'
 import ShareLink from '@/components/share-link'
 import { TerminalInterface } from '@/components/terminal-interface'
 import { BoardMenu } from '@/components/navbar/board-menu'
@@ -33,6 +34,7 @@ import { ThemePicker } from '@/components/theme-picker'
 import { exportBoardAsCsv, exportBoardAsJson } from '@/components/navbar/board-export'
 import { runBoardCommand } from '@/components/navbar/board-commands'
 import { useAuth } from '@/contexts/auth-context'
+import { useI18n } from '@/contexts/locale-context'
 import { useHoursLeft } from '@/hooks/use-board-expiration'
 import { EXPIRY_WARNING_HOURS, expiryWarningText } from '@/lib/board-lifespan'
 import { numbered } from '@/components/board/dnd'
@@ -123,6 +125,7 @@ export default function Navbar({
   onError,
 }: NavbarProps) {
   const { user } = useAuth()
+  const { messages } = useI18n()
   const [openModal, setOpenModal] = useState<ModalKind>(null)
   const client = useMemo(createClient, [])
   const hoursLeft = useHoursLeft(expiresAt ?? null)
@@ -252,7 +255,7 @@ export default function Navbar({
           to="/"
           className="focus-ring shrink-0 rounded-control text-sm font-medium text-muted transition-colors duration-fast ease-out hover:text-fg"
         >
-          KanbanThing
+          {messages.common.brand}
         </Link>
 
         {showsBoard && (
@@ -276,7 +279,7 @@ export default function Navbar({
               {viewerOnly && (
                 <Badge variant="neutral" className="shrink-0">
                   <Eye aria-hidden className="size-3" />
-                  Read-only
+                  {messages.navbar.readOnly}
                 </Badge>
               )}
               {hoursLeft !== null && (
@@ -293,12 +296,12 @@ export default function Navbar({
                   <Button asChild variant="ghost" size="sm">
                     <Link to="/boards">
                       <LibraryBig />
-                      Boards
+                      {messages.navbar.library}
                     </Link>
                   </Button>
                   <Button variant="ghost" size="sm" onClick={() => setOpenModal('history')}>
                     <History />
-                    <span className="hidden lg:inline">History</span>
+                    <span className="hidden lg:inline">{messages.navbar.history}</span>
                   </Button>
                   <NotificationsBell
                     boardId={boardId}
@@ -309,7 +312,7 @@ export default function Navbar({
                     onError={onError}
                   />
                   <IconButton
-                    label="Access & members"
+                    label={messages.navbar.access}
                     size="sm"
                     icon={<Users />}
                     onClick={() => setOpenModal('access')}
@@ -317,7 +320,7 @@ export default function Navbar({
                   {canManageShare && <ShareLink boardId={boardId} />}
                   {canEdit && (
                     <IconButton
-                      label="Open terminal"
+                      label={messages.navbar.terminal}
                       size="sm"
                       icon={<TerminalIcon />}
                       onClick={() => setOpenModal('terminal')}
@@ -326,7 +329,7 @@ export default function Navbar({
                   {canCreateAny && (
                     <Button variant="primary" size="sm" onClick={() => setOpenModal('create')}>
                       <Plus />
-                      Create
+                      {messages.navbar.create}
                     </Button>
                   )}
                   <BoardMenu
@@ -348,9 +351,16 @@ export default function Navbar({
                   />
                 </>
               )}
+              <LanguageToggle />
               <AccountMenu />
             </div>
           </>
+        )}
+        {!showsBoard && (
+          <div className="ms-auto flex items-center gap-1">
+            <LanguageToggle />
+            <AccountMenu />
+          </div>
         )}
       </header>
 
@@ -360,12 +370,9 @@ export default function Navbar({
           className="flex flex-wrap items-center gap-2 border-b border-danger bg-danger-soft px-3 py-2"
         >
           <TriangleAlert aria-hidden className="size-4 shrink-0 text-danger" />
-          <p className="min-w-0 flex-1 text-sm text-danger">
-            {expiryWarningText(hoursLeft)} It cannot be renewed, so export it now or duplicate it
-            into a fresh board.
-          </p>
+          <p className="min-w-0 flex-1 text-sm text-danger">{expiryWarningText(hoursLeft)}</p>
           <Button size="sm" onClick={() => exportBoard(exportBoardAsJson)}>
-            Export JSON
+            {messages.board.exportJson}
           </Button>
         </div>
       )}

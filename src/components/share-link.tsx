@@ -12,6 +12,7 @@ import {
   Modal,
   ModalFooter,
 } from '@/components/ui'
+import { useI18n } from '@/contexts/locale-context'
 import { createClient } from '@/lib/api-client'
 import { boardPassword } from '@/lib/board-writes'
 import { getShareOrigin } from '@/lib/metadata'
@@ -19,18 +20,19 @@ import type { BoardViewTokenResult, WriteResult } from '@/types'
 
 type Status = 'idle' | 'copied' | 'revoked' | 'failed'
 
-const labels: Record<Status, string> = {
-  idle: 'Share',
-  copied: 'Copied',
-  revoked: 'Link revoked',
-  failed: 'Share failed',
-}
-
 export default function ShareLink({ boardId }: { boardId: string }) {
+  const { messages } = useI18n()
   const [status, setStatus] = useState<Status>('idle')
   const [isRevoking, setIsRevoking] = useState(false)
   const [viewUrl, setViewUrl] = useState<string | null>(null)
   const client = useMemo(createClient, [])
+
+  const labels: Record<Status, string> = {
+    idle: messages.navbar.share,
+    copied: messages.navbar.shareCopied,
+    revoked: messages.navbar.shareRevoked,
+    failed: messages.navbar.shareFailed,
+  }
 
   useEffect(() => {
     if (status === 'idle') return
@@ -99,16 +101,16 @@ export default function ShareLink({ boardId }: { boardId: string }) {
         <DropdownMenuContent align="end">
           <DropdownMenuItem onSelect={copyEditLink}>
             <LinkIcon />
-            Copy edit link
+            {messages.navbar.shareEditLink}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => (viewUrl ? copy(viewUrl) : setStatus('failed'))}>
             <Eye />
-            Copy view-only link
+            {messages.navbar.shareViewLink}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem destructive onSelect={() => setIsRevoking(true)}>
             <EyeOff />
-            Revoke view-only link
+            {messages.navbar.revokeViewLink}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -116,19 +118,18 @@ export default function ShareLink({ boardId }: { boardId: string }) {
       <Modal
         open={isRevoking}
         onClose={() => setIsRevoking(false)}
-        title="Revoke view-only link"
+        title={messages.navbar.revokeTitle}
         size="sm"
       >
         <p className="text-sm text-muted">
-          Every view-only link you have already shared stops working immediately, and the next one
-          you copy will use a new address.
+          {messages.navbar.revokeDesc}
         </p>
         <ModalFooter>
           <Button variant="ghost" onClick={() => setIsRevoking(false)}>
-            Cancel
+            {messages.common.cancel}
           </Button>
           <Button variant="danger" onClick={revokeViewLink}>
-            Revoke link
+            {messages.navbar.revokeAction}
           </Button>
         </ModalFooter>
       </Modal>

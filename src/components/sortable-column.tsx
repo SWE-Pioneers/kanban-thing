@@ -14,6 +14,7 @@ import {
   DropdownMenuTrigger,
   IconButton,
 } from '@/components/ui'
+import { useI18n } from '@/contexts/locale-context'
 import { useLongPress } from '@/hooks/use-long-press'
 import { cn } from '@/lib/utils'
 import type { Card, Column } from '@/types'
@@ -44,6 +45,7 @@ export function SortableColumn({
   onDeleteColumn,
   ...actions
 }: SortableColumnProps) {
+  const { messages } = useI18n()
   const readOnly = Boolean(actions.readOnly)
   const allowAdd = !readOnly && (canAddCard ?? true)
   const allowEdit = !readOnly && (canEditColumn ?? true)
@@ -63,7 +65,7 @@ export function SortableColumn({
     ...(allowAdd
       ? [
           {
-            label: 'Add card',
+            label: messages.board.addCard,
             icon: <Plus className="size-4" />,
             onSelect: () => onAddCard(column.id),
           },
@@ -72,7 +74,7 @@ export function SortableColumn({
     ...(allowEdit
       ? [
           {
-            label: 'Rename column',
+            label: messages.board.renameColumn,
             icon: <Pencil className="size-4" />,
             onSelect: () => onRenameColumn(column),
           },
@@ -81,7 +83,7 @@ export function SortableColumn({
     ...(allowDelete
       ? [
           {
-            label: 'Delete column',
+            label: messages.board.deleteColumn,
             icon: <Trash2 className="size-4" />,
             destructive: true,
             onSelect: () => onDeleteColumn(column),
@@ -112,10 +114,10 @@ export function SortableColumn({
           {allowEdit && (
             <IconButton
               ref={setActivatorNodeRef}
-              label={`Reorder ${column.name}`}
+              label={column.name}
               size="sm"
               icon={<GripVertical />}
-              className="-ml-1 cursor-grab active:cursor-grabbing"
+              className="-ms-1 cursor-grab active:cursor-grabbing"
               onTouchStart={(e) => e.stopPropagation()}
               {...attributes}
               {...listeners}
@@ -134,7 +136,7 @@ export function SortableColumn({
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <IconButton
-                  label={`Options for ${column.name}`}
+                  label={column.name}
                   size="sm"
                   icon={<MoreHorizontal />}
                   className="hidden sm:inline-flex"
@@ -144,20 +146,20 @@ export function SortableColumn({
                 {allowAdd && (
                   <DropdownMenuItem onSelect={() => onAddCard(column.id)}>
                     <Plus />
-                    Add card
+                    {messages.board.addCard}
                   </DropdownMenuItem>
                 )}
                 {allowEdit && (
                   <DropdownMenuItem onSelect={() => onRenameColumn(column)}>
                     <Pencil />
-                    Rename
+                    {messages.board.renameColumn}
                   </DropdownMenuItem>
                 )}
                 {(allowAdd || allowEdit) && allowDelete && <DropdownMenuSeparator />}
                 {allowDelete && (
                   <DropdownMenuItem destructive onSelect={() => onDeleteColumn(column)}>
                     <Trash2 />
-                    Delete column
+                    {messages.board.deleteColumn}
                   </DropdownMenuItem>
                 )}
               </DropdownMenuContent>
@@ -174,7 +176,7 @@ export function SortableColumn({
             className="touch-target focus-ring m-2 mt-0 flex items-center gap-1.5 rounded-control px-2 py-1.5 text-xs text-subtle hover:bg-surface-hover hover:text-fg"
           >
             <Plus className="size-3.5" />
-            Add card
+            {messages.board.addCard}
           </button>
         )}
       </section>

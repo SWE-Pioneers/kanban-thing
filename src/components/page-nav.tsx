@@ -65,7 +65,7 @@ export function PageNav() {
       <a
         href={`#${heading.id}`}
         className={cn(
-          "focus-ring block rounded-r border-l py-1.5 pl-3 text-sm transition-colors duration-fast",
+          "focus-ring block rounded-e border-s py-1.5 ps-3 text-sm transition-colors duration-fast",
           heading.id === active
             ? "border-accent text-fg"
             : "border-transparent text-muted hover:text-fg"
@@ -93,7 +93,7 @@ export function PageNav() {
         aria-label="On this page"
         className="hidden max-h-[calc(100vh-6rem)] overflow-y-auto scrollbar-thin lg:block"
       >
-        <p className="mb-3 pl-3 text-xs font-medium uppercase tracking-wide text-subtle">
+        <p className="mb-3 ps-3 text-xs font-medium uppercase tracking-wide text-subtle">
           On this page
         </p>
         <ul>{links}</ul>

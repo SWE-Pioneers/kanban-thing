@@ -6,6 +6,7 @@ import { Button, Modal, Select } from '@/components/ui'
 import BulkAdd from '@/components/bulk-add'
 import CardEditor, { type CardEditorData } from '@/components/card-editor'
 import ColumnEditor from '@/components/column-editor'
+import { useI18n } from '@/contexts/locale-context'
 import type { DirectoryUser } from '@/types'
 
 interface CreateModalProps {
@@ -27,6 +28,7 @@ export function CreateModal({
   onCreateColumn,
   onCreateCards,
 }: CreateModalProps) {
+  const { messages } = useI18n()
   const [mode, setMode] = useState<'select' | 'card' | 'column' | 'bulk'>('select')
   const [selectedColumnId, setSelectedColumnId] = useState('')
 
@@ -79,21 +81,20 @@ export function CreateModal({
     <Modal
       open={isOpen}
       onClose={handleClose}
-      title="Create"
-      description="Add a card to a column, paste a list of cards, or add a new column."
+      title={messages.board.createModalTitle}
       size="sm"
     >
       <div className="space-y-4">
         <div>
           <label htmlFor="create-column" className="block text-xs font-medium text-muted mb-1.5">
-            Column
+            {messages.board.columnLabel}
           </label>
           <Select
             id="create-column"
             value={selectedColumnId}
             onChange={(e) => setSelectedColumnId(e.target.value)}
           >
-            <option value="">Select a column</option>
+            <option value="">{messages.board.columnLabel}</option>
             {columns.map((column) => (
               <option key={column.id} value={column.id}>
                 {column.name}
@@ -109,16 +110,16 @@ export function CreateModal({
             disabled={!selectedColumnId}
             onClick={() => setMode('card')}
           >
-            Add card
+            {messages.board.createSingleCard}
           </Button>
           <Button className="flex-1" onClick={() => setMode('column')}>
-            Add column
+            {messages.board.createNewColumn}
           </Button>
         </div>
 
         <Button className="w-full" onClick={() => setMode('bulk')}>
           <ClipboardList />
-          Paste a list
+          {messages.board.createBulkCards}
         </Button>
       </div>
     </Modal>

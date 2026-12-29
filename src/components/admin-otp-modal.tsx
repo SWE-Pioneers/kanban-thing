@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Check, Copy, RefreshCw, ShieldCheck } from 'lucide-react'
 import { Badge, Button, Modal, ModalFooter } from '@/components/ui'
 import { useAuth } from '@/contexts/auth-context'
+import { useI18n } from '@/contexts/locale-context'
 import { fetchAdminOtps } from '@/lib/api-client'
 import { cn } from '@/lib/utils'
 import type { AdminOtpItem } from '@/types'
@@ -11,22 +12,27 @@ interface AdminOtpModalProps {
   onClose: () => void
 }
 
-function formatCountdown(expiresAt: string, nowMs: number): { label: string; expired: boolean } {
+function formatCountdown(
+  expiresAt: string,
+  nowMs: number,
+  expiredLabel: string,
+  expiresInMinTemplate: string
+): { label: string; expired: boolean } {
   const diff = new Date(expiresAt).getTime() - nowMs
   if (Number.isNaN(diff) || diff <= 0) {
-    return { label: 'Expired', expired: true }
+    return { label: expiredLabel, expired: true }
   }
   const totalSeconds = Math.floor(diff / 1000)
-  const minutes = Math.floor(totalSeconds / 60)
-  const seconds = totalSeconds % 60
-  if (minutes > 0) {
-    return { label: `Expires in ${minutes}m ${String(seconds).padStart(2, '0')}s`, expired: false }
+  const minutes = Math.max(1, Math.ceil(totalSeconds / 60))
+  return {
+    label: expiresInMinTemplate.replace('{minutes}', String(minutes)),
+    expired: false,
   }
-  return { label: `Expires in ${seconds}s`, expired: false }
 }
 
 export function AdminOtpModal({ open, onClose }: AdminOtpModalProps) {
   const { user } = useAuth()
+  const { messages, locale } = useI18n()
   const [otps, setOtps] = useState<AdminOtpItem[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -83,8 +89,17 @@ export function AdminOtpModal({ open, onClose }: AdminOtpModalProps) {
   )
 
   const renderItem = (item: AdminOtpItem, active: boolean) => {
-    const countdown = formatCountdown(item.expires_at, nowMs)
-    const statusLabel = item.consumed_at ? 'Used' : countdown.expired ? 'Expired' : 'Pending'
+    const countdown = formatCountdown(
+      item.expires_at,
+      nowMs,
+      messages.auth.expiredStatus,
+      messages.auth.expiresInMin
+    )
+    const statusLabel = item.consumed_at
+      ? messages.auth.usedStatus
+      : countdown.expired
+        ? messages.auth.expiredStatus
+        : messages.auth.pendingStatus
     const isCopied = copiedId === item.id
 
     return (
@@ -103,21 +118,29 @@ export function AdminOtpModal({ open, onClose }: AdminOtpModalProps) {
               <Badge variant="neutral">{item.purpose}</Badge>
             </div>
             <p className="text-xs text-muted">
-              <span className="font-mono text-fg">{item.phone}</span>
+              <span dir="ltr" className="inline-block font-mono text-fg">
+                {item.phone}
+              </span>
               <span aria-hidden className="mx-1.5 text-subtle">
                 &middot;
               </span>
-              <span className="break-all">{item.email}</span>
+              <span dir="ltr" className="inline-block break-all">
+                {item.email}
+              </span>
             </p>
             <p className="text-2xs text-subtle">
               {item.consumed_at
-                ? `Verified at ${new Date(item.consumed_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                ? new Date(item.consumed_at).toLocaleTimeString(
+                    locale === 'ar' ? 'ar' : undefined,
+                    { hour: '2-digit', minute: '2-digit' }
+                  )
                 : countdown.label}
             </p>
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
             <span
+              dir="ltr"
               data-testid={`admin-otp-code-${item.id}`}
               className="rounded-control border border-subtle bg-surface-raised px-2.5 py-1 font-mono text-lg font-bold tracking-[0.2em] text-fg tabular-nums"
             >
@@ -128,10 +151,10 @@ export function AdminOtpModal({ open, onClose }: AdminOtpModalProps) {
               size="sm"
               variant={isCopied ? 'primary' : 'secondary'}
               onClick={() => void handleCopy(item)}
-              aria-label={`Copy OTP code for ${item.name}`}
+              aria-label={`${messages.common.copy} ${item.name}`}
             >
               {isCopied ? <Check /> : <Copy />}
-              {isCopied ? 'Copied' : 'Copy'}
+              {isCopied ? messages.common.copied : messages.common.copy}
             </Button>
           </div>
         </div>
@@ -143,8 +166,8 @@ export function AdminOtpModal({ open, onClose }: AdminOtpModalProps) {
     <Modal
       open={open}
       onClose={onClose}
-      title="Admin OTP inbox"
-      description="Share active 6-digit codes with verified employees requesting workspace accounts."
+      title={messages.auth.adminOtps}
+      description={messages.auth.adminOtpsDesc}
       size="md"
     >
       <div className="space-y-4">
@@ -152,12 +175,12 @@ export function AdminOtpModal({ open, onClose }: AdminOtpModalProps) {
           <div className="flex items-center gap-2 text-xs text-muted">
             <ShieldCheck aria-hidden className="size-4 text-accent" />
             <span>
-              {activeOtps.length} active pending {activeOtps.length === 1 ? 'request' : 'requests'}
+              {activeOtps.length} · {messages.auth.pendingStatus}
             </span>
           </div>
           <Button type="button" size="sm" variant="ghost" onClick={() => void loadOtps()} disabled={loading}>
             <RefreshCw className={cn(loading && 'animate-spin')} />
-            Refresh
+            {messages.common.refresh}
           </Button>
         </div>
 
@@ -169,23 +192,23 @@ export function AdminOtpModal({ open, onClose }: AdminOtpModalProps) {
 
         {!loading && otps.length === 0 && (
           <div className="rounded-card border border-dashed border-subtle bg-surface px-4 py-6 text-center text-xs text-subtle">
-            No employee OTP requests yet. When someone requests an account, their 6-digit code will appear here.
+            {messages.auth.noOtpRequests}
           </div>
         )}
 
         {activeOtps.length > 0 && (
-          <section aria-label="Pending verification codes" className="space-y-2">
+          <section aria-label={messages.auth.pendingStatus} className="space-y-2">
             <h2 className="text-2xs font-medium uppercase tracking-wide text-muted">
-              Pending codes
+              {messages.auth.pendingStatus}
             </h2>
             <ul className="space-y-2">{activeOtps.map((item) => renderItem(item, true))}</ul>
           </section>
         )}
 
         {historyOtps.length > 0 && (
-          <section aria-label="Recent verification codes" className="space-y-2">
+          <section aria-label={messages.auth.usedStatus} className="space-y-2">
             <h2 className="text-2xs font-medium uppercase tracking-wide text-subtle">
-              Recent &amp; expired
+              {messages.auth.usedStatus} / {messages.auth.expiredStatus}
             </h2>
             <ul className="space-y-2">{historyOtps.map((item) => renderItem(item, false))}</ul>
           </section>
@@ -194,7 +217,7 @@ export function AdminOtpModal({ open, onClose }: AdminOtpModalProps) {
 
       <ModalFooter>
         <Button type="button" variant="ghost" onClick={onClose}>
-          Close
+          {messages.common.close}
         </Button>
       </ModalFooter>
     </Modal>

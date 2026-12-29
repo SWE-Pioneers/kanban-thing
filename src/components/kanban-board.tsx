@@ -2,6 +2,7 @@
 
 import { SortableContext, horizontalListSortingStrategy } from '@dnd-kit/sortable'
 import { Plus } from 'lucide-react'
+import { useI18n } from '@/contexts/locale-context'
 import type { Card, Column } from '@/types'
 import { cardsIn } from './board/dnd'
 import { SortableColumn } from './sortable-column'
@@ -29,6 +30,7 @@ export default function KanbanBoard({
   onAddColumn,
   ...columnProps
 }: KanbanBoardProps) {
+  const { messages } = useI18n()
   const allowAddColumn = !columnProps.readOnly && (canAddColumn ?? true)
   return (
     <>
@@ -53,7 +55,7 @@ export default function KanbanBoard({
           className="touch-target focus-ring flex h-9 w-column shrink-0 items-center gap-1.5 rounded-panel border border-dashed border-subtle px-3 text-xs text-subtle hover:border-strong hover:text-fg"
         >
           <Plus className="size-3.5" />
-          Add column
+          {messages.board.addColumn}
         </button>
       )}
     </>

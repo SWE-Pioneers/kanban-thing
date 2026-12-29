@@ -26,17 +26,17 @@ describe('BoardBrief', () => {
   it('reports an empty brief inline without calling the save RPC', async () => {
     render(<BoardBrief boardId="board-1" />)
 
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Add a board brief' })).toBeTruthy())
-    fireEvent.click(screen.getByRole('button', { name: 'Add a board brief' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add brief' })).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: 'Add brief' }))
 
-    const textarea = screen.getByLabelText('Brief')
-    fireEvent.click(screen.getByRole('button', { name: 'Save brief' }))
+    const textarea = screen.getByRole('textbox', { name: 'Board brief' })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
-    await waitFor(() => expect(screen.getByText('Brief is required')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('Brief cannot be empty.')).toBeTruthy())
     expect(rpc).toHaveBeenCalledTimes(1)
     expect(textarea.getAttribute('aria-invalid')).toBe('true')
     expect(textarea.getAttribute('aria-describedby')).toBe('board-brief-error')
     expect(document.activeElement).toBe(textarea)
-    expect(screen.getByRole('button', { name: 'Save brief' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy()
   })
 })

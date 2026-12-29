@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { differenceInDays, format, formatDistanceToNow } from 'date-fns'
 import { ArrowRight, Check, Copy } from 'lucide-react'
 
+import { useI18n } from '@/contexts/locale-context'
 import { createClient } from '@/lib/api-client'
 import { readBoard } from '@/lib/board-writes'
 import { DEFAULT_CARD_FILTERS, filterCards, type CardFilters } from '@/lib/card-filters'
@@ -78,9 +79,6 @@ const lastColumnChange = (card: PulseCard) =>
 
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`
 
-const relative = (timestamp: string) =>
-  formatDistanceToNow(new Date(timestamp), { addSuffix: true })
-
 function digestSection(title: string, rows: string[]) {
   if (rows.length === 0) return ''
   const shown = rows.slice(0, DIGEST_ROWS).map(row => `- ${row}`)
@@ -132,6 +130,8 @@ export default function PulseView({
   boardId,
   filters = DEFAULT_CARD_FILTERS,
 }: PulseViewProps) {
+  const { locale, messages, dateLocale } = useI18n()
+  const isAr = locale === 'ar'
   const [columns, setColumns] = useState<PulseColumn[]>([])
   const [cards, setCards] = useState<PulseCard[]>([])
   const [loading, setLoading] = useState(true)
@@ -256,29 +256,44 @@ export default function PulseView({
           .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
       : []
 
-    const summary = `${plural(visibleCards.length, 'card')}. ${stuck.length} stuck, ${late.length} late, ${moved.length} moved this week.`
+    const summary = isAr
+      ? `${visibleCards.length} بطاقة. ${stuck.length} متوقفة، ${late.length} متأخرة، ${moved.length} نُقلت هذا الأسبوع.`
+      : `${plural(visibleCards.length, 'card')}. ${stuck.length} stuck, ${late.length} late, ${moved.length} moved this week.`
 
     return { summary, stuck, late, moved, landed }
-  }, [cards, columns, filters, now])
+  }, [cards, columns, filters, isAr, now])
+
+  const relativeTime = (timestamp: string) =>
+    formatDistanceToNow(new Date(timestamp), { addSuffix: true, locale: dateLocale })
 
   const copySummary = async () => {
     const digest =
       pulse.summary +
       digestSection(
-        'Stuck',
-        pulse.stuck.map(row => `${row.title} (in ${row.column} for ${plural(row.days, 'day')})`)
+        messages.views.pulseStuck,
+        pulse.stuck.map(row =>
+          isAr
+            ? `${row.title} (في ${row.column} منذ ${row.days} يوم)`
+            : `${row.title} (in ${row.column} for ${plural(row.days, 'day')})`
+        )
       ) +
       digestSection(
-        'Late',
-        pulse.late.map(row => `${row.title} (due ${formatDueDate(row.due_date)})`)
+        messages.views.pulseOverdue,
+        pulse.late.map(row =>
+          isAr
+            ? `${row.title} (الاستحقاق ${formatDueDate(row.due_date)})`
+            : `${row.title} (due ${formatDueDate(row.due_date)})`
+        )
       ) +
       digestSection(
-        'Moved this week',
-        pulse.moved.map(row => `${row.title}: ${row.from} -> ${row.to}, ${relative(row.timestamp)}`)
+        messages.views.pulseMovedThisWeek,
+        pulse.moved.map(
+          row => `${row.title}: ${row.from} -> ${row.to}, ${relativeTime(row.timestamp)}`
+        )
       ) +
       digestSection(
-        'Landed',
-        pulse.landed.map(row => `${row.title} (${relative(row.timestamp)})`)
+        messages.views.pulseLandedDone,
+        pulse.landed.map(row => `${row.title} (${relativeTime(row.timestamp)})`)
       )
 
     try {
@@ -294,7 +309,7 @@ export default function PulseView({
   if (failed) {
     return (
       <p className="rounded-card border border-dashed border-subtle py-6 text-center text-xs text-subtle">
-        Could not read this board&apos;s activity.
+        {isAr ? 'تعذّر قراءة نشاط هذه اللوحة.' : "Could not read this board's activity."}
       </p>
     )
   }
@@ -302,7 +317,7 @@ export default function PulseView({
   if (cards.length === 0) {
     return (
       <p className="rounded-card border border-dashed border-subtle py-6 text-center text-xs text-subtle">
-        No cards on this board yet.
+        {isAr ? 'لا توجد بطاقات على هذه اللوحة بعد.' : 'No cards on this board yet.'}
       </p>
     )
   }
@@ -313,27 +328,45 @@ export default function PulseView({
         <div className="min-w-0 flex-1">
           <p className="text-md text-fg">{pulse.summary}</p>
           <p className="mt-0.5 text-xs text-subtle">
-            Counted from column moves only. Card edits are not tracked.
+            {isAr
+              ? 'محتسبة من تنقلات الأعمدة فقط. تعديلات البطاقات غير مشمولة.'
+              : 'Counted from column moves only. Card edits are not tracked.'}
           </p>
         </div>
         <Button variant="secondary" size="sm" onClick={copySummary} aria-live="polite">
           {copied ? <Check /> : <Copy />}
-          {copied ? 'Copied' : 'Copy summary'}
+          {copied ? messages.views.pulseDigestCopied : messages.views.pulseCopyDigest}
         </Button>
       </div>
 
-      <Section title="Stuck" count={pulse.stuck.length}>
+      {pulse.stuck.length === 0 &&
+        pulse.late.length === 0 &&
+        pulse.moved.length === 0 &&
+        pulse.landed.length === 0 && (
+          <p className="mt-4 rounded-card border border-dashed border-subtle py-6 text-center text-xs text-subtle">
+            {messages.views.pulseAllClear}
+          </p>
+        )}
+
+      <Section title={messages.views.pulseStuck} count={pulse.stuck.length}>
         {pulse.stuck.map(row => (
           <Row key={row.id} title={row.title}>
             <span className="shrink-0 text-2xs text-subtle">
-              in {row.column} for{' '}
-              <span className="font-mono tabular-nums">{row.days}</span> days
+              {isAr ? (
+                <>
+                  في {row.column} منذ <span className="font-mono tabular-nums">{row.days}</span> يوم
+                </>
+              ) : (
+                <>
+                  in {row.column} for <span className="font-mono tabular-nums">{row.days}</span> days
+                </>
+              )}
             </span>
           </Row>
         ))}
       </Section>
 
-      <Section title="Late" count={pulse.late.length}>
+      <Section title={isAr ? messages.views.pulseOverdue : 'Late'} count={pulse.late.length}>
         {pulse.late.map(row => (
           <Row key={row.id} title={row.title}>
             <Badge variant="danger">{formatDueDate(row.due_date)}</Badge>
@@ -341,33 +374,33 @@ export default function PulseView({
         ))}
       </Section>
 
-      <Section title="Moved this week" count={pulse.moved.length}>
+      <Section title={messages.views.pulseMovedThisWeek} count={pulse.moved.length}>
         {pulse.moved.map(row => (
           <Row key={row.id} title={row.title}>
             <span className="flex shrink-0 items-center gap-1 text-2xs text-subtle">
               {row.from}
-              <ArrowRight aria-hidden className="size-3" />
-              <span className="sr-only">to</span>
+              <ArrowRight aria-hidden className="size-3 rtl:rotate-180" />
+              <span className="sr-only">{isAr ? 'إلى' : 'to'}</span>
               {row.to}
             </span>
             <time
               dateTime={row.timestamp}
               className="shrink-0 text-2xs font-mono tabular-nums text-subtle"
             >
-              {relative(row.timestamp)}
+              {relativeTime(row.timestamp)}
             </time>
           </Row>
         ))}
       </Section>
 
-      <Section title="Landed" count={pulse.landed.length}>
+      <Section title={messages.views.pulseLandedDone} count={pulse.landed.length}>
         {pulse.landed.map(row => (
           <Row key={row.id} title={row.title}>
             <time
               dateTime={row.timestamp}
               className="shrink-0 text-2xs font-mono tabular-nums text-subtle"
             >
-              {relative(row.timestamp)}
+              {relativeTime(row.timestamp)}
             </time>
           </Row>
         ))}

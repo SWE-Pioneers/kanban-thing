@@ -21,7 +21,7 @@ describe('BulkAdd', () => {
 
     rerender(<BulkAdd isOpen columns={columns} onSave={onSave} onClose={() => {}} />)
     typeCards()
-    fireEvent.click(screen.getByRole('button', { name: 'Add 2 cards' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add (2)' }))
 
     expect(onSave).toHaveBeenCalledWith(columns[1].id, ['first', 'second'])
   })
@@ -32,7 +32,7 @@ describe('BulkAdd', () => {
 
     fireEvent.change(screen.getByLabelText('Column'), { target: { value: columns[0].id } })
     typeCards()
-    fireEvent.click(screen.getByRole('button', { name: 'Add 2 cards' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add (2)' }))
 
     expect(onSave).toHaveBeenCalledWith(columns[0].id, ['first', 'second'])
   })
@@ -42,7 +42,7 @@ describe('BulkAdd', () => {
     render(<BulkAdd isOpen columns={[]} onSave={onSave} onClose={() => {}} />)
 
     typeCards()
-    const submit = screen.getByRole('button', { name: 'Add 2 cards' })
+    const submit = screen.getByRole('button', { name: 'Add (2)' })
 
     expect(submit).toHaveProperty('disabled', true)
     fireEvent.click(submit)
@@ -54,9 +54,9 @@ describe('BulkAdd', () => {
     render(<BulkAdd isOpen columns={columns} onSave={onSave} onClose={() => {}} />)
 
     const cards = screen.getByLabelText('Cards')
-    fireEvent.click(screen.getByRole('button', { name: 'Add 0 cards' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add (0)' }))
 
-    expect(screen.getByText('Enter at least one card')).toBeTruthy()
+    expect(screen.getByText('Enter at least one card title.')).toBeTruthy()
     expect(cards.getAttribute('aria-invalid')).toBe('true')
     expect(cards.getAttribute('aria-describedby')).toBe('bulk-summary bulk-lines-error')
     expect(document.activeElement).toBe(cards)

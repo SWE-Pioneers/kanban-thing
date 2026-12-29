@@ -122,7 +122,7 @@ function CardFace({ card }: { card: DemoCard }) {
     <>
       <span
         aria-hidden
-        className="absolute inset-y-1 left-0 w-[3px] rounded-full"
+        className="absolute inset-y-1 start-0 w-[3px] rounded-full"
         style={{ backgroundColor: card.color }}
       />
       <span aria-hidden data-card-glyphs />
@@ -347,7 +347,7 @@ export function DemoBoard() {
               />
             ))}
           </span>
-          <span className="ml-1 truncate text-xs text-subtle">Website relaunch</span>
+          <span className="ms-1 truncate text-xs text-subtle">Website relaunch</span>
         </div>
 
         <div

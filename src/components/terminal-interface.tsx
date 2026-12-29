@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect } from 'react'
 import { Input, Sheet } from '@/components/ui'
+import { useI18n } from '@/contexts/locale-context'
 import { cn } from '@/lib/utils'
 
 interface CommandResponse {
@@ -31,6 +32,8 @@ export function TerminalInterface({
   availableCards,
   availableColumns,
 }: TerminalInterfaceProps) {
+  const { locale, messages } = useI18n()
+  const isAr = locale === 'ar'
   const [input, setInput] = useState('')
   const [lines, setLines] = useState<Line[]>([])
   const [commandHistory, setCommandHistory] = useState<string[]>([])
@@ -149,13 +152,14 @@ export function TerminalInterface({
   }
 
   return (
-    <Sheet open={isOpen} onClose={onClose} title="Terminal" side="bottom">
+    <Sheet open={isOpen} onClose={onClose} title={messages.navbar.terminal} side="bottom">
       <div className="p-4 font-mono">
         <div
           ref={logRef}
           role="log"
           aria-live="polite"
-          className="max-h-64 space-y-1.5 overflow-y-auto scrollbar-thin text-xs"
+          dir="ltr"
+          className="max-h-64 space-y-1.5 overflow-y-auto scrollbar-thin text-xs text-left"
         >
           {lines.map((line, index) => (
             <p
@@ -177,12 +181,15 @@ export function TerminalInterface({
             </p>
           ))}
           {lines.length === 0 && (
-            <p className="text-xs text-subtle">Type help to list the available commands.</p>
+            <p className="text-xs text-subtle" dir={isAr ? 'rtl' : 'ltr'}>
+              {isAr ? 'اكتب help لعرض الأوامر المتاحة.' : 'Type help to list the available commands.'}
+            </p>
           )}
         </div>
 
         <form
           onSubmit={handleSubmit}
+          dir="ltr"
           className="mt-3 flex items-center gap-2 border-t border-subtle pt-3"
         >
           <span aria-hidden className="text-xs text-accent">
@@ -194,7 +201,7 @@ export function TerminalInterface({
               value={input}
               onChange={handleInputChange}
               onKeyDown={handleKeyDown}
-              aria-label="Terminal command"
+              aria-label={isAr ? 'أمر الطرفية' : 'Terminal command'}
               placeholder="Type a command or help"
               autoComplete="off"
               spellCheck={false}

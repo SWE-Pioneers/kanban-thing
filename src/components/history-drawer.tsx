@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { format, formatDistanceToNow } from 'date-fns'
 import { History, RefreshCw } from 'lucide-react'
 import { Badge, Button, Sheet, Skeleton } from '@/components/ui'
+import { useI18n } from '@/contexts/locale-context'
 import { fetchBoardHistory } from '@/lib/api-client'
 import { boardPassword } from '@/lib/board-writes'
 import { cn } from '@/lib/utils'
@@ -15,12 +16,12 @@ interface HistoryDrawerProps {
 
 type EntityFilter = 'all' | BoardEventEntityType
 
-const FILTERS: { value: EntityFilter; label: string }[] = [
-  { value: 'all', label: 'All' },
-  { value: 'card', label: 'Cards' },
-  { value: 'column', label: 'Columns' },
-  { value: 'board', label: 'Board' },
-  { value: 'member', label: 'Members' },
+const FILTER_KEYS: { value: EntityFilter; key: 'historyFilterAll' | 'historyFilterCards' | 'historyFilterColumns' | 'historyFilterBoard' | 'historyFilterMembers' }[] = [
+  { value: 'all', key: 'historyFilterAll' },
+  { value: 'card', key: 'historyFilterCards' },
+  { value: 'column', key: 'historyFilterColumns' },
+  { value: 'board', key: 'historyFilterBoard' },
+  { value: 'member', key: 'historyFilterMembers' },
 ]
 
 const PAGE_SIZE = 30
@@ -36,6 +37,8 @@ function formatActionLabel(action: BoardEventAction): string {
 }
 
 export function HistoryDrawer({ open, onClose, boardId }: HistoryDrawerProps) {
+  const { locale, messages, dateLocale } = useI18n()
+  const isAr = locale === 'ar'
   const [events, setEvents] = useState<BoardEvent[]>([])
   const [hasMore, setHasMore] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -97,14 +100,14 @@ export function HistoryDrawer({ open, onClose, boardId }: HistoryDrawerProps) {
     <Sheet
       open={open}
       onClose={onClose}
-      title="Board history"
+      title={messages.views.historyTitle}
       side="right"
       className="w-full sm:w-[26rem]"
     >
       <div className="flex flex-col gap-3 p-4">
         <div className="flex items-center justify-between gap-2">
-          <div role="tablist" aria-label="Filter history by type" className="flex flex-wrap gap-1">
-            {FILTERS.map((item) => {
+          <div role="tablist" aria-label={messages.views.historyTitle} className="flex flex-wrap gap-1">
+            {FILTER_KEYS.map((item) => {
               const active = filter === item.value
               return (
                 <button
@@ -120,7 +123,7 @@ export function HistoryDrawer({ open, onClose, boardId }: HistoryDrawerProps) {
                       : 'border-subtle bg-surface-raised text-muted hover:text-fg'
                   )}
                 >
-                  {item.label}
+                  {messages.views[item.key]}
                 </button>
               )
             })}
@@ -130,7 +133,7 @@ export function HistoryDrawer({ open, onClose, boardId }: HistoryDrawerProps) {
             size="sm"
             onClick={() => void loadInitial()}
             disabled={loading}
-            aria-label="Refresh history"
+            aria-label={messages.common.refresh}
           >
             <RefreshCw className={cn(loading && 'animate-spin')} />
           </Button>
@@ -154,11 +157,11 @@ export function HistoryDrawer({ open, onClose, boardId }: HistoryDrawerProps) {
         ) : visibleEvents.length === 0 ? (
           <div className="flex flex-col items-center justify-center rounded-panel border border-dashed border-subtle px-4 py-10 text-center">
             <History aria-hidden className="mb-2 size-5 text-subtle" />
-            <p className="text-sm font-medium text-fg">No history entries</p>
+            <p className="text-sm font-medium text-fg">{messages.views.historyEmpty}</p>
             <p className="mt-1 text-xs text-muted">
-              {filter === 'all'
-                ? 'Changes made to this board will appear here chronologically.'
-                : `No ${filter} events recorded in the loaded history.`}
+              {isAr
+                ? 'ستظهر التغييرات التي تطرأ على هذه اللوحة هنا مرتبةً زمنياً.'
+                : 'Changes made to this board will appear here chronologically.'}
             </p>
           </div>
         ) : (
@@ -166,10 +169,10 @@ export function HistoryDrawer({ open, onClose, boardId }: HistoryDrawerProps) {
             {visibleEvents.map((event) => {
               const timestamp = new Date(event.created_at)
               const exactTime = Number.isFinite(timestamp.getTime())
-                ? format(timestamp, 'MMM d, yyyy HH:mm')
+                ? format(timestamp, 'MMM d, yyyy HH:mm', { locale: dateLocale })
                 : event.created_at
               const relativeTime = Number.isFinite(timestamp.getTime())
-                ? formatDistanceToNow(timestamp, { addSuffix: true })
+                ? formatDistanceToNow(timestamp, { addSuffix: true, locale: dateLocale })
                 : ''
 
               return (
@@ -179,7 +182,7 @@ export function HistoryDrawer({ open, onClose, boardId }: HistoryDrawerProps) {
                 >
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-xs font-medium text-fg">
-                      {event.actor_name || 'Guest'}
+                      {event.actor_name || (isAr ? 'ضيف' : 'Guest')}
                     </span>
                     <Badge variant={actionBadgeVariant(event.action)}>
                       {formatActionLabel(event.action)}
@@ -210,7 +213,7 @@ export function HistoryDrawer({ open, onClose, boardId }: HistoryDrawerProps) {
               onClick={() => void loadMore()}
               disabled={loadingMore}
             >
-              {loadingMore ? 'Loading…' : 'Load more'}
+              {loadingMore ? `${messages.common.loading}…` : messages.views.historyLoadMore}
             </Button>
           </div>
         )}

@@ -18,9 +18,9 @@ describe('ColumnEditor', () => {
       />
     )
 
-    const input = screen.getByLabelText('Name')
+    const input = screen.getByLabelText('Column name')
     fireEvent.change(input, { target: { value: '   ' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Rename' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     expect(screen.getByText('Column name is required')).toBeTruthy()
     expect(input.getAttribute('aria-invalid')).toBe('true')

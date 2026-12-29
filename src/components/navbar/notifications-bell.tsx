@@ -19,6 +19,7 @@ import {
   markNotificationRead,
 } from '@/lib/api-client'
 import { useAuth } from '@/contexts/auth-context'
+import { useI18n } from '@/contexts/locale-context'
 import { cn } from '@/lib/utils'
 import type { BoardNotification } from '@/types'
 
@@ -31,10 +32,10 @@ interface NotificationsBellProps {
   onError?: (message: string) => void
 }
 
-function formatNotifTime(iso: string): string {
+function formatNotifTime(iso: string, dateLocale: ReturnType<typeof useI18n>['dateLocale']): string {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return ''
-  return formatDistanceToNow(date, { addSuffix: true })
+  return formatDistanceToNow(date, { addSuffix: true, locale: dateLocale })
 }
 
 function NotificationRow({
@@ -52,6 +53,7 @@ function NotificationRow({
   onClear: () => void
   onLongPress: () => void
 }) {
+  const { messages, dateLocale } = useI18n()
   const isUnread = !notif.read_at
   const hasActions = Boolean((canReplyWithNote && onReply) || isUnread)
   const longPressHandlers = useLongPress({
@@ -63,12 +65,12 @@ function NotificationRow({
     <div
       {...longPressHandlers}
       className={cn(
-        'flex items-start gap-2 px-3 py-2.5 text-xs transition-colors duration-fast',
+        'flex items-start gap-2 px-3 py-2.5 text-start text-xs transition-colors duration-fast',
         isUnread ? 'bg-surface' : 'bg-surface-raised'
       )}
     >
       <span
-        aria-label={isUnread ? 'Unread' : 'Read'}
+        aria-label={isUnread ? messages.navbar.notifications : undefined}
         className={cn(
           'mt-1.5 size-2 shrink-0 rounded-full',
           isUnread ? 'bg-red-500' : 'bg-transparent'
@@ -79,7 +81,7 @@ function NotificationRow({
           {notif.message}
         </p>
         <p className="mt-0.5 text-2xs text-subtle">
-          {notif.actor_name} · {formatNotifTime(notif.created_at)}
+          {notif.actor_name} · {formatNotifTime(notif.created_at, dateLocale)}
         </p>
       </div>
 
@@ -87,7 +89,7 @@ function NotificationRow({
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <IconButton
-              label="Notification actions"
+              label={messages.navbar.notifications}
               size="sm"
               icon={<MoreHorizontal />}
               disabled={busy}
@@ -98,13 +100,13 @@ function NotificationRow({
             {canReplyWithNote && onReply && (
               <DropdownMenuItem onSelect={onReply}>
                 <MessageSquareReply />
-                Reply with note
+                {messages.navbar.replyWithNote}
               </DropdownMenuItem>
             )}
             {isUnread && (
               <DropdownMenuItem onSelect={onClear}>
                 <Check />
-                Clear notification
+                {messages.navbar.clearNotification}
               </DropdownMenuItem>
             )}
           </DropdownMenuContent>
@@ -123,6 +125,7 @@ export function NotificationsBell({
   onError,
 }: NotificationsBellProps) {
   const { user } = useAuth()
+  const { messages } = useI18n()
   const [open, setOpen] = useState(false)
   const [notifications, setNotifications] = useState<BoardNotification[]>([])
   const [loading, setLoading] = useState(false)
@@ -240,7 +243,9 @@ export function NotificationsBell({
       <div className="relative inline-flex">
         <IconButton
           label={
-            unreadCount > 0 ? `Notifications (${unreadCount} unread)` : 'Notifications'
+            unreadCount > 0
+              ? `${messages.navbar.notifications} (${unreadCount})`
+              : messages.navbar.notifications
           }
           size="sm"
           icon={<Bell />}
@@ -251,7 +256,7 @@ export function NotificationsBell({
         {unreadCount > 0 && (
           <span
             data-testid="notifications-bell-badge"
-            className="pointer-events-none absolute -right-0.5 -top-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold leading-none text-white tabular-nums"
+            className="pointer-events-none absolute -end-0.5 -top-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold leading-none text-white tabular-nums"
           >
             {unreadCount > 99 ? '99+' : unreadCount}
           </span>
@@ -261,12 +266,12 @@ export function NotificationsBell({
       {open && (
         <div
           role="dialog"
-          aria-label="Board notifications"
-          className="absolute right-0 top-full z-50 mt-1.5 w-80 overflow-hidden rounded-panel border border-subtle bg-surface-raised shadow-popover"
+          aria-label={messages.navbar.notifications}
+          className="absolute end-0 top-full z-50 mt-1.5 w-80 overflow-hidden rounded-panel border border-subtle bg-surface-raised shadow-popover"
         >
           <div className="flex items-center justify-between border-b border-subtle px-3 py-2">
             <div className="flex items-center gap-1.5">
-              <span className="text-xs font-semibold text-fg">Notifications</span>
+              <span className="text-xs font-semibold text-fg">{messages.navbar.notifications}</span>
               {unreadCount > 0 && (
                 <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white tabular-nums">
                   {unreadCount}
@@ -283,16 +288,18 @@ export function NotificationsBell({
                 onClick={() => void handleClearAll()}
               >
                 <BellOff className="size-3" />
-                Clear all
+                {messages.navbar.clearAll}
               </Button>
             )}
           </div>
 
           <div className="max-h-80 divide-y divide-subtle overflow-y-auto scrollbar-thin">
             {loading && notifications.length === 0 ? (
-              <p className="px-3 py-6 text-center text-xs text-subtle">Loading notifications…</p>
+              <p className="px-3 py-6 text-center text-xs text-subtle">{messages.common.loading}</p>
             ) : notifications.length === 0 ? (
-              <p className="px-3 py-6 text-center text-xs text-subtle">No notifications yet.</p>
+              <p className="px-3 py-6 text-center text-xs text-subtle">
+                {messages.navbar.noNotifications}
+              </p>
             ) : (
               notifications.map((notif) => (
                 <NotificationRow
@@ -320,7 +327,7 @@ export function NotificationsBell({
             ...(canReplyWithNote && onReplyWithNote
               ? ([
                   {
-                    label: 'Reply with note',
+                    label: messages.navbar.replyWithNote,
                     icon: <MessageSquareReply className="size-4" />,
                     onSelect: () => handleReplyWithNote(sheetNotif),
                   },
@@ -329,7 +336,7 @@ export function NotificationsBell({
             ...(!sheetNotif.read_at
               ? ([
                   {
-                    label: 'Clear notification',
+                    label: messages.navbar.clearNotification,
                     icon: <Check className="size-4" />,
                     onSelect: () => void handleClearOne(sheetNotif),
                   },

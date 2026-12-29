@@ -19,6 +19,7 @@ import {
   DropdownMenuTrigger,
   IconButton,
 } from '@/components/ui'
+import { useI18n } from '@/contexts/locale-context'
 
 interface BoardMenuProps {
   canEdit?: boolean
@@ -55,32 +56,34 @@ export function BoardMenu({
   onExportCsv,
   onDelete,
 }: BoardMenuProps) {
+  const { messages } = useI18n()
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <IconButton label="Board options" size="sm" icon={<MoreHorizontal />} />
+        <IconButton label={messages.navbar.boardOptions} size="sm" icon={<MoreHorizontal />} />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem onSelect={onAppearance}>
           <Palette />
-          Appearance
+          {messages.board.appearance}
         </DropdownMenuItem>
         {onHistory && (
           <DropdownMenuItem onSelect={onHistory}>
             <History />
-            Board history
+            {messages.views.historyTitle}
           </DropdownMenuItem>
         )}
         {onAccess && (
           <DropdownMenuItem onSelect={onAccess}>
             <Users />
-            Access &amp; members
+            {messages.navbar.access}
           </DropdownMenuItem>
         )}
         {onClearNotifications && (
           <DropdownMenuItem onSelect={onClearNotifications}>
             <BellOff />
-            Clear notifications
+            {messages.navbar.clearNotifications}
           </DropdownMenuItem>
         )}
         <DropdownMenuSeparator />
@@ -88,16 +91,16 @@ export function BoardMenu({
           <>
             <DropdownMenuItem onSelect={onRename}>
               <Pencil />
-              Rename board
+              {messages.board.renameBoard}
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={onDuplicate}>
               <Copy />
-              Duplicate board…
+              {messages.board.duplicateBoard}
             </DropdownMenuItem>
             {canManage && (
               <DropdownMenuItem onSelect={onSetPassword}>
                 <Lock />
-                Board password
+                {messages.board.boardPassword}
               </DropdownMenuItem>
             )}
           </>
@@ -105,28 +108,28 @@ export function BoardMenu({
         {canLock && (
           <DropdownMenuItem onSelect={onLock}>
             <Lock />
-            Lock board
+            {messages.board.lockBoard}
           </DropdownMenuItem>
         )}
         <DropdownMenuItem onSelect={onLifespan}>
           <CalendarClock />
-          Board lifespan…
+          {messages.board.boardLifespan}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={onExportJson}>
           <Download />
-          Export as JSON
+          {messages.board.exportJson}
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={onExportCsv}>
           <Download />
-          Export as CSV
+          {messages.board.exportCsv}
         </DropdownMenuItem>
         {canManage && (
           <>
             <DropdownMenuSeparator />
             <DropdownMenuItem destructive onSelect={onDelete}>
               <Trash2 />
-              Delete board
+              {messages.board.deleteBoard}
             </DropdownMenuItem>
           </>
         )}

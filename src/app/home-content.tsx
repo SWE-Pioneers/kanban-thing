@@ -16,6 +16,8 @@ import { AccountMenu } from "@/components/account-menu"
 import { BrandCycle } from "@/components/brand-cycle"
 import { CliBanner } from "@/components/cli-banner"
 import { DemoBoard } from "@/components/demo-board"
+import { LanguageToggle } from "@/components/language-toggle"
+import { useI18n } from "@/contexts/locale-context"
 import { readLibrary } from "@/lib/board-library"
 import {
   applyTheme,
@@ -71,6 +73,7 @@ function Reveal({
 }
 
 function SiteHeader() {
+  const { messages } = useI18n()
   const [savedBoards, setSavedBoards] = useState(0)
 
   useEffect(() => setSavedBoards(readLibrary().entries.length), [])
@@ -82,14 +85,14 @@ function SiteHeader() {
           to="/"
           className="focus-ring rounded text-sm font-semibold text-fg"
         >
-          KanbanThing
+          {messages.common.brand}
         </Link>
         <nav aria-label="Main" className="flex items-center gap-3 sm:gap-4">
           <Link
             to="/boards"
             className="focus-ring whitespace-nowrap rounded text-sm text-muted transition-colors duration-fast hover:text-fg"
           >
-            My boards
+            {messages.home.openBoards}
             {savedBoards > 0 && (
               <>
                 {" "}
@@ -101,23 +104,24 @@ function SiteHeader() {
             to="/guides"
             className="focus-ring hidden rounded text-sm text-muted transition-colors duration-fast hover:text-fg sm:inline"
           >
-            Guides
+            {messages.home.guides}
           </Link>
           <Link
             to="/agents"
             className="focus-ring hidden rounded text-sm text-muted transition-colors duration-fast hover:text-fg sm:inline"
           >
-            AI agents
+            {messages.home.agents}
           </Link>
           <Link
             to="/about"
             className="focus-ring hidden rounded text-sm text-muted transition-colors duration-fast hover:text-fg sm:inline"
           >
-            About
+            {messages.home.about}
           </Link>
+          <LanguageToggle />
           <AccountMenu />
           <Button asChild size="sm">
-            <Link to="/onboarding">Create board</Link>
+            <Link to="/onboarding">{messages.home.createBoard}</Link>
           </Button>
         </nav>
       </div>
@@ -163,24 +167,31 @@ function MarkedWord({ children }: { children: ReactNode }) {
 }
 
 function Hero() {
+  const { locale, messages } = useI18n()
+  const isAr = locale === 'ar'
+
   return (
     <section className="pb-16 pt-14 md:pt-20">
       <div className="mx-auto w-full max-w-4xl px-6">
         <h1 className="text-4xl font-semibold text-fg md:text-5xl">
-          A <MarkedWord>free</MarkedWord> online kanban board, without the
-          sign-up
+          {isAr ? (
+            messages.home.heroTitle
+          ) : (
+            <>
+              A <MarkedWord>free</MarkedWord> online kanban board, without the
+              sign-up
+            </>
+          )}
         </h1>
         <p className="mt-5 max-w-[58ch] text-md text-muted">
-          Name a board, set a password, get a link. Send the link to anyone and
-          they open the same board and drag the same cards. No login, no
-          registration, no email, no install.
+          {messages.home.heroSubtitle}
         </p>
         <div className="mt-8 flex flex-wrap items-center gap-3">
           <Button asChild variant="primary" size="lg">
-            <Link to="/onboarding">Create a board</Link>
+            <Link to="/onboarding">{messages.home.createBoard}</Link>
           </Button>
           <Button asChild variant="ghost" size="lg">
-            <Link to="/about">What it does</Link>
+            <Link to="/about">{messages.home.about}</Link>
           </Button>
         </div>
 
@@ -190,10 +201,12 @@ function Hero() {
         >
           <BrandCycle className="size-4 shrink-0 translate-y-0.5" />
           <span>
-            Works with Claude Code, Cursor, ChatGPT and any MCP client
+            {isAr
+              ? "يعمل مع Claude Code و Cursor و ChatGPT وأي عميل MCP"
+              : "Works with Claude Code, Cursor, ChatGPT and any MCP client"}
             <ArrowRight
               aria-hidden
-              className="ml-1.5 inline size-3.5 align-[-0.15em] transition-transform duration-fast group-hover:translate-x-0.5"
+              className="ms-1.5 inline size-3.5 align-[-0.15em] transition-transform duration-fast group-hover:translate-x-0.5 rtl:rotate-180"
             />
           </span>
         </Link>
@@ -338,7 +351,7 @@ function Appearances() {
                   type="button"
                   onClick={() => choose(preset.id)}
                   aria-pressed={preset.id === presetId}
-                  className={`focus-ring w-full rounded-panel text-left ${
+                  className={`focus-ring w-full rounded-panel text-start ${
                     preset.id === presetId
                       ? "ring-2 ring-accent ring-offset-4 ring-offset-canvas"
                       : ""
@@ -558,6 +571,7 @@ function ClosingCta() {
 }
 
 function SiteFooter() {
+  const { messages } = useI18n()
   return (
     <footer className="border-t border-subtle">
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 px-6 py-8 sm:flex-row sm:items-center sm:justify-between">
@@ -573,12 +587,12 @@ function SiteFooter() {
           </a>
         </p>
         <nav aria-label="Footer" className="flex items-center gap-5">
-          <FooterLink href="/guides">Guides</FooterLink>
-          <FooterLink href="/about">About</FooterLink>
-          <FooterLink href="/cli">CLI</FooterLink>
-          <FooterLink href="/agents">AI agents</FooterLink>
-          <FooterLink href="/terms">Terms</FooterLink>
-          <FooterLink href="/privacy">Privacy</FooterLink>
+          <FooterLink href="/guides">{messages.home.guides}</FooterLink>
+          <FooterLink href="/about">{messages.home.about}</FooterLink>
+          <FooterLink href="/cli">{messages.home.cli}</FooterLink>
+          <FooterLink href="/agents">{messages.home.agents}</FooterLink>
+          <FooterLink href="/terms">{messages.home.terms}</FooterLink>
+          <FooterLink href="/privacy">{messages.home.privacy}</FooterLink>
           <SocialLink
             href="https://bsky.app/profile/kanbanthing.bsky.social"
             label="KanbanThing on Bluesky"

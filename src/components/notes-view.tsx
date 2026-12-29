@@ -4,6 +4,7 @@ import { AtSign, Link2, Pencil, Plus, StickyNote, Trash2, User as UserIcon, X } 
 import ReactMarkdown from 'react-markdown'
 import { Badge, Button, IconButton, Input, Select, Skeleton, Textarea } from '@/components/ui'
 import { useAuth } from '@/contexts/auth-context'
+import { useI18n } from '@/contexts/locale-context'
 import {
   createBoardNote,
   deleteBoardNote,
@@ -40,10 +41,10 @@ export interface NotesViewProps {
   onError?: (msg: string) => void
 }
 
-function formatNoteTime(iso: string): string {
+function formatNoteTime(iso: string, dateLocale: ReturnType<typeof useI18n>['dateLocale']): string {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return ''
-  return formatDistanceToNow(date, { addSuffix: true })
+  return formatDistanceToNow(date, { addSuffix: true, locale: dateLocale })
 }
 
 export default function NotesView({
@@ -66,6 +67,8 @@ export default function NotesView({
 }: NotesViewProps) {
   const allowCreate = !readOnly && (canCreateNotes ?? true)
   const { user } = useAuth()
+  const { locale, messages, dateLocale } = useI18n()
+  const isAr = locale === 'ar'
   const [notes, setNotes] = useState<BoardNote[]>([])
   const [loading, setLoading] = useState(true)
   const [taskFilter, setTaskFilter] = useState<string>('all')
@@ -191,11 +194,11 @@ export default function NotesView({
     const trimmedAuthor = authorName.trim()
 
     if (!trimmedTitle) {
-      setFormError('Enter a note title.')
+      setFormError(isAr ? 'أدخل عنوان الملاحظة.' : 'Enter a note title.')
       return
     }
     if (!trimmedBody) {
-      setFormError('Write a note body.')
+      setFormError(isAr ? 'اكتب نص الملاحظة.' : 'Write a note body.')
       return
     }
 
@@ -294,13 +297,17 @@ export default function NotesView({
       <div className="flex flex-wrap items-center gap-2 rounded-panel border border-subtle bg-surface p-2.5">
         <div className="min-w-[12rem] flex-1 sm:max-w-xs">
           <Select
-            aria-label="Filter notes by linked task"
+            aria-label={isAr ? 'تصفية الملاحظات حسب المهمة' : 'Filter notes by linked task'}
             value={taskFilter}
             onChange={(e) => setTaskFilter(e.target.value)}
             className="h-8 text-xs"
           >
-            <option value="all">All tasks ({notes.length})</option>
-            <option value="unlinked">Unlinked notes</option>
+            <option value="all">
+              {messages.views.notesFilterCardAll} ({notes.length})
+            </option>
+            <option value="unlinked">
+              {isAr ? 'ملاحظات غير مرتبطة' : 'Unlinked notes'}
+            </option>
             {cardsByColumn.map(({ column, cards: colCards }) => (
               <optgroup key={column.id} label={column.name}>
                 {colCards.map((card) => (
@@ -326,7 +333,7 @@ export default function NotesView({
             )}
           >
             <AtSign />
-            Tagged me
+            {messages.views.notesTaggedMe}
             {taggedMeCount > 0 && (
               <span className="font-mono text-2xs tabular-nums">({taggedMeCount})</span>
             )}
@@ -339,10 +346,10 @@ export default function NotesView({
             variant="primary"
             size="sm"
             onClick={openNewComposer}
-            className="ml-auto"
+            className="ms-auto"
           >
             <Plus />
-            New note
+            {messages.views.notesNew}
           </Button>
         )}
       </div>
@@ -355,21 +362,21 @@ export default function NotesView({
         >
           <div className="mb-3 flex items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-fg">
-              {editingNote ? 'Edit note' : 'New note'}
+              {editingNote ? messages.views.notesEdit : messages.views.notesNew}
             </h2>
-            <IconButton label="Close note composer" size="sm" icon={<X />} onClick={closeComposer} />
+            <IconButton label={messages.common.close} size="sm" icon={<X />} onClick={closeComposer} />
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label htmlFor="note-title" className="mb-1.5 block text-xs font-medium text-muted">
-                Title
+                {messages.views.notesTitleLabel}
               </label>
               <Input
                 id="note-title"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="Note title"
+                placeholder={messages.views.notesTitlePlaceholder}
                 disabled={saving}
                 autoFocus
                 required
@@ -378,13 +385,13 @@ export default function NotesView({
 
             <div>
               <label htmlFor="note-author" className="mb-1.5 block text-xs font-medium text-muted">
-                Author name
+                {messages.views.notesAuthorLabel}
               </label>
               <Input
                 id="note-author"
                 value={authorName}
                 onChange={(e) => setAuthorName(e.target.value)}
-                placeholder="Your name"
+                placeholder={messages.views.notesAuthorPlaceholder}
                 disabled={saving || Boolean(editingNote)}
               />
             </div>
@@ -392,7 +399,7 @@ export default function NotesView({
 
           <div className="mt-3">
             <label htmlFor="note-card" className="mb-1.5 block text-xs font-medium text-muted">
-              Link to task (card)
+              {messages.views.notesLinkCardLabel}
             </label>
             <Select
               id="note-card"
@@ -400,7 +407,7 @@ export default function NotesView({
               onChange={(e) => setCardId(e.target.value)}
               disabled={saving}
             >
-              <option value="">None (general board note)</option>
+              <option value="">{messages.views.notesNoCard}</option>
               {cardsByColumn.map(({ column, cards: colCards }) => (
                 <optgroup key={column.id} label={column.name}>
                   {colCards.map((card) => (
@@ -414,9 +421,11 @@ export default function NotesView({
           </div>
 
           <div className="mt-3">
-            <span className="mb-1.5 block text-xs font-medium text-muted">Tag teammates</span>
+            <span className="mb-1.5 block text-xs font-medium text-muted">
+              {messages.views.notesTagTeammatesLabel}
+            </span>
             {teamMembers.length > 0 ? (
-              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Tag teammates">
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label={messages.views.notesTagTeammatesLabel}>
                 {teamMembers.map((member) => {
                   const selected = taggedUserIds.includes(member.user_id)
                   return (
@@ -440,7 +449,7 @@ export default function NotesView({
               </div>
             ) : (
               <p className="text-xs text-subtle">
-                No teammates available to tag on this board yet.
+                {messages.board.noTeammatesYet}
               </p>
             )}
           </div>
@@ -448,7 +457,7 @@ export default function NotesView({
           <div className="mt-3">
             <div className="mb-1.5 flex items-center justify-between">
               <label htmlFor="note-body" className="block text-xs font-medium text-muted">
-                Note body
+                {messages.views.notesBodyLabel}
               </label>
               <Button
                 type="button"
@@ -457,7 +466,7 @@ export default function NotesView({
                 className="h-auto px-0"
                 onClick={() => setPreviewBody((prev) => !prev)}
               >
-                {previewBody ? 'Edit' : 'Preview'}
+                {previewBody ? messages.common.edit : messages.common.preview}
               </Button>
             </div>
             {previewBody ? (
@@ -469,7 +478,7 @@ export default function NotesView({
                 id="note-body"
                 value={body}
                 onChange={(e) => setBody(e.target.value)}
-                placeholder="Write your note… supports markdown formatting"
+                placeholder={messages.views.notesBodyPlaceholder}
                 disabled={saving}
                 required
               />
@@ -484,10 +493,10 @@ export default function NotesView({
 
           <div className="mt-4 flex items-center justify-end gap-2">
             <Button type="button" variant="ghost" size="sm" onClick={closeComposer} disabled={saving}>
-              Cancel
+              {messages.common.cancel}
             </Button>
             <Button type="submit" variant="primary" size="sm" disabled={saving}>
-              {saving ? 'Saving…' : editingNote ? 'Save changes' : 'Save note'}
+              {saving ? `${messages.common.saving}…` : messages.common.save}
             </Button>
           </div>
         </form>
@@ -510,17 +519,25 @@ export default function NotesView({
         <div className="flex flex-col items-center justify-center rounded-panel border border-dashed border-subtle bg-surface px-6 py-12 text-center">
           <StickyNote aria-hidden className="mb-2 size-6 text-subtle" />
           <p className="text-sm font-medium text-fg">
-            {notes.length === 0 ? 'No notes on this board yet' : 'No matching notes'}
+            {notes.length === 0
+              ? isAr
+                ? 'لا توجد ملاحظات على هذه اللوحة بعد'
+                : 'No notes on this board yet'
+              : isAr
+                ? 'لا توجد ملاحظات مطابقة'
+                : 'No matching notes'}
           </p>
           <p className="mt-1 max-w-sm text-xs text-muted">
             {notes.length === 0
-              ? 'Capture meeting decisions, link notes to tasks, and tag teammates to notify them.'
-              : 'Adjust the task filter or Tagged me toggle to see other notes.'}
+              ? messages.views.notesEmpty
+              : isAr
+                ? 'جرّب تغيير مرشح المهام أو خيار الإشارات لرؤية ملاحظات أخرى.'
+                : 'Adjust the task filter or Tagged me toggle to see other notes.'}
           </p>
           {allowCreate && notes.length === 0 && (
             <Button type="button" variant="primary" size="sm" className="mt-4" onClick={openNewComposer}>
               <Plus />
-              New note
+              {messages.views.notesNew}
             </Button>
           )}
         </div>
@@ -555,7 +572,7 @@ export default function NotesView({
                         {note.author_name}
                       </Badge>
                       <span className="text-2xs text-subtle">
-                        {formatNoteTime(note.updated_at || note.created_at)}
+                        {formatNoteTime(note.updated_at || note.created_at, dateLocale)}
                       </span>
                     </div>
                   </div>
@@ -564,7 +581,7 @@ export default function NotesView({
                     <div className="flex shrink-0 items-center gap-0.5">
                       {allowEdit && (
                         <IconButton
-                          label={`Edit note ${note.title}`}
+                          label={`${messages.views.notesEdit}: ${note.title}`}
                           size="sm"
                           icon={<Pencil />}
                           onClick={() => openEditComposer(note)}
@@ -572,7 +589,7 @@ export default function NotesView({
                       )}
                       {allowDelete && (
                         <IconButton
-                          label={`Delete note ${note.title}`}
+                          label={`${messages.views.notesDelete}: ${note.title}`}
                           size="sm"
                           icon={<Trash2 />}
                           disabled={deletingId === note.id}

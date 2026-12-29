@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { Button, Input, Modal, ModalFooter } from '@/components/ui'
+import { useI18n } from '@/contexts/locale-context'
 
 interface ColumnEditorProps {
   isOpen: boolean
@@ -16,6 +17,7 @@ export default function ColumnEditor({
   onClose,
   onSave,
 }: ColumnEditorProps) {
+  const { messages } = useI18n()
   const [name, setName] = useState(initialName)
   const [isSaving, setIsSaving] = useState(false)
   const [nameError, setNameError] = useState('')
@@ -32,7 +34,7 @@ export default function ColumnEditor({
     e.preventDefault()
     const trimmed = name.trim()
     if (!trimmed) {
-      setNameError('Column name is required')
+      setNameError(messages.board.columnNameRequired)
       nameRef.current?.focus()
       return
     }
@@ -50,12 +52,12 @@ export default function ColumnEditor({
     <Modal
       open={isOpen}
       onClose={onClose}
-      title={initialName ? 'Rename column' : 'Add column'}
+      title={initialName ? messages.board.editColumn : messages.board.addColumn}
       size="sm"
     >
       <form onSubmit={handleSubmit}>
         <label htmlFor="column-name" className="block text-xs font-medium text-muted mb-1.5">
-          Name
+          {messages.board.columnName}
         </label>
         <Input
           id="column-name"
@@ -65,7 +67,7 @@ export default function ColumnEditor({
             setName(e.target.value)
             if (nameError) setNameError('')
           }}
-          placeholder="Column name"
+          placeholder={messages.board.columnNamePlaceholder}
           aria-invalid={Boolean(nameError)}
           aria-describedby="column-name-error"
           autoFocus
@@ -75,10 +77,10 @@ export default function ColumnEditor({
         </p>
         <ModalFooter>
           <Button variant="ghost" onClick={onClose} disabled={isSaving}>
-            Cancel
+            {messages.common.cancel}
           </Button>
           <Button type="submit" variant="primary" disabled={isSaving}>
-            {initialName ? 'Rename' : 'Add column'}
+            {initialName ? messages.common.save : messages.board.addColumn}
           </Button>
         </ModalFooter>
       </form>

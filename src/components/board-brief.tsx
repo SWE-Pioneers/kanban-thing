@@ -4,19 +4,14 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, Pencil, Plus } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import { Button, IconButton, Modal, ModalFooter, Textarea } from '@/components/ui'
+import { useI18n } from '@/contexts/locale-context'
 import { createClient } from '@/lib/api-client'
-import { boardPassword } from '@/lib/board-writes'
+import { boardPassword, writeMessage } from '@/lib/board-writes'
 import type { BoardBriefResult, WriteResult } from '@/types'
 
 const BRIEF_MAX_LENGTH = 4000
 
 const collapsedKey = (boardId: string) => `kanbanthing.brief.collapsed.${boardId}`
-
-const SAVE_ERRORS: Record<string, string> = {
-  wrong_password: 'The stored board password is no longer correct.',
-  not_found: 'This board no longer exists.',
-  forbidden: 'You do not have permission to edit this board brief.',
-}
 
 export default function BoardBrief({
   boardId,
@@ -25,6 +20,7 @@ export default function BoardBrief({
   boardId: string
   readOnly?: boolean
 }) {
+  const { messages } = useI18n()
   const client = useMemo(() => createClient(), [])
   const [brief, setBrief] = useState<string | null | undefined>(undefined)
   const [isLoading, setIsLoading] = useState(true)
@@ -61,8 +57,8 @@ export default function BoardBrief({
   }, [boardId, client])
 
   useEffect(() => {
-    if (saveError === 'Brief is required' && !isPreview) briefRef.current?.focus()
-  }, [isPreview, saveError])
+    if (saveError === messages.board.briefEmptyError && !isPreview) briefRef.current?.focus()
+  }, [isPreview, saveError, messages.board.briefEmptyError])
 
   const toggleCollapsed = () => {
     const next = !isCollapsed
@@ -80,7 +76,7 @@ export default function BoardBrief({
 
   const save = async () => {
     if (!draft.trim()) {
-      setSaveError('Brief is required')
+      setSaveError(messages.board.briefEmptyError)
       setIsPreview(false)
       return
     }
@@ -96,7 +92,7 @@ export default function BoardBrief({
     setIsSaving(false)
 
     if (error || data !== 'ok') {
-      setSaveError((data ? SAVE_ERRORS[data] : undefined) ?? 'Could not save the board brief.')
+      setSaveError(data ? writeMessage(data, messages.writes.forbidden) : messages.writes.forbidden)
       return
     }
 
@@ -111,29 +107,29 @@ export default function BoardBrief({
   return (
     <div className="px-3 pb-2">
       {brief === null ? (
-        <Button variant="ghost" size="sm" className="-ml-2.5 text-2xs" onClick={openEditor}>
+        <Button variant="ghost" size="sm" className="-ms-2.5 text-2xs" onClick={openEditor}>
           <Plus />
-          Add a board brief
+          {messages.board.addBrief}
         </Button>
       ) : (
         <section
-          aria-label="About this board"
+          aria-label={messages.board.briefTitle}
           className="group rounded-panel border border-subtle bg-surface"
         >
           <div className="flex items-center gap-1 px-2 py-1.5">
             <IconButton
-              label={isCollapsed ? 'Expand board brief' : 'Collapse board brief'}
+              label={messages.board.briefTitle}
               size="sm"
               aria-expanded={!isCollapsed}
-              icon={isCollapsed ? <ChevronRight /> : <ChevronDown />}
+              icon={isCollapsed ? <ChevronRight className="rtl:rotate-180" /> : <ChevronDown />}
               onClick={toggleCollapsed}
             />
             <h2 className="min-w-0 flex-1 truncate text-xs font-medium uppercase tracking-wide text-muted">
-              About this board
+              {messages.board.briefTitle}
             </h2>
             {!readOnly && (
               <IconButton
-                label="Edit board brief"
+                label={messages.board.editBrief}
                 size="sm"
                 icon={<Pencil />}
                 className="opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
@@ -152,13 +148,12 @@ export default function BoardBrief({
       <Modal
         open={isEditorOpen}
         onClose={() => setIsEditorOpen(false)}
-        title="Board brief"
-        description="Pinned to the top of this board for anyone who opens the link."
+        title={messages.board.briefTitle}
         size="lg"
       >
         <div className="mb-1.5 flex items-center justify-between">
           <label htmlFor="board-brief-text" className="block text-xs font-medium text-muted">
-            Brief
+            {messages.board.briefTitle}
           </label>
           <Button
             variant="link"
@@ -166,7 +161,7 @@ export default function BoardBrief({
             className="h-auto px-0"
             onClick={() => setIsPreview(!isPreview)}
           >
-            {isPreview ? 'Edit' : 'Preview'}
+            {isPreview ? messages.common.edit : messages.common.preview}
           </Button>
         </div>
         {isPreview ? (
@@ -186,7 +181,7 @@ export default function BoardBrief({
             }}
             aria-invalid={Boolean(saveError)}
             aria-describedby="board-brief-error"
-            placeholder="what this board is for, what the columns mean, who to ask"
+            placeholder={messages.board.briefPlaceholder}
           />
         )}
         <p id="board-brief-error" className="mt-1 min-h-4 text-xs text-danger" role="alert">
@@ -195,10 +190,10 @@ export default function BoardBrief({
 
         <ModalFooter>
           <Button variant="ghost" onClick={() => setIsEditorOpen(false)} disabled={isSaving}>
-            Cancel
+            {messages.common.cancel}
           </Button>
           <Button variant="primary" onClick={save} disabled={isSaving}>
-            {isSaving ? 'Saving' : 'Save brief'}
+            {isSaving ? messages.common.saving : messages.common.save}
           </Button>
         </ModalFooter>
       </Modal>

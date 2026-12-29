@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ArrowLeft, KeyRound, ShieldCheck } from 'lucide-react'
 import { Button, Input, ModalFooter } from '@/components/ui'
 import { useAuth, type AuthModalMode } from '@/contexts/auth-context'
+import { useI18n } from '@/contexts/locale-context'
 import { cn } from '@/lib/utils'
 
 const PHONE_PATTERN = /^[+0-9()\-\s]{7,24}$/
@@ -22,10 +23,13 @@ interface AuthFormProps {
   showFooterBorder?: boolean
 }
 
-function formatExpiry(iso: string): string {
+function formatExpiry(iso: string, locale: string): string {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return ''
-  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  return date.toLocaleTimeString(locale === 'ar' ? 'ar' : undefined, {
+    hour: '2-digit',
+    minute: '2-digit',
+  })
 }
 
 export function AuthForm({
@@ -37,6 +41,7 @@ export function AuthForm({
   showFooterBorder = false,
 }: AuthFormProps) {
   const { bootstrapRequired, login, requestOtp, verifyOtp } = useAuth()
+  const { messages, locale } = useI18n()
   const [identifier, setIdentifier] = useState('')
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
@@ -60,11 +65,11 @@ export function AuthForm({
 
     const trimmedIdentifier = identifier.trim()
     if (trimmedIdentifier.length < 3) {
-      setError('Enter your email address or phone number.')
+      setError(messages.auth.errEmailRequired)
       return
     }
     if (!password) {
-      setError('Enter your password.')
+      setError(messages.auth.errPasswordMin)
       return
     }
 
@@ -75,7 +80,7 @@ export function AuthForm({
       setPassword('')
       onSuccess?.()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Sign in failed. Please try again.')
+      setError(err instanceof Error ? err.message : messages.auth.errInvalidCreds)
     } finally {
       setSubmitting(false)
     }
@@ -90,19 +95,19 @@ export function AuthForm({
     const trimmedEmail = email.trim().toLowerCase()
 
     if (!trimmedName) {
-      setError('Enter your full name.')
+      setError(messages.auth.errNameRequired)
       return
     }
     if (!PHONE_PATTERN.test(trimmedPhone)) {
-      setError('Enter a valid phone number (e.g. +218 91 000 0000).')
+      setError(messages.auth.errPhoneRequired)
       return
     }
     if (!trimmedEmail || !trimmedEmail.includes('@')) {
-      setError('Enter a valid email address.')
+      setError(messages.auth.errEmailRequired)
       return
     }
     if (password.length < 8) {
-      setError('Password must be at least 8 characters long.')
+      setError(messages.auth.errPasswordMin)
       return
     }
 
@@ -131,7 +136,7 @@ export function AuthForm({
       })
       setOtpCode('')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not request a verification code.')
+      setError(err instanceof Error ? err.message : messages.auth.errEnterOtp)
     } finally {
       setSubmitting(false)
     }
@@ -145,7 +150,7 @@ export function AuthForm({
 
     const trimmedCode = otpCode.trim()
     if (!OTP_CODE_PATTERN.test(trimmedCode)) {
-      setError('Enter the 6-digit verification code from your administrator.')
+      setError(messages.auth.errEnterOtp)
       return
     }
 
@@ -160,7 +165,7 @@ export function AuthForm({
       setPendingOtp(null)
       onSuccess?.()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Verification failed. Check the 6-digit code.')
+      setError(err instanceof Error ? err.message : messages.auth.errEnterOtp)
     } finally {
       setSubmitting(false)
     }
@@ -172,7 +177,7 @@ export function AuthForm({
         {extraLeft}
         {onCancel && (
           <Button type="button" variant="ghost" onClick={onCancel} disabled={submitting}>
-            Cancel
+            {messages.common.cancel}
           </Button>
         )}
         <Button type="submit" variant="primary" disabled={submitting} className={!onCancel ? 'flex-1' : undefined}>
@@ -192,7 +197,7 @@ export function AuthForm({
     <div>
       <div
         role="tablist"
-        aria-label="Account mode"
+        aria-label={messages.auth.signIn}
         className="mb-4 grid grid-cols-2 gap-1 rounded-control border border-subtle bg-surface p-1"
       >
         <button
@@ -205,7 +210,7 @@ export function AuthForm({
             mode === 'login' ? 'bg-surface-raised text-fg' : 'text-muted hover:text-fg'
           )}
         >
-          Sign in
+          {messages.auth.signIn}
         </button>
         <button
           type="button"
@@ -217,7 +222,7 @@ export function AuthForm({
             mode === 'register' ? 'bg-surface-raised text-fg' : 'text-muted hover:text-fg'
           )}
         >
-          Create account
+          {messages.auth.createAccount}
         </button>
       </div>
 
@@ -228,15 +233,16 @@ export function AuthForm({
               htmlFor={`${idPrefix}-identifier`}
               className="mb-1.5 block text-xs font-medium text-muted"
             >
-              Email or phone
+              {messages.auth.emailOrPhone}
             </label>
             <Input
               id={`${idPrefix}-identifier`}
               type="text"
+              dir="ltr"
               autoComplete="username"
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
-              placeholder="you@example.com or +218..."
+              placeholder={messages.auth.emailOrPhonePlaceholder}
               disabled={submitting}
               autoFocus
               required
@@ -248,29 +254,30 @@ export function AuthForm({
               htmlFor={`${idPrefix}-login-password`}
               className="mb-1.5 block text-xs font-medium text-muted"
             >
-              Password
+              {messages.auth.password}
             </label>
             <Input
               id={`${idPrefix}-login-password`}
               type="password"
+              dir="ltr"
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="Your password"
+              placeholder={messages.auth.passwordPlaceholder}
               disabled={submitting}
               required
             />
           </div>
 
           <p className="text-2xs text-subtle">
-            Verified employees can sign in with email or phone and then unlock shared boards with their board password.
+            {messages.auth.phoneHelp}
           </p>
 
           <p role="alert" className="min-h-4 text-xs text-danger">
             {error}
           </p>
 
-          {renderActions('Sign in', 'Signing in…')}
+          {renderActions(messages.auth.signIn, messages.auth.signingIn)}
         </form>
       )}
 
@@ -283,7 +290,7 @@ export function AuthForm({
             >
               <ShieldCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-accent" />
               <span>
-                First-time admin setup — create the administrator account to manage employee OTPs.
+                {messages.auth.firstTimeAdminDesc}
               </span>
             </div>
           )}
@@ -293,7 +300,7 @@ export function AuthForm({
               htmlFor={`${idPrefix}-name`}
               className="mb-1.5 block text-xs font-medium text-muted"
             >
-              Full name
+              {messages.auth.fullName}
             </label>
             <Input
               id={`${idPrefix}-name`}
@@ -301,7 +308,7 @@ export function AuthForm({
               autoComplete="name"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Your full name"
+              placeholder={messages.auth.fullNamePlaceholder}
               disabled={submitting}
               autoFocus
               required
@@ -313,15 +320,16 @@ export function AuthForm({
               htmlFor={`${idPrefix}-phone`}
               className="mb-1.5 block text-xs font-medium text-muted"
             >
-              Phone number
+              {messages.auth.phone}
             </label>
             <Input
               id={`${idPrefix}-phone`}
               type="tel"
+              dir="ltr"
               autoComplete="tel"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
-              placeholder="+218 91 000 0000"
+              placeholder={messages.auth.phonePlaceholder}
               disabled={submitting}
               required
             />
@@ -332,15 +340,16 @@ export function AuthForm({
               htmlFor={`${idPrefix}-email`}
               className="mb-1.5 block text-xs font-medium text-muted"
             >
-              Email
+              {messages.auth.email}
             </label>
             <Input
               id={`${idPrefix}-email`}
               type="email"
+              dir="ltr"
               autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@example.com"
+              placeholder={messages.auth.emailPlaceholder}
               disabled={submitting}
               required
             />
@@ -351,15 +360,16 @@ export function AuthForm({
               htmlFor={`${idPrefix}-register-password`}
               className="mb-1.5 block text-xs font-medium text-muted"
             >
-              Password
+              {messages.auth.password}
             </label>
             <Input
               id={`${idPrefix}-register-password`}
               type="password"
+              dir="ltr"
               autoComplete="new-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="At least 8 characters"
+              placeholder={messages.auth.passwordMinPlaceholder}
               disabled={submitting}
               required
             />
@@ -370,8 +380,8 @@ export function AuthForm({
           </p>
 
           {renderActions(
-            bootstrapRequired ? 'Create admin account' : 'Request verification code',
-            bootstrapRequired ? 'Creating admin account…' : 'Requesting code…'
+            bootstrapRequired ? messages.auth.activateAdmin : messages.auth.requestCode,
+            messages.auth.requestingCode
           )}
         </form>
       )}
@@ -385,11 +395,11 @@ export function AuthForm({
             <KeyRound aria-hidden className="mt-0.5 size-4 shrink-0 text-accent" />
             <div className="space-y-1">
               <p className="font-medium">
-                Verification code sent to your administrator. Ask them for the 6-digit code.
+                {messages.auth.otpStepNotice}
               </p>
               <p className="text-muted">
                 {pendingOtp.message}
-                {pendingOtp.expires_at ? ` Expires around ${formatExpiry(pendingOtp.expires_at)}.` : ''}
+                {pendingOtp.expires_at ? ` (${formatExpiry(pendingOtp.expires_at, locale)})` : ''}
               </p>
             </div>
           </div>
@@ -399,17 +409,18 @@ export function AuthForm({
               htmlFor={`${idPrefix}-otp-code`}
               className="mb-1.5 block text-xs font-medium text-muted"
             >
-              6-digit verification code
+              {messages.auth.otpCodeLabel}
             </label>
             <Input
               id={`${idPrefix}-otp-code`}
               type="text"
+              dir="ltr"
               inputMode="numeric"
               autoComplete="one-time-code"
               maxLength={6}
               value={otpCode}
               onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              placeholder="000000"
+              placeholder={messages.auth.otpCodePlaceholder}
               className="text-center font-mono text-lg tracking-[0.3em]"
               disabled={submitting}
               autoFocus
@@ -422,8 +433,8 @@ export function AuthForm({
           </p>
 
           {renderActions(
-            'Verify & create account',
-            'Verifying…',
+            messages.auth.verifyAndCreate,
+            messages.auth.verifying,
             <Button
               type="button"
               variant="ghost"
@@ -433,10 +444,10 @@ export function AuthForm({
                 setError('')
               }}
               disabled={submitting}
-              className="mr-auto"
+              className="me-auto"
             >
-              <ArrowLeft />
-              Back
+              <ArrowLeft className="rtl:rotate-180" />
+              {messages.common.back}
             </Button>
           )}
         </form>

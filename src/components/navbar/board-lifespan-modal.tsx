@@ -1,4 +1,5 @@
 import { Button, Modal, ModalFooter } from '@/components/ui'
+import { useI18n } from '@/contexts/locale-context'
 import { daysUntil, formatExpiryDate } from '@/lib/board-lifespan'
 
 interface BoardLifespanModalProps {
@@ -8,46 +9,30 @@ interface BoardLifespanModalProps {
   expiresAt: string | null | undefined
 }
 
-const expiryLine = (expiresAt: string) => {
-  const date = formatExpiryDate(new Date(expiresAt))
-  if (new Date(expiresAt).getTime() <= Date.now())
-    return `Expired ${date}. This board has expired and will be deleted.`
-
-  const daysLeft = daysUntil(expiresAt)
-  if (daysLeft === 0) return `Expires ${date}. Less than a day left.`
-  return `Expires ${date}. ${daysLeft} ${daysLeft === 1 ? 'day' : 'days'} left.`
-}
-
 export function BoardLifespanModal({ open, onClose, expiresAt }: BoardLifespanModalProps) {
+  const { messages, format } = useI18n()
   const isPermanent = expiresAt === null
 
+  const expiryLine = (iso: string) => {
+    const date = formatExpiryDate(new Date(iso))
+    if (new Date(iso).getTime() <= Date.now()) {
+      return `${messages.lifespan.expired} (${date})`
+    }
+    const daysLeft = daysUntil(iso)
+    return `${date} — ${format(messages.lifespan.daysLeft, { days: daysLeft })}`
+  }
+
   return (
-    <Modal open={open} onClose={onClose} title="Board lifespan" size="sm">
+    <Modal open={open} onClose={onClose} title={messages.board.boardLifespan} size="sm">
       <p className="text-sm text-fg">
         {expiresAt === undefined
-          ? 'Loading lifespan…'
+          ? messages.common.loading
           : isPermanent
-            ? 'Permanent — this board never expires.'
+            ? messages.lifespan.permanent
             : expiryLine(expiresAt)}
       </p>
-      {isPermanent ? (
-        <p className="mt-2 text-sm text-muted">
-          This board stays available indefinitely until you delete it. You can still export a copy as
-          JSON or CSV at any time.
-        </p>
-      ) : (
-        <>
-          <p className="mt-2 text-sm text-muted">
-            Temporary boards live for the span they were created with. On the expiry date, this
-            board and every card on it are deleted permanently.
-          </p>
-          <p className="mt-2 text-sm text-muted">
-            To keep this work, export the board, or duplicate it into a fresh permanent board.
-          </p>
-        </>
-      )}
       <ModalFooter>
-        <Button onClick={onClose}>Close</Button>
+        <Button onClick={onClose}>{messages.common.close}</Button>
       </ModalFooter>
     </Modal>
   )

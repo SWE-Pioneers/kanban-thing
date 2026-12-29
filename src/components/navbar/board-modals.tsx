@@ -12,6 +12,7 @@ import {
   setBoardPassword,
 } from '@/lib/board-writes'
 import { Button, Input, Modal, ModalFooter } from '@/components/ui'
+import { useI18n } from '@/contexts/locale-context'
 
 interface RenameBoardModalProps {
   open: boolean
@@ -28,6 +29,7 @@ export function RenameBoardModal({
   boardName,
   onRenamed,
 }: RenameBoardModalProps) {
+  const { messages } = useI18n()
   const [name, setName] = useState(boardName)
   const [error, setError] = useState('')
   const [isSaving, setIsSaving] = useState(false)
@@ -51,26 +53,26 @@ export function RenameBoardModal({
     const result = await renameBoard(client, boardId, trimmed).catch(() => null)
     setIsSaving(false)
 
-    if (result === 'wrong_password') return setError('The board password is no longer correct.')
-    if (result === 'not_found') return setError('This board no longer exists.')
-    if (result === 'forbidden') return setError('You do not have permission to rename this board.')
-    if (result !== 'ok') return setError('Could not rename this board. Try again.')
+    if (result === 'wrong_password') return setError(messages.writes.wrongPassword)
+    if (result === 'not_found') return setError(messages.writes.notFound)
+    if (result === 'forbidden') return setError(messages.writes.forbidden)
+    if (result !== 'ok') return setError(messages.writes.forbidden)
 
     onRenamed(trimmed)
     onClose()
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="Rename board" size="sm">
+    <Modal open={open} onClose={onClose} title={messages.board.renameBoard} size="sm">
       <form onSubmit={handleSubmit}>
         <label htmlFor="board-name" className="block text-xs font-medium text-muted mb-1.5">
-          Board name
+          {messages.board.boardNameLabel}
         </label>
         <Input
           id="board-name"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="Board name"
+          placeholder={messages.board.boardNamePlaceholder}
           aria-invalid={Boolean(error)}
           aria-describedby="rename-board-error"
           autoFocus
@@ -80,10 +82,10 @@ export function RenameBoardModal({
         </p>
         <ModalFooter>
           <Button variant="ghost" onClick={onClose} disabled={isSaving}>
-            Cancel
+            {messages.common.cancel}
           </Button>
           <Button type="submit" variant="primary" disabled={isSaving || !name.trim()}>
-            {isSaving ? 'Saving' : 'Rename'}
+            {isSaving ? messages.common.saving : messages.common.save}
           </Button>
         </ModalFooter>
       </form>
@@ -104,6 +106,7 @@ export function DuplicateBoardModal({
   boardId,
   boardName,
 }: DuplicateBoardModalProps) {
+  const { messages } = useI18n()
   const [name, setName] = useState('')
   const [includeCards, setIncludeCards] = useState(true)
   const [error, setError] = useState('')
@@ -136,7 +139,7 @@ export function DuplicateBoardModal({
 
     if (rpcError || !result) {
       console.error('Error duplicating board:', rpcError)
-      setError('Could not duplicate this board. Try again.')
+      setError(messages.writes.creationFailed)
       setIsDuplicating(false)
       return
     }
@@ -144,10 +147,10 @@ export function DuplicateBoardModal({
     if (result.status !== 'ok' || !result.board_id) {
       setError(
         result.status === 'wrong_password'
-          ? 'The stored board password no longer works. Reopen the board and try again.'
+          ? messages.writes.wrongPassword
           : result.status === 'forbidden'
-            ? 'You do not have permission to duplicate this board.'
-            : 'Could not duplicate this board. Try again.'
+            ? messages.writes.forbidden
+            : messages.writes.creationFailed
       )
       setIsDuplicating(false)
       return
@@ -160,19 +163,19 @@ export function DuplicateBoardModal({
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="Duplicate board" size="sm">
+    <Modal open={open} onClose={onClose} title={messages.board.duplicateBoard} size="sm">
       <form onSubmit={handleSubmit}>
         <label
           htmlFor="duplicate-board-name"
           className="block text-xs font-medium text-muted mb-1.5"
         >
-          New board name
+          {messages.board.boardNameLabel}
         </label>
         <Input
           id="duplicate-board-name"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="Board name"
+          placeholder={messages.board.boardNamePlaceholder}
           aria-invalid={Boolean(error)}
           aria-describedby="duplicate-board-error"
           autoFocus
@@ -186,11 +189,11 @@ export function DuplicateBoardModal({
           className="mt-3 w-full justify-start px-1.5"
         >
           {includeCards ? <SquareCheck className="text-accent" /> : <Square />}
-          Include cards
+          {messages.board.duplicateIncludeCards}
         </Button>
 
         <p className="mt-3 text-xs text-subtle">
-          The copy keeps the same password and is created as a permanent board.
+          {messages.common.neverExpires}
         </p>
         <p id="duplicate-board-error" role="alert" className="mt-1 min-h-4 text-xs text-danger">
           {error}
@@ -198,10 +201,10 @@ export function DuplicateBoardModal({
 
         <ModalFooter>
           <Button variant="ghost" onClick={onClose} disabled={isDuplicating}>
-            Cancel
+            {messages.common.cancel}
           </Button>
           <Button type="submit" variant="primary" disabled={isDuplicating || !name.trim()}>
-            {isDuplicating ? 'Duplicating' : 'Duplicate'}
+            {isDuplicating ? messages.common.creating : messages.common.create}
           </Button>
         </ModalFooter>
       </form>
@@ -222,6 +225,7 @@ export function SetPasswordModal({
   boardId,
   onPasswordChanged,
 }: SetPasswordModalProps) {
+  const { messages } = useI18n()
   const [hasPassword, setHasPassword] = useState(false)
   const [currentPassword, setCurrentPassword] = useState('')
   const [password, setPassword] = useState('')
@@ -259,10 +263,10 @@ export function SetPasswordModal({
     ).catch(() => null)
     setIsSaving(false)
 
-    if (result === 'wrong_password') return setError('Current password is incorrect')
-    if (result === 'not_found') return setError('This board no longer exists.')
-    if (result === 'forbidden') return setError('You do not have permission to change the password.')
-    if (result !== 'ok') return setError('Could not update the password. Try again.')
+    if (result === 'wrong_password') return setError(messages.board.wrongBoardPassword)
+    if (result === 'not_found') return setError(messages.writes.notFound)
+    if (result === 'forbidden') return setError(messages.writes.forbidden)
+    if (result !== 'ok') return setError(messages.writes.forbidden)
 
     if (password) rememberBoardPassword(boardId, password)
     else forgetBoardPassword(boardId)
@@ -275,8 +279,8 @@ export function SetPasswordModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="Board password"
-      description="Anyone opening the board link has to enter this password."
+      title={messages.board.boardPassword}
+      description={messages.board.unlockBoardDesc}
       size="sm"
     >
       <form onSubmit={handleSubmit}>
@@ -286,14 +290,15 @@ export function SetPasswordModal({
               htmlFor="current-board-password"
               className="block text-xs font-medium text-muted mb-1.5"
             >
-              Current password
+              {messages.board.currentPassword}
             </label>
             <Input
               id="current-board-password"
               type="password"
+              dir="ltr"
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
-              placeholder="Current board password"
+              placeholder={messages.board.currentPassword}
               aria-invalid={Boolean(error)}
               autoFocus
             />
@@ -301,14 +306,15 @@ export function SetPasswordModal({
         )}
 
         <label htmlFor="new-board-password" className="block text-xs font-medium text-muted mb-1.5">
-          New password
+          {messages.board.newPassword}
         </label>
         <Input
           id="new-board-password"
           type="password"
+          dir="ltr"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          placeholder="Leave empty to remove the password"
+          placeholder={messages.board.leaveBlankToRemove}
           aria-invalid={Boolean(error)}
           aria-describedby="new-board-password-error"
           autoFocus={!hasPassword}
@@ -318,10 +324,10 @@ export function SetPasswordModal({
         </p>
         <ModalFooter>
           <Button variant="ghost" onClick={onClose} disabled={isSaving}>
-            Cancel
+            {messages.common.cancel}
           </Button>
           <Button type="submit" variant="primary" disabled={isSaving}>
-            {isSaving ? 'Saving' : hasPassword && !password ? 'Remove password' : 'Save password'}
+            {isSaving ? messages.common.saving : messages.common.save}
           </Button>
         </ModalFooter>
       </form>
@@ -336,6 +342,7 @@ interface DeleteBoardModalProps {
 }
 
 export function DeleteBoardModal({ open, onClose, boardId }: DeleteBoardModalProps) {
+  const { messages } = useI18n()
   const [isDeleting, setIsDeleting] = useState(false)
   const [error, setError] = useState('')
   const navigate = useNavigate()
@@ -350,19 +357,19 @@ export function DeleteBoardModal({ open, onClose, boardId }: DeleteBoardModalPro
     const result = await deleteBoard(client, boardId).catch(() => null)
 
     if (result === 'wrong_password') {
-      setError('The board password is no longer correct.')
+      setError(messages.writes.wrongPassword)
       setIsDeleting(false)
       return
     }
 
     if (result === 'forbidden') {
-      setError('You do not have permission to delete this board.')
+      setError(messages.writes.forbidden)
       setIsDeleting(false)
       return
     }
 
     if (result === null) {
-      setError('Could not delete this board. Try again.')
+      setError(messages.writes.notFound)
       setIsDeleting(false)
       return
     }
@@ -371,19 +378,19 @@ export function DeleteBoardModal({ open, onClose, boardId }: DeleteBoardModalPro
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="Delete board" size="sm">
+    <Modal open={open} onClose={onClose} title={messages.board.deleteBoard} size="sm">
       <p className="text-sm text-muted">
-        This deletes the board, its columns and every card on it. It cannot be undone.
+        {messages.board.deleteBoardConfirm.replace('"{name}" ', '')}
       </p>
       <p role="alert" className="mt-1 min-h-4 text-xs text-danger">
         {error}
       </p>
       <ModalFooter>
         <Button variant="ghost" onClick={onClose} disabled={isDeleting}>
-          Cancel
+          {messages.common.cancel}
         </Button>
         <Button variant="danger" onClick={handleDelete} disabled={isDeleting}>
-          {isDeleting ? 'Deleting' : 'Delete board'}
+          {isDeleting ? messages.common.deleting : messages.board.deleteBoard}
         </Button>
       </ModalFooter>
     </Modal>

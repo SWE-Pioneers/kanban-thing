@@ -1,4 +1,5 @@
 import type { ApiClient } from '@/lib/api-client'
+import { getMessages } from '@/lib/i18n'
 import type { BoardRead, BoardVisibility, Card, CardRowInput, Column, WriteResult } from '@/types'
 
 export type { WriteResult }
@@ -110,11 +111,10 @@ export const forgetBoardPassword = (boardId: string) => {
 }
 
 export const writeMessage = (result: WriteResult, fallback: string) => {
-  if (result === 'wrong_password') {
-    return 'The board password is no longer correct. Reload the board and unlock it again.'
-  }
-  if (result === 'not_found') return 'This board no longer exists.'
-  if (result === 'forbidden') return 'You do not have permission to edit this board.'
+  const { writes } = getMessages()
+  if (result === 'wrong_password') return writes.wrongPassword
+  if (result === 'not_found') return writes.notFound
+  if (result === 'forbidden') return writes.forbidden
   return fallback
 }
 
@@ -235,6 +235,6 @@ export const createBoard = async (
   if (visibility) args.visibility_param = visibility
 
   const { data, error } = await client.rpc('board_create', args)
-  if (error || !data) throw error ?? new Error('Board creation failed')
+  if (error || !data) throw error ?? new Error(getMessages().writes.creationFailed)
   return data as string
 }

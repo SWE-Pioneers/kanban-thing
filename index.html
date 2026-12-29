@@ -1,17 +1,40 @@
 <!doctype html>
-<html lang="en" class="h-full">
+<html lang="en" dir="ltr" class="h-full">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="/favicon.ico" />
-    <title>Free Online Kanban Board — No Sign Up, No Login | KanbanThing</title>
+    <title>KanbanThing</title>
     <meta
       name="description"
-      content="Create a shared kanban board online — permanent boards, full history, optional accounts, or instant share links. Free, fast, and open."
+      content="Create a shared kanban board online — permanent boards, full history, optional accounts, or instant share links."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
     />
     <script>
       (function () {
         try {
+          var d = document.documentElement;
+          var storedLocale = null;
+          try {
+            storedLocale = localStorage.getItem('kanbanthing.locale');
+          } catch (e) {}
+          var locale =
+            storedLocale === 'ar' || storedLocale === 'en'
+              ? storedLocale
+              : typeof navigator !== 'undefined' &&
+                  typeof navigator.language === 'string' &&
+                  navigator.language.toLowerCase().indexOf('ar') === 0
+                ? 'ar'
+                : 'en';
+          d.setAttribute('lang', locale);
+          d.setAttribute('dir', locale === 'ar' ? 'rtl' : 'ltr');
+          d.setAttribute('data-locale', locale);
+
           var S = {
             broadsheet: ['rule', 'rule', 'none', 'tint'],
             instrument: ['box', 'panel', 'grid', 'tint'],
@@ -21,7 +44,6 @@
             phosphor: ['glyph-frame', 'ascii', 'dither', 'invert-badge'],
           };
           var A = ['data-card-chrome', 'data-column-frame', 'data-texture', 'data-emphasis'];
-          var d = document.documentElement;
           var s = null;
           try {
             var raw =

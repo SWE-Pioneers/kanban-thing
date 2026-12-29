@@ -28,7 +28,7 @@ export function CliTable({
         <div className="relative mb-3">
           <Search
             aria-hidden
-            className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-subtle"
+            className="pointer-events-none absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2 text-subtle"
           />
           <Input
             type="search"
@@ -36,7 +36,7 @@ export function CliTable({
             onChange={(event) => setQuery(event.target.value)}
             placeholder={filterLabel}
             aria-label={filterLabel}
-            className="pl-8"
+            className="ps-8"
           />
         </div>
       )}
@@ -47,10 +47,10 @@ export function CliTable({
         </p>
       ) : (
         <div className="overflow-x-auto scrollbar-thin">
-          <table className="w-full border-collapse text-left">
+          <table className="w-full border-collapse text-start">
             <thead>
               <tr className="border-b border-subtle">
-                <th className="py-2 pr-6 text-xs font-medium uppercase tracking-wide text-subtle">
+                <th className="py-2 pe-6 text-xs font-medium uppercase tracking-wide text-subtle">
                   {heading}
                 </th>
                 <th className="py-2 text-xs font-medium uppercase tracking-wide text-subtle">
@@ -61,7 +61,7 @@ export function CliTable({
             <tbody className="divide-y divide-subtle">
               {visible.map(([name, description]) => (
                 <tr key={name}>
-                  <td className="py-2.5 pr-6 align-top font-mono text-sm text-fg">
+                  <td className="py-2.5 pe-6 align-top font-mono text-sm text-fg">
                     {name}
                   </td>
                   <td className="py-2.5 align-top text-sm text-muted">

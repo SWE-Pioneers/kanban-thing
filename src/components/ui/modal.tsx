@@ -5,6 +5,7 @@ import * as Dialog from "@radix-ui/react-dialog"
 import { X } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { useI18n } from "@/contexts/locale-context"
 import { IconButton } from "./icon-button"
 
 const sizes = {
@@ -33,6 +34,7 @@ export function Modal({
   className,
   children,
 }: ModalProps) {
+  const { messages } = useI18n()
   return (
     <Dialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <Dialog.Portal>
@@ -57,7 +59,7 @@ export function Modal({
               )}
             </div>
             <Dialog.Close asChild>
-              <IconButton label="Close" size="sm" icon={<X />} className="-mr-1 mt-0.5" />
+              <IconButton label={messages.common.close} size="sm" icon={<X />} className="-me-1 mt-0.5" />
             </Dialog.Close>
           </div>
           <div className="max-h-[70vh] overflow-y-auto px-5 py-4 scrollbar-thin">{children}</div>

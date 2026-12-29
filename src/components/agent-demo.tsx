@@ -101,7 +101,7 @@ export function AgentDemo() {
             />
           ))}
         </span>
-        <span className="ml-1 truncate font-mono text-2xs text-subtle">
+        <span className="ms-1 truncate font-mono text-2xs text-subtle">
           kanbanthing · mcp
         </span>
       </div>
@@ -116,7 +116,7 @@ export function AgentDemo() {
 
 function Transcript({ done }: { done: number }) {
   return (
-    <ol className="min-h-[13rem] border-b border-subtle p-4 font-mono text-2xs md:min-h-[21rem] md:border-b-0 md:border-r">
+    <ol className="min-h-[13rem] border-b border-subtle p-4 font-mono text-2xs md:min-h-[21rem] md:border-b-0 md:border-e">
       <AnimatePresence initial={false}>
         {STEPS.slice(0, done).map((step, index) => (
           <motion.li
@@ -128,7 +128,7 @@ function Transcript({ done }: { done: number }) {
             <p className="text-fg">
               <span className="text-accent">▸</span> {step.tool}
             </p>
-            <p className="truncate pl-3 text-subtle">{step.detail}</p>
+            <p className="truncate ps-3 text-subtle">{step.detail}</p>
           </motion.li>
         ))}
       </AnimatePresence>
@@ -182,10 +182,10 @@ function Board({
                     className="relative rounded-card border border-subtle bg-surface-raised px-2 py-1.5"
                   >
                     <span
-                      className="absolute inset-y-1 left-0 w-[3px] rounded-full"
+                      className="absolute inset-y-1 start-0 w-[3px] rounded-full"
                       style={{ backgroundColor: card.color }}
                     />
-                    <p className="line-clamp-2 pl-1.5 text-2xs text-fg">{card.title}</p>
+                    <p className="line-clamp-2 ps-1.5 text-2xs text-fg">{card.title}</p>
                   </motion.li>
                 ))}
             </ul>

@@ -17,9 +17,8 @@ import {
 import { CalendarDays, ChevronLeft, ChevronRight, X } from 'lucide-react'
 
 import { Button, IconButton, fieldClass } from '@/components/ui'
+import { useI18n } from '@/contexts/locale-context'
 import { cn } from '@/lib/utils'
-
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 const dayKey = (date: Date) => format(date, 'yyyy-MM-dd')
 const fromDayKey = (key: string) => parse(key, 'yyyy-MM-dd', new Date())
@@ -32,21 +31,12 @@ const weeksOfMonth = (month: Date) => {
   return Array.from({ length: days.length / 7 }, (_, week) => days.slice(week * 7, week * 7 + 7))
 }
 
-const quickOptions = () => {
-  const today = new Date()
-  return [
-    { label: 'Today', day: dayKey(today) },
-    { label: 'Tomorrow', day: dayKey(addDays(today, 1)) },
-    { label: 'Next week', day: dayKey(addDays(today, 7)) },
-  ]
-}
-
-const stepFrom = (key: string, from: Date) => {
+const stepFrom = (key: string, from: Date, isRtl: boolean) => {
   switch (key) {
     case 'ArrowLeft':
-      return addDays(from, -1)
+      return addDays(from, isRtl ? 1 : -1)
     case 'ArrowRight':
-      return addDays(from, 1)
+      return addDays(from, isRtl ? -1 : 1)
     case 'ArrowUp':
       return addDays(from, -7)
     case 'ArrowDown':
@@ -72,6 +62,7 @@ interface DueDatePickerProps {
 }
 
 export default function DueDatePicker({ id, value, onChange }: DueDatePickerProps) {
+  const { isRtl, messages, dateLocale } = useI18n()
   const [open, setOpen] = useState(false)
   const [focusedDay, setFocusedDay] = useState(() => value || dayKey(new Date()))
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -79,7 +70,16 @@ export default function DueDatePicker({ id, value, onChange }: DueDatePickerProp
   const pullFocusIntoGrid = useRef(false)
 
   const month = startOfMonth(fromDayKey(focusedDay))
-  const readableValue = value ? format(fromDayKey(value), 'EEE, MMM d, yyyy') : 'No due date'
+  const readableValue = value
+    ? format(fromDayKey(value), 'EEE, MMM d, yyyy', { locale: dateLocale })
+    : messages.board.noDueDate
+
+  const todayDate = new Date()
+  const quickOptions = [
+    { label: messages.dates.today, day: dayKey(todayDate) },
+    { label: messages.dates.tomorrow, day: dayKey(addDays(todayDate, 1)) },
+    { label: messages.dates.nextWeek, day: dayKey(addDays(todayDate, 7)) },
+  ]
 
   useEffect(() => {
     if (!open || !pullFocusIntoGrid.current) return
@@ -127,7 +127,7 @@ export default function DueDatePicker({ id, value, onChange }: DueDatePickerProp
   }
 
   const handleGridKeyDown = (event: React.KeyboardEvent) => {
-    const next = stepFrom(event.key, fromDayKey(focusedDay))
+    const next = stepFrom(event.key, fromDayKey(focusedDay), isRtl)
     if (!next) return
     event.preventDefault()
     pullFocusIntoGrid.current = true
@@ -154,7 +154,7 @@ export default function DueDatePicker({ id, value, onChange }: DueDatePickerProp
           type="button"
           aria-haspopup="dialog"
           aria-expanded={open}
-          aria-label={value ? `Due date: ${readableValue}` : 'Due date: not set'}
+          aria-label={value ? `${messages.board.dueDate}: ${readableValue}` : `${messages.board.dueDate}: ${messages.board.noDueDate}`}
           onClick={() => (open ? setOpen(false) : openPanel())}
           className={cn(fieldClass, 'flex h-8 min-w-0 flex-1 items-center gap-2 px-2.5 text-sm')}
         >
@@ -162,7 +162,7 @@ export default function DueDatePicker({ id, value, onChange }: DueDatePickerProp
           <span className={cn('truncate', !value && 'text-subtle')}>{readableValue}</span>
         </button>
         {value && (
-          <IconButton label="Clear due date" size="sm" icon={<X />} onClick={() => onChange('')} />
+          <IconButton label={messages.dates.clearDate} size="sm" icon={<X />} onClick={() => onChange('')} />
         )}
       </div>
 
@@ -170,12 +170,12 @@ export default function DueDatePicker({ id, value, onChange }: DueDatePickerProp
         <div
           ref={panelRef}
           role="dialog"
-          aria-label="Choose a due date"
+          aria-label={messages.board.dueDate}
           onKeyDown={trapTab}
           className="mt-1.5 rounded-panel border border-subtle bg-surface p-2 duration-base ease-out animate-in fade-in-0 zoom-in-95"
         >
           <div className="flex gap-1">
-            {quickOptions().map((option) => (
+            {quickOptions.map((option) => (
               <Button
                 key={option.label}
                 size="sm"
@@ -189,21 +189,21 @@ export default function DueDatePicker({ id, value, onChange }: DueDatePickerProp
 
           <div className="mt-2 flex items-center gap-1">
             <IconButton
-              label="Previous month"
+              label={messages.views.calendarPrevMonth}
               size="sm"
-              icon={<ChevronLeft />}
+              icon={<ChevronLeft className="rtl:rotate-180" />}
               onClick={() => setFocusedDay(dayKey(addMonths(fromDayKey(focusedDay), -1)))}
             />
             <span
               aria-live="polite"
               className="min-w-0 flex-1 truncate text-center text-xs font-medium text-fg"
             >
-              {format(month, 'MMMM yyyy')}
+              {format(month, 'MMMM yyyy', { locale: dateLocale })}
             </span>
             <IconButton
-              label="Next month"
+              label={messages.views.calendarNextMonth}
               size="sm"
-              icon={<ChevronRight />}
+              icon={<ChevronRight className="rtl:rotate-180" />}
               onClick={() => setFocusedDay(dayKey(addMonths(fromDayKey(focusedDay), 1)))}
             />
           </div>
@@ -211,7 +211,7 @@ export default function DueDatePicker({ id, value, onChange }: DueDatePickerProp
           <table role="grid" className="mt-1 w-full table-fixed border-collapse">
             <thead>
               <tr>
-                {WEEKDAYS.map((weekday) => (
+                {messages.dates.weekdaysShortSun.map((weekday) => (
                   <th
                     key={weekday}
                     scope="col"
@@ -241,7 +241,7 @@ export default function DueDatePicker({ id, value, onChange }: DueDatePickerProp
                           type="button"
                           data-focused={focused ? '' : undefined}
                           tabIndex={focused ? 0 : -1}
-                          aria-label={format(day, 'EEEE, MMMM d, yyyy')}
+                          aria-label={format(day, 'EEEE, MMMM d, yyyy', { locale: dateLocale })}
                           onClick={() => select(key)}
                           className={cn(
                             'focus-ring relative flex h-8 w-full items-center justify-center rounded-control font-mono text-xs tabular-nums transition-colors duration-fast ease-out',

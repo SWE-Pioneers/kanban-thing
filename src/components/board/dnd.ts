@@ -16,14 +16,22 @@ const LIST_PREFIX = 'list:'
 export const columnKeyboardTargetId = (
   columnIds: readonly string[],
   activeId: string,
-  code: string
+  code: string,
+  isRtl = false
 ) => {
   if (code !== 'ArrowLeft' && code !== 'ArrowRight') return null
 
   const activeIndex = columnIds.indexOf(activeId)
   if (activeIndex === -1) return null
 
-  const targetIndex = activeIndex + (code === 'ArrowRight' ? 1 : -1)
+  const step = isRtl
+    ? code === 'ArrowLeft'
+      ? 1
+      : -1
+    : code === 'ArrowRight'
+      ? 1
+      : -1
+  const targetIndex = activeIndex + step
   return columnIds[targetIndex] ?? null
 }
 
@@ -41,7 +49,11 @@ const currentColumnId = (columns: readonly HTMLElement[], currentX: number) => {
   return closest?.id ?? null
 }
 
-export const boardKeyboardCoordinates: KeyboardCoordinateGetter = (event, args) => {
+export const boardKeyboardCoordinates = (
+  event: Parameters<KeyboardCoordinateGetter>[0],
+  args: Parameters<KeyboardCoordinateGetter>[1],
+  isRtl = false
+) => {
   const { active: activeDrag } = args.context
   const { currentCoordinates } = args
   if (activeDrag?.data.current?.type !== 'column') return sortableKeyboardCoordinates(event, args)
@@ -57,7 +69,7 @@ export const boardKeyboardCoordinates: KeyboardCoordinateGetter = (event, args) 
     .map((column) => column.dataset.columnId)
     .filter((id): id is string => Boolean(id))
   const activeId = currentColumnId(columns, currentCoordinates.x) ?? String(args.active)
-  const targetId = columnKeyboardTargetId(columnIds, activeId, event.code)
+  const targetId = columnKeyboardTargetId(columnIds, activeId, event.code, isRtl)
   const target = targetId
     ? columns.find((column) => column.dataset.columnId === targetId)
     : undefined

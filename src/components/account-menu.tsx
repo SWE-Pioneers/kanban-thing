@@ -10,6 +10,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui'
 import { useAuth } from '@/contexts/auth-context'
+import { useI18n } from '@/contexts/locale-context'
 import { fetchAdminOtps } from '@/lib/api-client'
 
 function initialsFor(name: string, email: string): string {
@@ -22,6 +23,7 @@ function initialsFor(name: string, email: string): string {
 
 export function AccountMenu() {
   const { user, loading, logout, openAuthModal, openAdminOtpModal, adminOtpModalOpen } = useAuth()
+  const { messages } = useI18n()
   const [pendingOtpCount, setPendingOtpCount] = useState(0)
 
   const isAdmin = user?.role === 'admin'
@@ -65,7 +67,7 @@ export function AccountMenu() {
     return (
       <Button variant="ghost" size="sm" onClick={() => openAuthModal('login')}>
         <LogIn />
-        Sign in
+        {messages.auth.signIn}
       </Button>
     )
   }
@@ -81,11 +83,11 @@ export function AccountMenu() {
           onClick={openAdminOtpModal}
           className="gap-1.5"
           aria-label={
-            pendingOtpCount > 0 ? `Admin OTPs (${pendingOtpCount} pending)` : 'Admin OTPs'
+            pendingOtpCount > 0 ? `${messages.auth.adminOtps} (${pendingOtpCount})` : messages.auth.adminOtps
           }
         >
           <ShieldCheck />
-          <span className="hidden md:inline">Admin OTPs</span>
+          <span className="hidden md:inline">{messages.auth.adminOtps}</span>
           {pendingOtpCount > 0 && (
             <span
               data-testid="admin-otp-count"
@@ -103,7 +105,7 @@ export function AccountMenu() {
             variant="ghost"
             size="sm"
             className="gap-1.5"
-            aria-label={`Account menu for ${user.name}`}
+            aria-label={`${messages.auth.signedInAs} ${user.name}`}
           >
             <span
               aria-hidden
@@ -116,15 +118,22 @@ export function AccountMenu() {
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-56">
           <div className="px-2 py-1.5">
+            <p className="text-2xs text-subtle">{messages.auth.signedInAs}</p>
             <p className="truncate text-sm font-medium text-fg">{user.name}</p>
-            <p className="truncate text-2xs text-subtle">{user.email}</p>
-            {user.phone && <p className="truncate font-mono text-2xs text-subtle">{user.phone}</p>}
+            <p dir="ltr" className="truncate text-2xs text-subtle">
+              {user.email}
+            </p>
+            {user.phone && (
+              <p dir="ltr" className="truncate font-mono text-2xs text-subtle">
+                {user.phone}
+              </p>
+            )}
           </div>
           <DropdownMenuSeparator />
           {isAdmin && (
             <DropdownMenuItem onSelect={openAdminOtpModal}>
               <ShieldCheck />
-              <span className="flex-1">Admin OTPs</span>
+              <span className="flex-1">{messages.auth.adminOtps}</span>
               {pendingOtpCount > 0 && (
                 <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-2xs font-bold text-white tabular-nums">
                   {pendingOtpCount}
@@ -135,13 +144,13 @@ export function AccountMenu() {
           <DropdownMenuItem asChild>
             <Link to="/boards">
               <LibraryBig />
-              My Boards
+              {messages.navbar.myBoards}
             </Link>
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem destructive onSelect={() => void logout()}>
             <LogOut />
-            Sign out
+            {messages.auth.signOut}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle, Check } from 'lucide-react'
 import { Badge, Button, Modal, ModalFooter, Select, fieldClass } from '@/components/ui'
+import { useI18n } from '@/contexts/locale-context'
 import { AA_BODY, AA_LARGE, contrastRatio, isHex } from '@/lib/contrast'
 import {
   FONT_STACKS,
@@ -89,6 +90,7 @@ function ContrastCheck({
 }
 
 export function ThemePicker({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { messages } = useI18n()
   const [state, setState] = useState<ThemeState>({ presetId: PRESETS[1].id, overrides: {} })
 
   useEffect(() => setState(loadTheme()), [])
@@ -111,8 +113,7 @@ export function ThemePicker({ open, onClose }: { open: boolean; onClose: () => v
     <Modal
       open={open}
       onClose={onClose}
-      title="Appearance"
-      description="Pick an interface, then tune it. Saved to this browser."
+      title={messages.board.appearance}
       size="lg"
     >
       <div className="space-y-5">
@@ -124,7 +125,7 @@ export function ThemePicker({ open, onClose }: { open: boolean; onClose: () => v
               onClick={() => update({ presetId: option.id, overrides: {} })}
               aria-pressed={option.id === state.presetId}
               className={cn(
-                'focus-ring flex items-center gap-3 rounded-card border p-2.5 text-left transition-colors duration-fast ease-out',
+                'focus-ring flex items-center gap-3 rounded-card border p-2.5 text-start transition-colors duration-fast ease-out',
                 option.id === state.presetId
                   ? 'border-accent bg-accent-soft'
                   : 'border-subtle hover:bg-surface-hover'
@@ -249,7 +250,7 @@ export function ThemePicker({ open, onClose }: { open: boolean; onClose: () => v
         <div>
           <label htmlFor="theme-radius" className={labelClass}>
             Corner radius
-            <span className="ml-1.5 font-mono tabular-nums text-subtle">{value('radius')}px</span>
+            <span className="ms-1.5 font-mono tabular-nums text-subtle">{value('radius')}px</span>
           </label>
           <input
             id="theme-radius"
@@ -310,7 +311,7 @@ export function ThemePicker({ open, onClose }: { open: boolean; onClose: () => v
           Reset to {preset.name}
         </Button>
         <Button variant="primary" onClick={onClose}>
-          Done
+          {messages.common.done}
         </Button>
       </ModalFooter>
     </Modal>

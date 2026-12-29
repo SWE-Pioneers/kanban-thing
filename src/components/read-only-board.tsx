@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom'
 import { Eye } from 'lucide-react'
 import { Badge, Button, Skeleton } from '@/components/ui'
 import { BoardExpirationTimer } from '@/components/board-expiration-timer'
+import { useI18n } from '@/contexts/locale-context'
 import { useHoursLeft } from '@/hooks/use-board-expiration'
 import Navbar from '@/components/navbar'
 import { createClient } from '@/lib/api-client'
@@ -30,7 +31,7 @@ function ReadOnlyCard({ card }: { card: Card }) {
       {card.color && (
         <span
           aria-hidden
-          className="absolute inset-y-1 left-0 w-[3px] rounded-full"
+          className="absolute inset-y-1 start-0 w-[3px] rounded-full"
           style={{ backgroundColor: card.color }}
         />
       )}
@@ -100,6 +101,7 @@ function ReadOnlyColumn({
 }
 
 export default function ReadOnlyBoard({ viewToken }: { viewToken: string }) {
+  const { messages } = useI18n()
   const client = useMemo(createClient, [])
   const [board, setBoard] = useState<SharedBoard | null>(null)
   const [isLoading, setIsLoading] = useState(true)
@@ -148,10 +150,10 @@ export default function ReadOnlyBoard({ viewToken }: { viewToken: string }) {
   if (!board) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 bg-canvas px-4 text-center">
-        <h1 className="text-xl font-semibold text-fg">Board not found</h1>
-        <p className="text-sm text-muted">This board may have expired or never existed.</p>
+        <h1 className="text-xl font-semibold text-fg">{messages.board.boardNotFoundTitle}</h1>
+        <p className="text-sm text-muted">{messages.board.boardNotFoundDesc}</p>
         <Button asChild variant="primary">
-          <Link to="/">Go to home page</Link>
+          <Link to="/">{messages.home.backHome}</Link>
         </Button>
       </div>
     )
@@ -165,7 +167,7 @@ export default function ReadOnlyBoard({ viewToken }: { viewToken: string }) {
 
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-subtle bg-surface px-3 py-2">
         <Eye aria-hidden className="size-3.5 shrink-0 text-muted" />
-        <p className="text-xs text-muted">View only. Changes are not possible from this link.</p>
+        <p className="text-xs text-muted">{messages.navbar.readOnly}</p>
         <span aria-hidden className="text-subtle">
           &middot;
         </span>
@@ -174,18 +176,22 @@ export default function ReadOnlyBoard({ viewToken }: { viewToken: string }) {
       </div>
 
       <HorizontalScrollArea
-        aria-label="Shared board columns"
+        aria-label={board.board.name}
         viewportClassName="flex h-full min-h-0 gap-3 px-3 py-3"
       >
         {backlog && (
-          <ReadOnlyColumn name="Backlog" cards={cardsIn(backlog.id)} emptyLabel="Nothing queued" />
+          <ReadOnlyColumn
+            name={messages.board.backlog}
+            cards={cardsIn(backlog.id)}
+            emptyLabel={messages.board.emptyBacklog}
+          />
         )}
         {columns.map((column) => (
           <ReadOnlyColumn
             key={column.id}
             name={column.name}
             cards={cardsIn(column.id)}
-            emptyLabel="No cards"
+            emptyLabel={messages.board.emptyColumn}
           />
         ))}
       </HorizontalScrollArea>

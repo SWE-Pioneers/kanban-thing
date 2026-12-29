@@ -11,6 +11,7 @@ import {
 } from '@/lib/board-lifespan'
 import { Button, Input, Select } from '@/components/ui'
 import { useAuth } from '@/contexts/auth-context'
+import { useI18n } from '@/contexts/locale-context'
 import type { BoardVisibility } from '@/types'
 
 const passwordSchema = new PasswordValidator()
@@ -33,6 +34,8 @@ const DEFAULT_COLUMNS = ['To Do', 'In Progress', 'Done']
 
 export default function UserOnboarding() {
   const { user } = useAuth()
+  const { locale, messages } = useI18n()
+  const isAr = locale === 'ar'
   const [boardName, setBoardName] = useState('')
   const [password, setPassword] = useState('')
   const [lifespanDays, setLifespanDays] = useState(DEFAULT_LIFESPAN_DAYS)
@@ -44,15 +47,34 @@ export default function UserOnboarding() {
   const navigate = useNavigate()
   const client = useMemo(createClient, [])
 
+  const passwordErrors: Record<string, string> = isAr
+    ? {
+        min: 'يجب أن تتكون كلمة المرور من 6 أحرف على الأقل',
+        max: 'كلمة المرور طويلة جداً',
+        spaces: 'لا يجب أن تحتوي كلمة المرور على مسافات',
+        oneOf: 'كلمة المرور هذه شائعة جداً',
+      }
+    : PASSWORD_ERRORS
+
   const validatePassword = (value: string) => {
     const failed = passwordSchema.validate(value, { list: true }) as string[]
-    setPasswordError(failed.length ? PASSWORD_ERRORS[failed[0]] ?? 'Invalid password' : '')
+    setPasswordError(
+      failed.length
+        ? passwordErrors[failed[0]] ?? (isAr ? 'كلمة مرور غير صالحة' : 'Invalid password')
+        : ''
+    )
     return failed.length === 0
   }
 
   const validateName = (value: string) => {
     const valid = value.trim().length >= 3
-    setNameError(valid ? '' : 'Board name must be at least 3 characters')
+    setNameError(
+      valid
+        ? ''
+        : isAr
+          ? 'يجب أن يكون اسم اللوحة 3 أحرف على الأقل'
+          : 'Board name must be at least 3 characters'
+    )
     return valid
   }
 
@@ -80,7 +102,11 @@ export default function UserOnboarding() {
       navigate(`/board?id=${boardId}`, { replace: true })
     } catch (error) {
       console.error('Error creating board:', error)
-      setSubmitError('Could not create the board. Please try again.')
+      setSubmitError(
+        isAr
+          ? 'تعذّر إنشاء اللوحة. يرجى المحاولة مرة أخرى.'
+          : 'Could not create the board. Please try again.'
+      )
       setIsCreating(false)
     }
   }
@@ -91,16 +117,18 @@ export default function UserOnboarding() {
         onSubmit={handleCreateBoard}
         className="w-full max-w-sm rounded-panel border border-subtle bg-surface-raised p-5"
       >
-        <h1 className="text-md font-semibold text-fg">Create your board</h1>
+        <h1 className="text-md font-semibold text-fg">{messages.onboarding.title}</h1>
         <p className="mt-1 text-xs text-muted">
           {user
-            ? `Signed in as ${user.name}. This board will be saved to your account.`
-            : 'No account needed. The password is how you and your team get back in.'}
+            ? isAr
+              ? `مسجّل الدخول باسم ${user.name}. سيتم حفظ هذه اللوحة في حسابك.`
+              : `Signed in as ${user.name}. This board will be saved to your account.`
+            : messages.onboarding.subtitle}
         </p>
 
         <div className="mt-4">
           <label htmlFor="board-name" className="block text-xs font-medium text-muted mb-1.5">
-            Board name
+            {messages.onboarding.nameLabel}
           </label>
           <Input
             id="board-name"
@@ -109,7 +137,7 @@ export default function UserOnboarding() {
               setBoardName(e.target.value)
               if (nameError) validateName(e.target.value)
             }}
-            placeholder="Product roadmap"
+            placeholder={messages.onboarding.namePlaceholder}
             aria-invalid={Boolean(nameError)}
             aria-describedby="board-name-error"
             disabled={isCreating}
@@ -123,7 +151,7 @@ export default function UserOnboarding() {
 
         <div className="mt-2">
           <label htmlFor="board-password" className="block text-xs font-medium text-muted mb-1.5">
-            Board password
+            {messages.onboarding.passwordLabel}
           </label>
           <Input
             id="board-password"
@@ -133,7 +161,7 @@ export default function UserOnboarding() {
               setPassword(e.target.value)
               validatePassword(e.target.value)
             }}
-            placeholder="At least 6 characters"
+            placeholder={messages.onboarding.passwordPlaceholder}
             aria-invalid={Boolean(passwordError)}
             aria-describedby="board-password-error"
             disabled={isCreating}
@@ -146,7 +174,7 @@ export default function UserOnboarding() {
 
         <div className="mt-2">
           <label htmlFor="board-lifespan" className="block text-xs font-medium text-muted mb-1.5">
-            Board lifespan
+            {messages.onboarding.lifespanLabel}
           </label>
           <Select
             id="board-lifespan"
@@ -162,8 +190,10 @@ export default function UserOnboarding() {
           </Select>
           <p className="mt-1 min-h-4 text-xs text-subtle">
             {lifespanDays === 0
-              ? 'Permanent board — never expires unless you delete it.'
-              : `Expires ${expiryDateFor(lifespanDays)}. Export or duplicate anything you need before then.`}
+              ? messages.lifespan.permanent
+              : isAr
+                ? `تنتهي الصلاحية في ${expiryDateFor(lifespanDays)}. صدّر أو انسخ ما تحتاجه قبل ذلك.`
+                : `Expires ${expiryDateFor(lifespanDays)}. Export or duplicate anything you need before then.`}
           </p>
         </div>
 
@@ -173,7 +203,7 @@ export default function UserOnboarding() {
               htmlFor="board-visibility"
               className="block text-xs font-medium text-muted mb-1.5"
             >
-              Visibility
+              {messages.access.visibilityLabel}
             </label>
             <Select
               id="board-visibility"
@@ -181,9 +211,15 @@ export default function UserOnboarding() {
               onChange={(e) => setVisibility(e.target.value as BoardVisibility)}
               disabled={isCreating}
             >
-              <option value="private">Private — only you and invited members</option>
-              <option value="link">Anyone with link &amp; password</option>
-              <option value="public">Public — open access via link</option>
+              <option value="private">
+                {messages.access.visPrivate} — {messages.access.visPrivateDesc}
+              </option>
+              <option value="link">
+                {messages.access.visLink} — {messages.access.visLinkDesc}
+              </option>
+              <option value="public">
+                {messages.access.visPublic} — {messages.access.visPublicDesc}
+              </option>
             </Select>
           </div>
         )}
@@ -195,7 +231,7 @@ export default function UserOnboarding() {
           className="mt-4 w-full"
           disabled={isCreating}
         >
-          {isCreating ? 'Creating board' : 'Create board'}
+          {isCreating ? `${messages.common.creating}…` : messages.onboarding.createAction}
         </Button>
 
         <p role="alert" className="mt-1 min-h-4 text-center text-xs text-danger">

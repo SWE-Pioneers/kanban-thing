@@ -1,6 +1,7 @@
 import { AuthForm } from '@/components/auth-form'
 import { Modal } from '@/components/ui'
 import { useAuth, type AuthModalMode } from '@/contexts/auth-context'
+import { useI18n } from '@/contexts/locale-context'
 
 interface AuthModalProps {
   open: boolean
@@ -11,18 +12,25 @@ interface AuthModalProps {
 
 export function AuthModal({ open, mode, onModeChange, onClose }: AuthModalProps) {
   const { bootstrapRequired } = useAuth()
+  const { messages } = useI18n()
 
   return (
     <Modal
       open={open}
       onClose={onClose}
-      title={mode === 'login' ? 'Sign in' : bootstrapRequired ? 'Admin setup' : 'Create account'}
+      title={
+        mode === 'login'
+          ? messages.auth.signIn
+          : bootstrapRequired
+            ? messages.auth.firstTimeAdminTitle
+            : messages.auth.createAccount
+      }
       description={
         mode === 'login'
-          ? 'Sign in with your email or phone number to access your team workspace.'
+          ? messages.auth.workspaceSubtitle
           : bootstrapRequired
-            ? 'Create the first administrator account to manage employee verification codes.'
-            : 'Request a 6-digit verification code from your administrator to activate your account.'
+            ? messages.auth.firstTimeAdminDesc
+            : messages.auth.pendingApprovalDesc
       }
       size="sm"
     >
