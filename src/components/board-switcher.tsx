@@ -66,6 +66,14 @@ function BoardSwitcherRow({
             {board.unread_count}
           </span>
         )}
+        {board.cover_image && (
+          <img
+            src={board.cover_image}
+            alt=""
+            aria-hidden
+            className="size-5 shrink-0 rounded-tag border border-subtle bg-canvas object-contain p-0.5"
+          />
+        )}
         <span className="min-w-0 flex-1 truncate">{board.name}</span>
         {board.requires_password && <Lock aria-hidden className="size-3 shrink-0 text-subtle" />}
         {isCurrent && <Check aria-hidden className="size-3.5 shrink-0 text-accent" />}
@@ -138,6 +146,7 @@ export function BoardSwitcher({
   }, [user, currentBoardId, refreshKey, loadBoards])
 
   const totalUnread = boards.reduce((sum, b) => sum + (b.unread_count || 0), 0)
+  const currentBoardCover = boards.find((b) => b.id === currentBoardId)?.cover_image ?? null
 
   const handleClearBoardNotifications = async (targetBoardId: string) => {
     if (clearingBoardId === targetBoardId) return
@@ -175,6 +184,14 @@ export function BoardSwitcher({
                 : `${messages.navbar.switchBoard} (${boardName || messages.views.board})`
             }
           >
+            {currentBoardCover && (
+              <img
+                src={currentBoardCover}
+                alt=""
+                aria-hidden
+                className="size-5 shrink-0 rounded-tag border border-subtle bg-canvas object-contain p-0.5"
+              />
+            )}
             <h1 className="min-w-0 truncate text-sm font-semibold text-fg">
               {boardName || messages.views.board}
             </h1>

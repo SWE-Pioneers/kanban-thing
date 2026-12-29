@@ -6,6 +6,7 @@ import {
   type BoardEvent,
   type BoardEventAction,
   type BoardEventEntityType,
+  type BoardInfoResult,
   type BoardMember,
   type BoardNote,
   type BoardNotification,
@@ -28,6 +29,7 @@ import {
   type DirectoryUser,
   type EffectiveBoardPermissions,
   type MyBoardSummary,
+  type RelatedBoardRef,
   type RoleActionPolicy,
   type User,
   type WriteResult,
@@ -43,6 +45,9 @@ interface BoardRow {
   visibility: BoardVisibility
   password_hash: string | null
   brief: string | null
+  cover_image: string | null
+  links_json: string | null
+  related_board_ids_json: string | null
   view_token: string | null
   expires_at: string | null
   created_at: string
@@ -172,7 +177,9 @@ export class KanbanService {
 
   private async getBoardRow(boardId: string): Promise<BoardRow | null> {
     const row = await this.db.queryOne<BoardRow>(
-      `SELECT id, owner_id, name, visibility, password_hash, brief, view_token, expires_at, created_at, updated_at
+      `SELECT id, owner_id, name, visibility, password_hash, brief,
+              cover_image, links_json, related_board_ids_json,
+              view_token, expires_at, created_at, updated_at
        FROM boards
        WHERE id = ?`,
       [boardId]
@@ -181,6 +188,29 @@ export class KanbanService {
       return null
     }
     return row
+  }
+
+  private async resolveRelatedBoards(ids: string[]): Promise<RelatedBoardRef[]> {
+    const unique = [...new Set(ids)].filter(Boolean)
+    if (unique.length === 0) return []
+    const placeholders = unique.map(() => '?').join(', ')
+    const rows = await this.db.query<{
+      id: string
+      name: string
+      cover_image: string | null
+      expires_at: string | null
+    }>(
+      `SELECT id, name, cover_image, expires_at
+       FROM boards
+       WHERE id IN (${placeholders})`,
+      unique
+    )
+    const byId = new Map<string, RelatedBoardRef>(
+      rows
+        .filter((row) => !isBoardExpired(row.expires_at))
+        .map((row) => [row.id, { id: row.id, name: row.name, cover_image: row.cover_image }])
+    )
+    return unique.map((id) => byId.get(id)).filter((item): item is RelatedBoardRef => item !== undefined)
   }
 
   private async getMemberRole(board: BoardRow, actor: User | null): Promise<BoardRole | null> {
@@ -550,6 +580,10 @@ export class KanbanService {
       : []
     const events = eventRows.map(mapBoardEventRow)
 
+    const boardLinks = parseJsonArray<CardLink>(board.links_json)
+    const relatedBoardIds = parseJsonArray<string>(board.related_board_ids_json)
+    const relatedBoards = await this.resolveRelatedBoards(relatedBoardIds)
+
     return {
       status: 'ok',
       board: {
@@ -561,6 +595,9 @@ export class KanbanService {
         visibility: board.visibility,
         owner_id: board.owner_id,
         role,
+        cover_image: board.cover_image ?? null,
+        links: boardLinks,
+        related_boards: relatedBoards,
       },
       columns,
       cards,
@@ -1445,6 +1482,113 @@ export class KanbanService {
     return { status: 'ok', brief: access.board.brief }
   }
 
+  async getBoardInfo(
+    boardId: string,
+    actor: User | null,
+    passwordAttempt = ''
+  ): Promise<BoardInfoResult> {
+    const access = await this.resolveAccess(boardId, actor, passwordAttempt, 'read')
+    if (!access.ok) return { status: access.status }
+    const links = parseJsonArray<CardLink>(access.board.links_json)
+    const relatedIds = parseJsonArray<string>(access.board.related_board_ids_json)
+    const related_boards = await this.resolveRelatedBoards(relatedIds)
+    return {
+      status: 'ok',
+      brief: access.board.brief ?? null,
+      cover_image: access.board.cover_image ?? null,
+      links,
+      related_boards,
+    }
+  }
+
+  async updateBoardInfo(
+    boardId: string,
+    actor: User | null,
+    passwordAttempt: string,
+    input: {
+      brief?: string | null
+      cover_image?: string | null
+      links?: CardLink[]
+      related_board_ids?: string[]
+    }
+  ): Promise<BoardInfoResult> {
+    const access = await this.resolveAccess(boardId, actor, passwordAttempt, 'write')
+    if (!access.ok) return { status: access.status }
+
+    const permissions = await this.getEffectivePermissions(access.board, access.role)
+    const canEditBrief = evaluateAbac(permissions['board:brief_edit'], {
+      actorId: actor?.id ?? null,
+    })
+    const canManageBoard = evaluateAbac(permissions['board:manage'], {
+      actorId: actor?.id ?? null,
+    })
+    if (!canEditBrief && !canManageBoard) {
+      return { status: 'forbidden' }
+    }
+
+    const now = new Date().toISOString()
+    const nextBrief =
+      input.brief !== undefined
+        ? (input.brief ?? '').slice(0, 4000).trim() || null
+        : access.board.brief
+    const nextCover =
+      input.cover_image !== undefined
+        ? input.cover_image?.trim() || null
+        : (access.board.cover_image ?? null)
+    const nextLinks =
+      input.links !== undefined
+        ? input.links
+        : parseJsonArray<CardLink>(access.board.links_json)
+
+    let nextRelatedIds = parseJsonArray<string>(access.board.related_board_ids_json)
+    if (input.related_board_ids !== undefined) {
+      const candidateIds = [...new Set(input.related_board_ids)].filter(
+        (id) => id !== access.board.id
+      )
+      const resolved = await this.resolveRelatedBoards(candidateIds)
+      nextRelatedIds = resolved.map((b) => b.id)
+    }
+
+    await this.db.execute(
+      `UPDATE boards
+       SET brief = ?, cover_image = ?, links_json = ?, related_board_ids_json = ?, updated_at = ?
+       WHERE id = ?`,
+      [
+        nextBrief,
+        nextCover,
+        JSON.stringify(nextLinks),
+        JSON.stringify(nextRelatedIds),
+        now,
+        access.board.id,
+      ]
+    )
+
+    await this.logEvent({
+      boardId: access.board.id,
+      actor,
+      entityType: 'board',
+      entityId: access.board.id,
+      action: 'brief_updated',
+      summary: 'Updated board info and links',
+      diff: {
+        has_brief: Boolean(nextBrief),
+        has_cover: Boolean(nextCover),
+        links_count: nextLinks.length,
+        related_boards_count: nextRelatedIds.length,
+      },
+      createdAt: now,
+    })
+
+    const related_boards = await this.resolveRelatedBoards(nextRelatedIds)
+    return {
+      status: 'ok',
+      brief: nextBrief,
+      cover_image: nextCover,
+      links: nextLinks,
+      related_boards,
+    }
+  }
+
   async boardSetBrief(
     params: { board_id_param: string; password_attempt?: string; brief_param?: string },
     actor: User | null,
@@ -1513,13 +1657,17 @@ export class KanbanService {
   }): Promise<BoardSharedRead> {
     const board = params.board_id_param
       ? await this.db.queryOne<BoardRow>(
-          `SELECT id, owner_id, name, visibility, password_hash, brief, view_token, expires_at, created_at, updated_at
+          `SELECT id, owner_id, name, visibility, password_hash, brief,
+                  cover_image, links_json, related_board_ids_json,
+                  view_token, expires_at, created_at, updated_at
            FROM boards
            WHERE id = ? AND view_token = ?`,
           [params.board_id_param, params.view_token_param]
         )
       : await this.db.queryOne<BoardRow>(
-          `SELECT id, owner_id, name, visibility, password_hash, brief, view_token, expires_at, created_at, updated_at
+          `SELECT id, owner_id, name, visibility, password_hash, brief,
+                  cover_image, links_json, related_board_ids_json,
+                  view_token, expires_at, created_at, updated_at
            FROM boards
            WHERE view_token = ?`,
           [params.view_token_param]
@@ -1680,6 +1828,7 @@ export class KanbanService {
     const rows = await this.db.query<BoardRow & { member_role: BoardRole | null }>(
       `SELECT
         b.id, b.owner_id, b.name, b.visibility, b.password_hash, b.brief,
+        b.cover_image, b.links_json, b.related_board_ids_json,
         b.view_token, b.expires_at, b.created_at, b.updated_at,
         bm.role AS member_role
        FROM boards b
@@ -1732,6 +1881,7 @@ export class KanbanService {
         column_count: colCounts.length,
         card_count: totalCards,
         unread_count: unreadMap.get(board.id) ?? 0,
+        cover_image: board.cover_image ?? null,
         preview,
       })
     }
@@ -1862,6 +2012,7 @@ export class KanbanService {
     const rows = await this.db.query<BoardRow & { member_role: BoardRole | null }>(
       `SELECT
         b.id, b.owner_id, b.name, b.visibility, b.password_hash, b.brief,
+        b.cover_image, b.links_json, b.related_board_ids_json,
         b.view_token, b.expires_at, b.created_at, b.updated_at,
         bm.role AS member_role
        FROM boards b
@@ -1890,6 +2041,7 @@ export class KanbanService {
         requires_password: board.password_hash !== null,
         expires_at: board.expires_at,
         unread_count: unreadCount,
+        cover_image: board.cover_image ?? null,
       })
     }
 

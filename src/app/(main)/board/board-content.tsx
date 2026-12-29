@@ -914,7 +914,12 @@ function EditableBoard() {
         />
       )}
 
-      <BoardBrief boardId={boardId} readOnly={isViewer || !perms.canEditBrief} />
+      <BoardBrief
+        boardId={boardId}
+        readOnly={isViewer || !perms.canEditBrief}
+        cards={cards}
+        onOpenCard={(card) => setDetailCardId(card.id)}
+      />
 
       {errorMessage && (
         <div className="px-3 pb-2">

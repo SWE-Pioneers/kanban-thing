@@ -1,6 +1,7 @@
 import type {
   AdminOtpItem,
   BoardEvent,
+  BoardInfoResult,
   BoardMember,
   BoardNote,
   BoardNotification,
@@ -8,6 +9,7 @@ import type {
   BoardSwitcherItem,
   BoardTag,
   BoardVisibility,
+  CardLink,
   DirectoryUser,
   MyBoardSummary,
   RoleActionPolicy,
@@ -342,6 +344,36 @@ export async function markBoardNotificationsRead(boardId: string): Promise<{ ok?
   return requestJson<{ ok?: boolean }>(
     `/api/boards/${encodeURIComponent(boardId)}/notifications/read`,
     { method: 'POST' }
+  )
+}
+
+export async function fetchBoardInfo(
+  boardId: string,
+  password?: string
+): Promise<Extract<BoardInfoResult, { status: 'ok' }>> {
+  return requestJson<Extract<BoardInfoResult, { status: 'ok' }>>(
+    `/api/boards/${encodeURIComponent(boardId)}/info`,
+    { headers: boardPasswordHeaders(password) }
+  )
+}
+
+export async function updateBoardInfo(
+  boardId: string,
+  payload: {
+    brief?: string | null
+    cover_image?: string | null
+    links?: CardLink[]
+    related_board_ids?: string[]
+  },
+  password?: string
+): Promise<Extract<BoardInfoResult, { status: 'ok' }>> {
+  return requestJson<Extract<BoardInfoResult, { status: 'ok' }>>(
+    `/api/boards/${encodeURIComponent(boardId)}/info`,
+    {
+      method: 'PATCH',
+      headers: boardPasswordHeaders(password),
+      body: JSON.stringify(payload),
+    }
   )
 }
 

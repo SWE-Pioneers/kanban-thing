@@ -10,6 +10,7 @@ import {
   registerSchema,
   requestOtpSchema,
   rpcSchemas,
+  updateBoardInfoSchema,
   updateNoteSchema,
   updateRolePoliciesSchema,
   verifyOtpSchema,
@@ -423,6 +424,62 @@ export function createApp(options: CreateAppOptions): Hono {
       reason: 'notification_read',
     })
     return c.json(result)
+  })
+
+  app.get('/api/boards/:id/info', async (c) => {
+    const boardIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('id'))
+    if (!boardIdParsed.success) return c.json({ error: 'Invalid board id' }, 400)
+
+    const driver = options.getDriver(c)
+    const actor = await resolveActor(c, new AuthService(driver))
+    const passwordAttempt = c.req.header('x-board-password') ?? ''
+
+    const kanban = new KanbanService(driver)
+    const res = await kanban.getBoardInfo(boardIdParsed.data, actor, passwordAttempt)
+    if (res.status !== 'ok') {
+      return c.json(
+        { status: res.status, error: errorMessageForWriteResult(res.status) },
+        statusCodeForWriteResult(res.status)
+      )
+    }
+    return c.json(res)
+  })
+
+  app.patch('/api/boards/:id/info', async (c) => {
+    const boardIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('id'))
+    if (!boardIdParsed.success) return c.json({ error: 'Invalid board id' }, 400)
+
+    const json = await readJsonBody(c)
+    if (!json.ok) return c.json({ error: 'Invalid JSON body' }, 400)
+
+    const parsed = updateBoardInfoSchema.safeParse(json.body)
+    if (!parsed.success) {
+      return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
+    }
+
+    const driver = options.getDriver(c)
+    const actor = await resolveActor(c, new AuthService(driver))
+    const passwordAttempt = c.req.header('x-board-password') ?? ''
+
+    const kanban = new KanbanService(driver)
+    const res = await kanban.updateBoardInfo(
+      boardIdParsed.data,
+      actor,
+      passwordAttempt,
+      parsed.data
+    )
+    if (res.status !== 'ok') {
+      return c.json(
+        { status: res.status, error: errorMessageForWriteResult(res.status) },
+        statusCodeForWriteResult(res.status)
+      )
+    }
+    emitBoardMutated(c, {
+      boardId: boardIdParsed.data,
+      actorId: actor?.id ?? null,
+      reason: 'board_info_updated',
+    })
+    return c.json(res)
   })
 
   app.get('/api/boards/:id/tags', async (c) => {

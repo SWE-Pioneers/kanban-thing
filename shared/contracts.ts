@@ -196,6 +196,12 @@ export interface BoardNotification {
   created_at: string
 }
 
+export interface RelatedBoardRef {
+  id: string
+  name: string
+  cover_image?: string | null
+}
+
 export interface BoardSwitcherItem {
   id: string
   name: string
@@ -204,6 +210,7 @@ export interface BoardSwitcherItem {
   requires_password: boolean
   expires_at: string | null
   unread_count: number
+  cover_image?: string | null
 }
 
 export interface AdminOtpItem {
@@ -230,6 +237,7 @@ export interface MyBoardSummary {
   column_count: number
   card_count: number
   unread_count?: number
+  cover_image?: string | null
   preview: { cardCount: number }[]
 }
 
@@ -246,6 +254,9 @@ export type BoardRead =
         visibility: BoardVisibility
         owner_id: string | null
         role: BoardRole | null
+        cover_image?: string | null
+        links?: CardLink[]
+        related_boards?: RelatedBoardRef[]
       }
       columns: Column[]
       cards: Card[]
@@ -281,7 +292,23 @@ export type BoardSummaryResult =
 
 export type BoardBriefResult =
   | { status: 'wrong_password' | 'not_found' | 'forbidden' }
-  | { status: 'ok'; brief: string | null }
+  | {
+      status: 'ok'
+      brief: string | null
+      cover_image?: string | null
+      links?: CardLink[]
+      related_boards?: RelatedBoardRef[]
+    }
+
+export type BoardInfoResult =
+  | { status: 'wrong_password' | 'not_found' | 'forbidden' }
+  | {
+      status: 'ok'
+      brief: string | null
+      cover_image: string | null
+      links: CardLink[]
+      related_boards: RelatedBoardRef[]
+    }
 
 export type BoardViewTokenResult =
   | { status: 'wrong_password' | 'not_found' | 'forbidden' }
@@ -417,6 +444,33 @@ export const updateNoteSchema = z.object({
   body: z.string().trim().min(1).max(20000).optional(),
   card_id: uuidSchema.nullable().optional(),
   tagged_user_ids: z.array(uuidSchema).max(50).optional(),
+})
+
+export const coverImageSchema = z
+  .string()
+  .trim()
+  .max(250_000, 'Image is too large (max ~180 KB compressed)')
+  .refine((val) => {
+    if (val === '') return true
+    if (val.startsWith('/brand/') || val.startsWith('/icons/') || val.startsWith('/clients/')) {
+      return !val.includes('..')
+    }
+    if (/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(val)) {
+      return true
+    }
+    try {
+      const parsed = new URL(val)
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+    } catch {
+      return false
+    }
+  }, 'Enter a valid image upload, http(s) URL, or local brand path')
+
+export const updateBoardInfoSchema = z.object({
+  brief: z.string().max(4000).nullable().optional(),
+  cover_image: coverImageSchema.nullable().optional(),
+  links: z.array(cardLinkSchema).max(50).optional(),
+  related_board_ids: z.array(uuidSchema).max(50).optional(),
 })
 
 export const createTagSchema = z.object({

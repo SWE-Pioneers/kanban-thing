@@ -8,19 +8,22 @@ import {
   Download,
   Globe,
   HardDrive,
+  ImagePlus,
   Infinity as InfinityIcon,
   Link2,
   Lock,
   LogIn,
   ShieldCheck,
+  Trash2,
   Upload,
   X,
 } from 'lucide-react'
 import { Badge, Button, IconButton, Input, Modal, ModalFooter, Skeleton } from '@/components/ui'
 import { useAuth } from '@/contexts/auth-context'
 import { useI18n } from '@/contexts/locale-context'
-import { claimBoard, createClient, fetchMyBoards } from '@/lib/api-client'
+import { claimBoard, createClient, fetchMyBoards, updateBoardInfo } from '@/lib/api-client'
 import { boardPassword } from '@/lib/board-writes'
+import { compressBoardImageFile } from '@/lib/image-compress'
 import { formatTemplate, getMessages } from '@/lib/i18n'
 import {
   forgetBoards,
@@ -99,9 +102,31 @@ function VisibilityBadge({ visibility }: { visibility: BoardVisibility }) {
   )
 }
 
-function BoardThumbnail({ preview }: { preview: PreviewColumn[] }) {
+function BoardThumbnail({
+  preview,
+  coverImage,
+  boardName,
+}: {
+  preview: PreviewColumn[]
+  coverImage?: string | null
+  boardName?: string
+}) {
   const { locale } = useI18n()
   const isAr = locale === 'ar'
+
+  if (coverImage) {
+    return (
+      <div className="relative flex h-28 items-center justify-center overflow-hidden rounded-card border border-subtle bg-canvas p-2">
+        <img
+          src={coverImage}
+          alt={boardName ? `${boardName} logo` : 'Board cover'}
+          loading="lazy"
+          className="max-h-full max-w-full rounded-tag object-contain"
+        />
+      </div>
+    )
+  }
+
   if (preview.length === 0) {
     return (
       <div className="flex h-28 items-center justify-center rounded-card border border-dashed border-strong bg-canvas">
@@ -139,7 +164,15 @@ function BoardThumbnail({ preview }: { preview: PreviewColumn[] }) {
   )
 }
 
-function AccountBoardCard({ board }: { board: MyBoardSummary }) {
+function AccountBoardCard({
+  board,
+  canEditCover,
+  onEditCover,
+}: {
+  board: MyBoardSummary
+  canEditCover: boolean
+  onEditCover: (board: MyBoardSummary) => void
+}) {
   const { messages, format } = useI18n()
   const { label, urgent } = timeLeft(board.expires_at)
   const to = `/board?id=${board.id}`
@@ -151,10 +184,25 @@ function AccountBoardCard({ board }: { board: MyBoardSummary }) {
         : messages.access.roleViewer
 
   return (
-    <li className="rounded-panel border border-subtle bg-surface-raised p-3 transition-colors duration-fast ease-out hover:border-strong">
-      <Link to={to} aria-hidden tabIndex={-1} className="block rounded-card">
-        <BoardThumbnail preview={board.preview} />
-      </Link>
+    <li className="group rounded-panel border border-subtle bg-surface-raised p-3 transition-colors duration-fast ease-out hover:border-strong">
+      <div className="relative">
+        <Link to={to} aria-hidden tabIndex={-1} className="block rounded-card">
+          <BoardThumbnail
+            preview={board.preview}
+            coverImage={board.cover_image}
+            boardName={board.name}
+          />
+        </Link>
+        {canEditCover && (
+          <IconButton
+            label={`${messages.library.editCover}: ${board.name}`}
+            size="sm"
+            icon={<ImagePlus />}
+            onClick={() => onEditCover(board)}
+            className="absolute end-1.5 top-1.5 border border-subtle bg-surface-raised/90 opacity-100 shadow-sm transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
+          />
+        )}
+      </div>
 
       <div className="mt-3 flex items-start gap-2">
         <div className="min-w-0 flex-1">
@@ -278,6 +326,11 @@ export function BoardLibrary() {
   const [accountBoards, setAccountBoards] = useState<MyBoardSummary[]>([])
   const [loadingAccountBoards, setLoadingAccountBoards] = useState(false)
   const [claimingId, setClaimingId] = useState<string | null>(null)
+  const [editingCoverBoard, setEditingCoverBoard] = useState<MyBoardSummary | null>(null)
+  const [coverDraft, setCoverDraft] = useState('')
+  const [coverError, setCoverError] = useState('')
+  const [savingCover, setSavingCover] = useState(false)
+  const coverFileInput = useRef<HTMLInputElement>(null)
 
   const [library, setLibrary] = useState<Library | null>(null)
   const [goneIds, setGoneIds] = useState<string[]>([])
@@ -530,7 +583,18 @@ export function BoardLibrary() {
           ) : (
             <ul className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {accountBoards.map((board) => (
-                <AccountBoardCard key={board.id} board={board} />
+                <AccountBoardCard
+                  key={board.id}
+                  board={board}
+                  canEditCover={
+                    board.role === 'owner' || board.role === 'editor' || user.role === 'admin'
+                  }
+                  onEditCover={(target) => {
+                    setEditingCoverBoard(target)
+                    setCoverDraft(target.cover_image ?? '')
+                    setCoverError('')
+                  }}
+                />
               ))}
             </ul>
           )}
@@ -696,6 +760,141 @@ export function BoardLibrary() {
           </ul>
         )}
       </section>
+
+      <Modal
+        open={editingCoverBoard !== null}
+        onClose={() => {
+          if (!savingCover) setEditingCoverBoard(null)
+        }}
+        title={
+          editingCoverBoard
+            ? `${messages.library.coverModalTitle} — ${editingCoverBoard.name}`
+            : messages.library.coverModalTitle
+        }
+        size="md"
+      >
+        <div className="space-y-3">
+          {coverDraft.trim() ? (
+            <div className="flex h-36 items-center justify-center overflow-hidden rounded-card border border-subtle bg-canvas p-3">
+              <img
+                src={coverDraft.trim()}
+                alt={editingCoverBoard?.name ?? 'Board cover preview'}
+                className="max-h-full max-w-full rounded-tag object-contain"
+              />
+            </div>
+          ) : (
+            <div className="flex h-28 items-center justify-center rounded-card border border-dashed border-strong bg-canvas text-xs text-subtle">
+              {messages.library.coverHint}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={savingCover}
+              onClick={() => coverFileInput.current?.click()}
+            >
+              <Upload />
+              {messages.library.uploadCover}
+            </Button>
+            {coverDraft.trim() && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={savingCover}
+                onClick={() => {
+                  setCoverDraft('')
+                  setCoverError('')
+                }}
+              >
+                <Trash2 />
+                {messages.library.removeCover}
+              </Button>
+            )}
+            <Input
+              ref={coverFileInput}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              aria-hidden
+              tabIndex={-1}
+              onChange={async (event) => {
+                const file = event.target.files?.[0]
+                event.target.value = ''
+                if (!file) return
+                setCoverError('')
+                try {
+                  const dataUrl = await compressBoardImageFile(file)
+                  setCoverDraft(dataUrl)
+                } catch (err) {
+                  setCoverError(err instanceof Error ? err.message : messages.library.coverSaveFailed)
+                }
+              }}
+            />
+          </div>
+
+          <div>
+            <Input
+              dir="ltr"
+              aria-label={messages.library.coverUrlPlaceholder}
+              value={coverDraft.startsWith('data:image/') ? '' : coverDraft}
+              onChange={(event) => {
+                setCoverDraft(event.target.value)
+                if (coverError) setCoverError('')
+              }}
+              placeholder={messages.library.coverUrlPlaceholder}
+            />
+            <p className="mt-1 text-2xs text-subtle">{messages.library.coverHint}</p>
+            {coverError && (
+              <p role="alert" className="mt-1 text-xs text-danger">
+                {coverError}
+              </p>
+            )}
+          </div>
+        </div>
+
+        <ModalFooter>
+          <Button
+            variant="ghost"
+            disabled={savingCover}
+            onClick={() => setEditingCoverBoard(null)}
+          >
+            {messages.common.cancel}
+          </Button>
+          <Button
+            variant="primary"
+            disabled={savingCover}
+            onClick={async () => {
+              if (!editingCoverBoard) return
+              setSavingCover(true)
+              setCoverError('')
+              try {
+                const nextCover = coverDraft.trim() || null
+                const updated = await updateBoardInfo(
+                  editingCoverBoard.id,
+                  { cover_image: nextCover },
+                  boardPassword(editingCoverBoard.id)
+                )
+                setAccountBoards((prev) =>
+                  prev.map((b) =>
+                    b.id === editingCoverBoard.id ? { ...b, cover_image: updated.cover_image } : b
+                  )
+                )
+                setEditingCoverBoard(null)
+              } catch (err) {
+                setCoverError(err instanceof Error ? err.message : messages.library.coverSaveFailed)
+              } finally {
+                setSavingCover(false)
+              }
+            }}
+          >
+            {savingCover ? messages.common.saving : messages.common.save}
+          </Button>
+        </ModalFooter>
+      </Modal>
 
       <Modal
         open={pendingForgetIds !== null}

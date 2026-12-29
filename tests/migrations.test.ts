@@ -190,6 +190,7 @@ describe('Database migrations & dual-dialect SQL parity', () => {
       '0003_card_creator.sql',
       '0004_rbac_abac.sql',
       '0005_task_numbers.sql',
+      '0006_board_hub_and_covers.sql',
     ])
     expect(second).toEqual([])
 
