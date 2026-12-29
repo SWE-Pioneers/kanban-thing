@@ -14,6 +14,7 @@ import { AccountMenu } from '@/components/account-menu'
 import { BoardAccessModal } from '@/components/board-access-modal'
 import { BoardExpirationTimer } from '@/components/board-expiration-timer'
 import { BoardSwitcher } from '@/components/board-switcher'
+import { BrandLogo } from '@/components/brand-logo'
 import type { CardEditorData } from '@/components/card-editor'
 import { CreateModal } from '@/components/create-modal'
 import { HistoryDrawer } from '@/components/history-drawer'
@@ -255,7 +256,7 @@ export default function Navbar({
           to="/"
           className="focus-ring shrink-0 rounded-control text-sm font-medium text-muted transition-colors duration-fast ease-out hover:text-fg"
         >
-          {messages.common.brand}
+          <BrandLogo />
         </Link>
 
         {showsBoard && (

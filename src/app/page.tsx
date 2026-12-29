@@ -3,7 +3,7 @@ import { useDocumentTitle } from '@/hooks/use-document-title'
 import { FAQS } from './faqs'
 import HomeContent from './home-content'
 
-const title = 'Free Online Kanban Board — No Sign Up, No Login'
+const title = 'WingKanban — WingCo Shared Kanban Board'
 
 const organizationId = `${baseUrl}/#organization`
 
@@ -13,10 +13,10 @@ const structuredData = {
     {
       '@type': 'Organization',
       '@id': organizationId,
-      name: 'KanbanThing',
+      name: 'WingKanban',
       url: baseUrl,
       description:
-        'KanbanThing makes a free online kanban board you share by link, with optional accounts, permanent boards, full history, and nothing to install.',
+        'WingKanban makes a free online kanban board you share by link, with accounts, permanent boards, full history, and nothing to install.',
       founder: {
         '@type': 'Person',
         name: 'Tron Schell',
@@ -30,7 +30,7 @@ const structuredData = {
     {
       '@type': 'WebSite',
       '@id': `${baseUrl}/#website`,
-      name: 'KanbanThing',
+      name: 'WingKanban',
       url: baseUrl,
       inLanguage: 'en',
       publisher: { '@id': organizationId },
@@ -38,7 +38,7 @@ const structuredData = {
     {
       '@type': ['SoftwareApplication', 'WebApplication'],
       '@id': `${baseUrl}/#app`,
-      name: 'KanbanThing',
+      name: 'WingKanban',
       url: baseUrl,
       applicationCategory: 'BusinessApplication',
       operatingSystem: 'Any',

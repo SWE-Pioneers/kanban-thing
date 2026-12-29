@@ -1,6 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Lock } from 'lucide-react'
 import { AuthForm } from '@/components/auth-form'
 import { LanguageToggle } from '@/components/language-toggle'
 import { Spinner } from '@/components/ui'
@@ -46,14 +45,15 @@ export function AuthGate({ children, allowReadOnlyBoard = false }: AuthGateProps
         </div>
         <div className="w-full max-w-md rounded-panel border border-subtle bg-surface-raised p-6 shadow-modal">
           <div className="mb-5 flex items-center gap-3">
-            <span
-              aria-hidden
-              className="flex size-10 shrink-0 items-center justify-center rounded-control border border-subtle bg-surface text-accent"
-            >
-              <Lock className="size-4" />
-            </span>
+            <img
+              src="/brand/wing-badge.png"
+              alt="WingCo"
+              className="size-10 shrink-0 rounded-control object-cover shadow-sm"
+            />
             <div className="min-w-0">
-              <h1 className="text-base font-semibold text-fg">{messages.common.brand}</h1>
+              <h1 className="text-base font-semibold text-fg">
+                {messages.common.brand}
+              </h1>
               <p className="text-xs text-muted">
                 {bootstrapRequired
                   ? messages.auth.firstTimeAdminTitle

@@ -2,7 +2,7 @@ import type { Messages } from './en'
 
 export const ar: Messages = {
   common: {
-    brand: 'KanbanThing',
+    brand: 'WingKanban',
     save: 'حفظ',
     saving: 'جارٍ الحفظ…',
     cancel: 'إلغاء',

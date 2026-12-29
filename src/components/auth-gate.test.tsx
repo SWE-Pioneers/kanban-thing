@@ -34,7 +34,7 @@ describe('AuthGate', () => {
     )
 
     expect(screen.queryByText('Private workspace content')).toBeNull()
-    expect(screen.getByText('KanbanThing')).toBeTruthy()
+    expect(screen.getByText('WingKanban')).toBeTruthy()
     expect(screen.getByLabelText('Email or phone number')).toBeTruthy()
   })
 

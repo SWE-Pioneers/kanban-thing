@@ -1,6 +1,6 @@
 export const en = {
   common: {
-    brand: 'KanbanThing',
+    brand: 'WingKanban',
     save: 'Save',
     saving: 'Saving',
     cancel: 'Cancel',

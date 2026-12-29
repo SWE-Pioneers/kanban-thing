@@ -14,6 +14,7 @@ import { siBluesky, siX } from "simple-icons"
 import { Button } from "@/components/ui/button"
 import { AccountMenu } from "@/components/account-menu"
 import { BrandCycle } from "@/components/brand-cycle"
+import { BrandLogo } from "@/components/brand-logo"
 import { CliBanner } from "@/components/cli-banner"
 import { DemoBoard } from "@/components/demo-board"
 import { LanguageToggle } from "@/components/language-toggle"
@@ -85,7 +86,7 @@ function SiteHeader() {
           to="/"
           className="focus-ring rounded text-sm font-semibold text-fg"
         >
-          {messages.common.brand}
+          <BrandLogo />
         </Link>
         <nav aria-label="Main" className="flex items-center gap-3 sm:gap-4">
           <Link

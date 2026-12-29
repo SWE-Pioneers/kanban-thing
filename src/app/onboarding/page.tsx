@@ -5,7 +5,7 @@ import { useDocumentTitle } from '@/hooks/use-document-title'
 
 export default function OnboardingPage() {
   useDocumentTitle(
-    'Create a board | KanbanThing',
+    'Create a board | WingKanban',
     'Create a free kanban board in seconds. Name it, set a password, and share the link.'
   )
 

@@ -1,0 +1,25 @@
+{
+  "name": "WingKanban",
+  "short_name": "WingKanban",
+  "description": "WingCo shared kanban workspace — boards, tasks, notes, and live team sync.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0c1116",
+  "theme_color": "#ca181a",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
