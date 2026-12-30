@@ -8,7 +8,9 @@ import {
   ExternalLink,
   FolderKanban,
   Link2,
+  Mail,
   Pencil,
+  Phone,
   Plus,
   X,
 } from 'lucide-react'
@@ -18,6 +20,12 @@ import { useI18n } from '@/contexts/locale-context'
 import { createClient, fetchBoardInfo, fetchSwitcherBoards, updateBoardInfo } from '@/lib/api-client'
 import { boardPassword, writeMessage } from '@/lib/board-writes'
 import { cn } from '@/lib/utils'
+import {
+  formatCardLinkDisplay,
+  getCardLinkKind,
+  isSafeCardLinkUrl,
+  normalizeCardLinkUrl,
+} from '@shared/links'
 import type {
   BoardBriefResult,
   BoardSwitcherItem,
@@ -30,36 +38,6 @@ import type {
 const BRIEF_MAX_LENGTH = 4000
 
 const collapsedKey = (boardId: string) => `kanbanthing.brief.collapsed.${boardId}`
-
-function parseHttpUrl(raw: string): URL | null {
-  try {
-    const parsed = new URL(raw.trim())
-    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-      return parsed
-    }
-    return null
-  } catch {
-    return null
-  }
-}
-
-function suggestBoardLinkLabel(rawUrl: string): string | null {
-  try {
-    const host = new URL(rawUrl.trim()).hostname.toLowerCase()
-    if (host.includes('docs.google.com') && rawUrl.includes('/spreadsheets/')) {
-      return 'الخطط والتقارير'
-    }
-    if (host.includes('drive.google.com')) return 'Google Drive'
-    if (host.includes('figma.com')) return 'Figma'
-    if (host.includes('instagram.com') || host.includes('facebook.com')) {
-      return 'Instagram / Facebook'
-    }
-    if (host.includes('wa.me') || host.includes('whatsapp.com')) return 'WhatsApp Group'
-    return null
-  } catch {
-    return null
-  }
-}
 
 interface AggregatedLink {
   key: string
@@ -151,7 +129,7 @@ export default function BoardBrief({
   const aggregatedLinks = useMemo<AggregatedLink[]>(() => {
     const items: AggregatedLink[] = []
     for (const link of boardLinks) {
-      if (parseHttpUrl(link.url)) {
+      if (isSafeCardLinkUrl(link.url)) {
         items.push({
           key: `board-${link.id}`,
           label: link.label,
@@ -162,7 +140,7 @@ export default function BoardBrief({
     }
     for (const card of cards) {
       for (const link of card.links ?? []) {
-        if (parseHttpUrl(link.url)) {
+        if (isSafeCardLinkUrl(link.url)) {
           items.push({
             key: `card-${card.id}-${link.id}`,
             label: link.label,
@@ -211,16 +189,15 @@ export default function BoardBrief({
   }
 
   const handleAddDraftLink = () => {
-    const trimmedUrl = newLinkUrl.trim()
-    const parsed = parseHttpUrl(trimmedUrl)
-    if (!parsed) {
+    const normalized = normalizeCardLinkUrl(newLinkUrl)
+    if (!normalized) {
       setLinkError(messages.board.linkUrlInvalid)
       return
     }
-    const label = newLinkLabel.trim() || suggestBoardLinkLabel(trimmedUrl) || parsed.hostname
+    const label = newLinkLabel.trim() || normalized.suggestedLabel || normalized.display
     setDraftLinks((current) => [
       ...current,
-      { id: crypto.randomUUID(), label, url: trimmedUrl },
+      { id: crypto.randomUUID(), label, url: normalized.url },
     ])
     setNewLinkLabel('')
     setNewLinkUrl('')
@@ -354,25 +331,31 @@ export default function BoardBrief({
 
               {boardLinks.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {boardLinks.map((link) =>
-                    parseHttpUrl(link.url) ? (
+                  {boardLinks.map((link) => {
+                    if (!isSafeCardLinkUrl(link.url)) return null
+                    const kind = getCardLinkKind(link.url)
+                    const Icon = kind === 'tel' ? Phone : kind === 'mailto' ? Mail : Link2
+                    const isExternal = kind === 'http'
+                    return (
                       <a
                         key={link.id}
                         href={link.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        title={link.url}
+                        target={isExternal ? '_blank' : undefined}
+                        rel={isExternal ? 'noopener noreferrer' : undefined}
+                        title={formatCardLinkDisplay(link.url)}
                         className="focus-ring inline-flex max-w-[18rem] items-center gap-1.5 rounded-control border border-subtle bg-surface-raised px-2.5 py-1 text-xs font-medium text-accent transition-colors duration-fast hover:border-strong hover:bg-surface-hover"
                       >
-                        <Link2 aria-hidden className="size-3.5 shrink-0" />
+                        <Icon aria-hidden className="size-3.5 shrink-0" />
                         <span className="truncate">{link.label}</span>
-                        <ExternalLink
-                          aria-hidden
-                          className="size-3 shrink-0 opacity-70 rtl:scale-x-[-1]"
-                        />
+                        {isExternal && (
+                          <ExternalLink
+                            aria-hidden
+                            className="size-3 shrink-0 opacity-70 rtl:scale-x-[-1]"
+                          />
+                        )}
                       </a>
-                    ) : null
-                  )}
+                    )
+                  })}
                 </div>
               )}
 
@@ -409,45 +392,52 @@ export default function BoardBrief({
                       {messages.board.allLinksHub}
                     </p>
                     <ul className="space-y-1">
-                      {aggregatedLinks.map((item) => (
-                        <li
-                          key={item.key}
-                          className="flex flex-wrap items-center gap-2 text-xs"
-                        >
-                          <a
-                            href={item.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="focus-ring inline-flex min-w-0 items-center gap-1.5 font-medium text-accent hover:underline"
+                      {aggregatedLinks.map((item) => {
+                        const kind = getCardLinkKind(item.url)
+                        const Icon = kind === 'tel' ? Phone : kind === 'mailto' ? Mail : Link2
+                        const isExternal = kind === 'http'
+                        return (
+                          <li
+                            key={item.key}
+                            className="flex flex-wrap items-center gap-2 text-xs"
                           >
-                            <Link2 aria-hidden className="size-3 shrink-0" />
-                            <span className="truncate">{item.label}</span>
-                            <ExternalLink
-                              aria-hidden
-                              className="size-3 shrink-0 opacity-70 rtl:scale-x-[-1]"
-                            />
-                          </a>
-                          {item.card && (
-                            <button
-                              type="button"
-                              onClick={() => onOpenCard?.(item.card!)}
-                              className="focus-ring inline-flex items-center gap-1 rounded-tag bg-surface px-1.5 py-0.5 text-2xs text-subtle hover:text-fg"
+                            <a
+                              href={item.url}
+                              target={isExternal ? '_blank' : undefined}
+                              rel={isExternal ? 'noopener noreferrer' : undefined}
+                              className="focus-ring inline-flex min-w-0 items-center gap-1.5 font-medium text-accent hover:underline"
                             >
-                              {typeof item.card.task_number === 'number' && (
-                                <span dir="ltr" className="font-mono">
-                                  {format(messages.board.fromCardPrefix, {
-                                    number: item.card.task_number,
-                                  })}
-                                </span>
+                              <Icon aria-hidden className="size-3 shrink-0" />
+                              <span className="truncate">{item.label}</span>
+                              {isExternal && (
+                                <ExternalLink
+                                  aria-hidden
+                                  className="size-3 shrink-0 opacity-70 rtl:scale-x-[-1]"
+                                />
                               )}
-                              <span className="max-w-[12rem] truncate">{item.card.title}</span>
-                            </button>
-                          )}
-                          {item.source === 'board' && (
-                            <Badge variant="neutral">{messages.board.boardPinnedLinks}</Badge>
-                          )}
-                        </li>
-                      ))}
+                            </a>
+                            {item.card && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenCard?.(item.card!)}
+                                className="focus-ring inline-flex items-center gap-1 rounded-tag bg-surface px-1.5 py-0.5 text-2xs text-subtle hover:text-fg"
+                              >
+                                {typeof item.card.task_number === 'number' && (
+                                  <span dir="ltr" className="font-mono">
+                                    {format(messages.board.fromCardPrefix, {
+                                      number: item.card.task_number,
+                                    })}
+                                  </span>
+                                )}
+                                <span className="max-w-[12rem] truncate">{item.card.title}</span>
+                              </button>
+                            )}
+                            {item.source === 'board' && (
+                              <Badge variant="neutral">{messages.board.boardPinnedLinks}</Badge>
+                            )}
+                          </li>
+                        )
+                      })}
                     </ul>
                   </div>
                 )}
@@ -579,7 +569,7 @@ export default function BoardBrief({
                   const nextUrl = e.target.value
                   setNewLinkUrl(nextUrl)
                   if (!newLinkLabel.trim()) {
-                    const suggested = suggestBoardLinkLabel(nextUrl)
+                    const suggested = normalizeCardLinkUrl(nextUrl)?.suggestedLabel
                     if (suggested) setNewLinkLabel(suggested)
                   }
                   if (linkError) setLinkError('')

@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useRef } from 'react'
-import { Ban, Image as ImageIcon, Link2, Plus, Tag, Users, X } from 'lucide-react'
+import { Ban, Image as ImageIcon, Link2, Mail, Phone, Plus, Tag, Users, X } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import { Badge, Button, IconButton, Input, Modal, ModalFooter, Textarea } from '@/components/ui'
 import DueDatePicker from '@/components/due-date-picker'
@@ -9,41 +9,19 @@ import { useI18n } from '@/contexts/locale-context'
 import { dayToDueDate, dueDateToDay } from '@/lib/date-utils'
 import { LABEL_COLORS, LABEL_COLOR_NAMES } from '@/lib/colors'
 import { cn } from '@/lib/utils'
+import {
+  formatCardLinkDisplay,
+  getCardLinkKind,
+  normalizeCardLinkUrl,
+} from '@shared/links'
 import type { BoardTag, CardAssignee, CardImage, CardLink, DirectoryUser } from '@/types'
 
 const CUSTOM_COLOR_PATTERN = /^#(?:[A-Fa-f0-9]{3}|[A-Fa-f0-9]{6})$/
-
-function suggestLinkLabel(rawUrl: string): string | null {
-  try {
-    const host = new URL(rawUrl.trim()).hostname.toLowerCase()
-    if (host.includes('drive.google.com')) return 'Google Drive'
-    if (host.includes('docs.google.com') || host.includes('sheets.google.com')) return 'Document'
-    if (host.includes('figma.com')) return 'Figma'
-    if (host.includes('github.com') || host.includes('gitlab.com')) return 'GitHub'
-    if (host.includes('youtube.com') || host.includes('youtu.be') || host.includes('loom.com')) return 'Video'
-    if (host.includes('wa.me') || host.includes('whatsapp.com')) return 'WhatsApp'
-    return null
-  } catch {
-    return null
-  }
-}
 
 function initialsFor(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean)
   if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase()
   return (parts[0] ?? '?').slice(0, 2).toUpperCase()
-}
-
-function parseHttpUrl(raw: string): URL | null {
-  try {
-    const parsed = new URL(raw.trim())
-    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-      return parsed
-    }
-    return null
-  } catch {
-    return null
-  }
 }
 
 export interface CardEditorData {
@@ -179,20 +157,19 @@ export default function CardEditor({
   }
 
   const handleAddLink = () => {
-    const trimmedUrl = linkUrl.trim()
-    const parsed = parseHttpUrl(trimmedUrl)
-    if (!parsed) {
+    const normalized = normalizeCardLinkUrl(linkUrl)
+    if (!normalized) {
       setLinkError(messages.board.linkUrlInvalid)
       return
     }
 
-    const label = linkLabel.trim() || suggestLinkLabel(trimmedUrl) || parsed.hostname
+    const label = linkLabel.trim() || normalized.suggestedLabel || normalized.display
     setLinks((current) => [
       ...current,
       {
         id: crypto.randomUUID(),
         label,
-        url: trimmedUrl,
+        url: normalized.url,
       },
     ])
     setLinkLabel('')
@@ -543,26 +520,30 @@ export default function CardEditor({
 
             {links.length > 0 && (
               <ul aria-label={messages.board.attachedLinks} className="mb-2 space-y-1.5">
-                {links.map((link) => (
-                  <li
-                    key={link.id}
-                    className="flex items-center gap-2 rounded-control border border-subtle bg-surface px-2.5 py-1.5 text-xs"
-                  >
-                    <Link2 aria-hidden className="size-3.5 shrink-0 text-accent" />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate font-medium text-fg">{link.label}</p>
-                      <p dir="ltr" className="truncate text-2xs text-subtle">
-                        {link.url}
-                      </p>
-                    </div>
-                    <IconButton
-                      label={`${messages.board.removeLink}: ${link.label}`}
-                      size="sm"
-                      icon={<X />}
-                      onClick={() => handleRemoveLink(link.id)}
-                    />
-                  </li>
-                ))}
+                {links.map((link) => {
+                  const kind = getCardLinkKind(link.url)
+                  const Icon = kind === 'tel' ? Phone : kind === 'mailto' ? Mail : Link2
+                  return (
+                    <li
+                      key={link.id}
+                      className="flex items-center gap-2 rounded-control border border-subtle bg-surface px-2.5 py-1.5 text-xs"
+                    >
+                      <Icon aria-hidden className="size-3.5 shrink-0 text-accent" />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-medium text-fg">{link.label}</p>
+                        <p dir="ltr" className="truncate text-2xs text-subtle">
+                          {formatCardLinkDisplay(link.url)}
+                        </p>
+                      </div>
+                      <IconButton
+                        label={`${messages.board.removeLink}: ${link.label}`}
+                        size="sm"
+                        icon={<X />}
+                        onClick={() => handleRemoveLink(link.id)}
+                      />
+                    </li>
+                  )
+                })}
               </ul>
             )}
 
@@ -614,7 +595,7 @@ export default function CardEditor({
                   const nextUrl = e.target.value
                   setLinkUrl(nextUrl)
                   if (!linkLabel.trim()) {
-                    const suggested = suggestLinkLabel(nextUrl)
+                    const suggested = normalizeCardLinkUrl(nextUrl)?.suggestedLabel
                     if (suggested) setLinkLabel(suggested)
                   }
                   if (linkError) setLinkError('')

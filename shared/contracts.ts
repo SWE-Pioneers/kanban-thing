@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { normalizeCardLinkUrl } from './links'
 
 // ---------------------------------------------------------------------------
 // Domain Types (Single Source of Truth across Client, Worker, and Node VPS)
@@ -350,6 +351,16 @@ const httpUrlSchema = z
     }
   }, 'URL must start with http:// or https://')
 
+const cardLinkUrlSchema = z
+  .string()
+  .trim()
+  .max(2048)
+  .transform((val) => normalizeCardLinkUrl(val)?.url ?? val)
+  .refine(
+    (val) => normalizeCardLinkUrl(val) !== null,
+    'Enter a valid URL (http/https), phone number, or email'
+  )
+
 export const phoneSchema = z
   .string()
   .trim()
@@ -368,7 +379,7 @@ export const cardAssigneeSchema = z.object({
 export const cardLinkSchema = z.object({
   id: z.string().min(1).max(64),
   label: z.string().trim().min(1).max(160),
-  url: httpUrlSchema,
+  url: cardLinkUrlSchema,
 })
 
 export const cardImageSchema = z.object({

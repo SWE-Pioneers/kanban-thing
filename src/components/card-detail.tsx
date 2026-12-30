@@ -2,12 +2,17 @@
 
 import { useState } from 'react'
 import { format } from 'date-fns'
-import { Check, Copy, ExternalLink, Link2, Pencil, Trash2, User, Users } from 'lucide-react'
+import { Check, Copy, ExternalLink, Link2, Mail, Pencil, Phone, Trash2, User, Users } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import { Badge, Button, Modal, ModalFooter } from '@/components/ui'
 import { useI18n } from '@/contexts/locale-context'
 import { formatDueDate, isDueSoon } from '@/lib/date-utils'
 import { parseChecklist, toggleChecklistItem, withoutChecklist } from '@/lib/checklist'
+import {
+  formatCardLinkDisplay,
+  getCardLinkKind,
+  isSafeCardLinkUrl,
+} from '@shared/links'
 import type { BoardTag, Card } from '@/types'
 
 function formatTaskNumber(card: Pick<Card, 'id' | 'task_number'>): string {
@@ -25,15 +30,6 @@ function initialsFor(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean)
   if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase()
   return (parts[0] ?? '?').slice(0, 2).toUpperCase()
-}
-
-function isSafeHttpUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url)
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
-  } catch {
-    return false
-  }
 }
 
 interface CardDetailProps {
@@ -161,25 +157,33 @@ export default function CardDetail({
             </div>
             <ul className="space-y-1.5">
               {links.map((link) => {
-                const safe = isSafeHttpUrl(link.url)
+                const safe = isSafeCardLinkUrl(link.url)
+                const kind = getCardLinkKind(link.url)
+                const Icon = kind === 'tel' ? Phone : kind === 'mailto' ? Mail : Link2
+                const isExternal = kind === 'http'
                 return (
                   <li key={link.id}>
                     {safe ? (
                       <a
                         href={link.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                        target={isExternal ? '_blank' : undefined}
+                        rel={isExternal ? 'noopener noreferrer' : undefined}
                         className="focus-ring flex items-center gap-2 rounded-control border border-subtle bg-surface px-2.5 py-1.5 text-xs text-fg transition-colors duration-fast hover:border-strong hover:bg-surface-hover"
                       >
-                        <Link2 aria-hidden className="size-3.5 shrink-0 text-accent" />
+                        <Icon aria-hidden className="size-3.5 shrink-0 text-accent" />
                         <span className="min-w-0 flex-1 truncate font-medium">{link.label}</span>
                         <span
                           dir="ltr"
                           className="hidden max-w-[14rem] truncate text-2xs text-subtle sm:inline"
                         >
-                          {link.url}
+                          {formatCardLinkDisplay(link.url)}
                         </span>
-                        <ExternalLink aria-hidden className="size-3 shrink-0 text-muted rtl:scale-x-[-1]" />
+                        {isExternal && (
+                          <ExternalLink
+                            aria-hidden
+                            className="size-3 shrink-0 text-muted rtl:scale-x-[-1]"
+                          />
+                        )}
                       </a>
                     ) : (
                       <span className="flex items-center gap-2 rounded-control border border-subtle bg-surface px-2.5 py-1.5 text-xs text-muted">

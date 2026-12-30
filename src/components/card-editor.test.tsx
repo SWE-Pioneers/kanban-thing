@@ -76,13 +76,14 @@ describe('CardEditor', () => {
     expect(omarButton.getAttribute('aria-pressed')).toBe('true')
 
     // Reject invalid link URL
-    fireEvent.change(screen.getByLabelText('https://...'), { target: { value: 'ftp://bad.example' } })
+    const urlInput = screen.getByLabelText('https://..., +218..., or email')
+    fireEvent.change(urlInput, { target: { value: 'ftp://bad.example' } })
     fireEvent.click(screen.getByRole('button', { name: /Add link/i }))
-    expect(screen.getByText('Enter a valid http:// or https:// URL')).toBeTruthy()
+    expect(screen.getByText('Enter a valid URL (http/https), phone number, or email')).toBeTruthy()
 
     // Add valid link
     fireEvent.change(screen.getByLabelText('Label (optional)'), { target: { value: 'Design spec' } })
-    fireEvent.change(screen.getByLabelText('https://...'), {
+    fireEvent.change(urlInput, {
       target: { value: 'https://example.com/spec' },
     })
     fireEvent.click(screen.getByRole('button', { name: /Add link/i }))
@@ -141,8 +142,9 @@ describe('CardEditor', () => {
     await waitFor(() => expect(onCreateBoardTag).toHaveBeenCalledTimes(1))
 
     // Use ready-made link preset ("Figma")
+    const urlInput = screen.getByLabelText('https://..., +218..., or email')
     fireEvent.click(screen.getByRole('button', { name: 'Figma' }))
-    fireEvent.change(screen.getByLabelText('https://...'), {
+    fireEvent.change(urlInput, {
       target: { value: 'https://figma.com/file/abc' },
     })
     fireEvent.click(screen.getByRole('button', { name: /Add link/i }))
@@ -152,8 +154,22 @@ describe('CardEditor', () => {
     fireEvent.change(screen.getByLabelText('Label (optional)'), {
       target: { value: 'MikroTik Guide' },
     })
-    fireEvent.change(screen.getByLabelText('https://...'), {
+    fireEvent.change(urlInput, {
       target: { value: 'https://help.mikrotik.com/docs' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /Add link/i }))
+
+    // Add a phone number (even with non-breaking hyphen and callm: prefix)
+    fireEvent.click(screen.getByRole('button', { name: 'Phone' }))
+    fireEvent.change(urlInput, {
+      target: { value: 'callm: +218 91\u20110646554' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /Add link/i }))
+
+    // Add an email address
+    fireEvent.click(screen.getByRole('button', { name: 'Email' }))
+    fireEvent.change(urlInput, {
+      target: { value: 'client@wing.ly' },
     })
     fireEvent.click(screen.getByRole('button', { name: /Add link/i }))
 
@@ -162,11 +178,13 @@ describe('CardEditor', () => {
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
     const payload = onSave.mock.calls[0][0]
     expect(payload.tag_ids).toEqual([existingTag.id, createdTag.id])
-    expect(payload.links).toHaveLength(2)
+    expect(payload.links).toHaveLength(4)
     expect(payload.links[0]).toMatchObject({ label: 'Figma', url: 'https://figma.com/file/abc' })
     expect(payload.links[1]).toMatchObject({
       label: 'MikroTik Guide',
       url: 'https://help.mikrotik.com/docs',
     })
+    expect(payload.links[2]).toMatchObject({ label: 'Phone', url: 'tel:+218910646554' })
+    expect(payload.links[3]).toMatchObject({ label: 'Email', url: 'mailto:client@wing.ly' })
   })
 })

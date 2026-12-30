@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { ArrowRight, ExternalLink, GripVertical, Link2, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
+import { ArrowRight, ExternalLink, GripVertical, Link2, Mail, MoreHorizontal, Pencil, Phone, Trash2 } from 'lucide-react'
 import {
   ActionSheet,
   type ActionSheetItem,
@@ -21,6 +21,7 @@ import { useLongPress } from '@/hooks/use-long-press'
 import { checklistProgress } from '@/lib/checklist'
 import { formatDueDate, isDueSoon } from '@/lib/date-utils'
 import { cn } from '@/lib/utils'
+import { formatCardLinkDisplay, getCardLinkKind, isSafeCardLinkUrl } from '@shared/links'
 import type { BoardTag, Card } from '@/types'
 
 export interface CardActions {
@@ -51,15 +52,6 @@ function initialsFor(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean)
   if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase()
   return (parts[0] ?? '?').slice(0, 2).toUpperCase()
-}
-
-function isSafeHttpUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url)
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
-  } catch {
-    return false
-  }
 }
 
 function CardFace({
@@ -119,24 +111,30 @@ function CardFace({
       )}
       {links.length > 0 && (
         <div className="mt-1.5 flex flex-wrap items-center gap-1">
-          {links.slice(0, 3).map((link) =>
-            isSafeHttpUrl(link.url) ? (
+          {links.slice(0, 3).map((link) => {
+            if (!isSafeCardLinkUrl(link.url)) return null
+            const kind = getCardLinkKind(link.url)
+            const Icon = kind === 'tel' ? Phone : kind === 'mailto' ? Mail : Link2
+            const isExternal = kind === 'http'
+            return (
               <a
                 key={link.id}
                 href={link.url}
-                target="_blank"
-                rel="noopener noreferrer"
+                target={isExternal ? '_blank' : undefined}
+                rel={isExternal ? 'noopener noreferrer' : undefined}
                 onClick={(e) => e.stopPropagation()}
                 onPointerDown={(e) => e.stopPropagation()}
-                title={link.url}
+                title={formatCardLinkDisplay(link.url)}
                 className="focus-ring inline-flex max-w-[10.5rem] items-center gap-1 rounded-tag border border-subtle bg-surface px-1.5 py-0.5 text-2xs font-medium text-accent transition-colors duration-fast hover:border-strong hover:bg-surface-hover"
               >
-                <Link2 aria-hidden className="size-2.5 shrink-0" />
+                <Icon aria-hidden className="size-2.5 shrink-0" />
                 <span className="truncate">{link.label}</span>
-                <ExternalLink aria-hidden className="size-2.5 shrink-0 opacity-70 rtl:scale-x-[-1]" />
+                {isExternal && (
+                  <ExternalLink aria-hidden className="size-2.5 shrink-0 opacity-70 rtl:scale-x-[-1]" />
+                )}
               </a>
-            ) : null
-          )}
+            )
+          })}
           {links.length > 3 && (
             <Badge className="font-mono tabular-nums">+{links.length - 3}</Badge>
           )}

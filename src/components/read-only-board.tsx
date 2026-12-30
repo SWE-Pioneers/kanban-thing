@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ExternalLink, Eye, Link2 } from 'lucide-react'
+import { ExternalLink, Eye, Link2, Mail, Phone } from 'lucide-react'
 import { Badge, Button, Skeleton } from '@/components/ui'
 import { BoardExpirationTimer } from '@/components/board-expiration-timer'
 import { useI18n } from '@/contexts/locale-context'
@@ -12,6 +12,7 @@ import { createClient } from '@/lib/api-client'
 import { splitBacklog } from '@/lib/backlog'
 import { formatDueDate, isDueSoon } from '@/lib/date-utils'
 import { cn } from '@/lib/utils'
+import { getCardLinkKind, isSafeCardLinkUrl } from '@shared/links'
 import type { BoardTag, Card, Column } from '@/types'
 import { HorizontalScrollArea } from '@/components/horizontal-scroll-area'
 
@@ -21,15 +22,6 @@ interface SharedBoard {
   columns: Omit<Column, 'board_id'>[]
   cards: Card[]
   tags?: BoardTag[]
-}
-
-function isSafeHttpUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url)
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
-  } catch {
-    return false
-  }
 }
 
 function ReadOnlyCard({ card, tags = [] }: { card: Card; tags?: BoardTag[] }) {
@@ -70,21 +62,27 @@ function ReadOnlyCard({ card, tags = [] }: { card: Card; tags?: BoardTag[] }) {
       )}
       {links.length > 0 && (
         <div className="mt-1.5 flex flex-wrap items-center gap-1">
-          {links.slice(0, 3).map((link) =>
-            isSafeHttpUrl(link.url) ? (
+          {links.slice(0, 3).map((link) => {
+            if (!isSafeCardLinkUrl(link.url)) return null
+            const kind = getCardLinkKind(link.url)
+            const Icon = kind === 'tel' ? Phone : kind === 'mailto' ? Mail : Link2
+            const isExternal = kind === 'http'
+            return (
               <a
                 key={link.id}
                 href={link.url}
-                target="_blank"
-                rel="noopener noreferrer"
+                target={isExternal ? '_blank' : undefined}
+                rel={isExternal ? 'noopener noreferrer' : undefined}
                 className="focus-ring inline-flex max-w-[10.5rem] items-center gap-1 rounded-tag border border-subtle bg-surface px-1.5 py-0.5 text-2xs font-medium text-accent hover:border-strong hover:bg-surface-hover"
               >
-                <Link2 aria-hidden className="size-2.5 shrink-0" />
+                <Icon aria-hidden className="size-2.5 shrink-0" />
                 <span className="truncate">{link.label}</span>
-                <ExternalLink aria-hidden className="size-2.5 shrink-0 opacity-70 rtl:scale-x-[-1]" />
+                {isExternal && (
+                  <ExternalLink aria-hidden className="size-2.5 shrink-0 opacity-70 rtl:scale-x-[-1]" />
+                )}
               </a>
-            ) : null
-          )}
+            )
+          })}
         </div>
       )}
       {card.due_date && (
