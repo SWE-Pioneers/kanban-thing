@@ -5,6 +5,7 @@ import { format } from 'date-fns'
 import { Check, Copy, ExternalLink, Link2, Mail, Pencil, Phone, Trash2, User, Users } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import { Badge, Button, Modal, ModalFooter } from '@/components/ui'
+import { LinkCopyButton } from '@/components/link-copy-button'
 import { useI18n } from '@/contexts/locale-context'
 import { formatDueDate, isDueSoon } from '@/lib/date-utils'
 import { parseChecklist, toggleChecklistItem, withoutChecklist } from '@/lib/checklist'
@@ -162,31 +163,34 @@ export default function CardDetail({
                 const Icon = kind === 'tel' ? Phone : kind === 'mailto' ? Mail : Link2
                 const isExternal = kind === 'http'
                 return (
-                  <li key={link.id}>
+                  <li key={link.id} className="flex items-center gap-1.5">
                     {safe ? (
-                      <a
-                        href={link.url}
-                        target={isExternal ? '_blank' : undefined}
-                        rel={isExternal ? 'noopener noreferrer' : undefined}
-                        className="focus-ring flex items-center gap-2 rounded-control border border-subtle bg-surface px-2.5 py-1.5 text-xs text-fg transition-colors duration-fast hover:border-strong hover:bg-surface-hover"
-                      >
-                        <Icon aria-hidden className="size-3.5 shrink-0 text-accent" />
-                        <span className="min-w-0 flex-1 truncate font-medium">{link.label}</span>
-                        <span
-                          dir="ltr"
-                          className="hidden max-w-[14rem] truncate text-2xs text-subtle sm:inline"
+                      <>
+                        <a
+                          href={link.url}
+                          target={isExternal ? '_blank' : undefined}
+                          rel={isExternal ? 'noopener noreferrer' : undefined}
+                          className="focus-ring flex min-w-0 flex-1 items-center gap-2 rounded-control border border-subtle bg-surface px-2.5 py-1.5 text-xs text-fg transition-colors duration-fast hover:border-strong hover:bg-surface-hover"
                         >
-                          {formatCardLinkDisplay(link.url)}
-                        </span>
-                        {isExternal && (
-                          <ExternalLink
-                            aria-hidden
-                            className="size-3 shrink-0 text-muted rtl:scale-x-[-1]"
-                          />
-                        )}
-                      </a>
+                          <Icon aria-hidden className="size-3.5 shrink-0 text-accent" />
+                          <span className="min-w-0 flex-1 truncate font-medium">{link.label}</span>
+                          <span
+                            dir="ltr"
+                            className="hidden max-w-[14rem] truncate text-2xs text-subtle sm:inline"
+                          >
+                            {formatCardLinkDisplay(link.url)}
+                          </span>
+                          {isExternal && (
+                            <ExternalLink
+                              aria-hidden
+                              className="size-3 shrink-0 text-muted rtl:scale-x-[-1]"
+                            />
+                          )}
+                        </a>
+                        <LinkCopyButton url={link.url} label={link.label} />
+                      </>
                     ) : (
-                      <span className="flex items-center gap-2 rounded-control border border-subtle bg-surface px-2.5 py-1.5 text-xs text-muted">
+                      <span className="flex min-w-0 flex-1 items-center gap-2 rounded-control border border-subtle bg-surface px-2.5 py-1.5 text-xs text-muted">
                         <Link2 aria-hidden className="size-3.5 shrink-0" />
                         <span className="truncate">{link.label}</span>
                       </span>

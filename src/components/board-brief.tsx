@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import { Badge, Button, IconButton, Input, Modal, ModalFooter, Textarea } from '@/components/ui'
+import { LinkCopyButton } from '@/components/link-copy-button'
 import { useI18n } from '@/contexts/locale-context'
 import { createClient, fetchBoardInfo, fetchSwitcherBoards, updateBoardInfo } from '@/lib/api-client'
 import { boardPassword, writeMessage } from '@/lib/board-writes'
@@ -337,23 +338,33 @@ export default function BoardBrief({
                     const Icon = kind === 'tel' ? Phone : kind === 'mailto' ? Mail : Link2
                     const isExternal = kind === 'http'
                     return (
-                      <a
+                      <span
                         key={link.id}
-                        href={link.url}
-                        target={isExternal ? '_blank' : undefined}
-                        rel={isExternal ? 'noopener noreferrer' : undefined}
-                        title={formatCardLinkDisplay(link.url)}
-                        className="focus-ring inline-flex max-w-[18rem] items-center gap-1.5 rounded-control border border-subtle bg-surface-raised px-2.5 py-1 text-xs font-medium text-accent transition-colors duration-fast hover:border-strong hover:bg-surface-hover"
+                        className="inline-flex max-w-[20rem] items-center rounded-control border border-subtle bg-surface-raised transition-colors duration-fast hover:border-strong"
                       >
-                        <Icon aria-hidden className="size-3.5 shrink-0" />
-                        <span className="truncate">{link.label}</span>
-                        {isExternal && (
-                          <ExternalLink
-                            aria-hidden
-                            className="size-3 shrink-0 opacity-70 rtl:scale-x-[-1]"
-                          />
-                        )}
-                      </a>
+                        <a
+                          href={link.url}
+                          target={isExternal ? '_blank' : undefined}
+                          rel={isExternal ? 'noopener noreferrer' : undefined}
+                          title={formatCardLinkDisplay(link.url)}
+                          className="focus-ring inline-flex min-w-0 items-center gap-1.5 rounded-s-control px-2.5 py-1 text-xs font-medium text-accent hover:bg-surface-hover"
+                        >
+                          <Icon aria-hidden className="size-3.5 shrink-0" />
+                          <span className="truncate">{link.label}</span>
+                          {isExternal && (
+                            <ExternalLink
+                              aria-hidden
+                              className="size-3 shrink-0 opacity-70 rtl:scale-x-[-1]"
+                            />
+                          )}
+                        </a>
+                        <LinkCopyButton
+                          url={link.url}
+                          label={link.label}
+                          compact
+                          className="h-full w-6 rounded-none rounded-e-control border-s border-subtle"
+                        />
+                      </span>
                     )
                   })}
                 </div>
@@ -416,6 +427,7 @@ export default function BoardBrief({
                                 />
                               )}
                             </a>
+                            <LinkCopyButton url={item.url} label={item.label} compact />
                             {item.card && (
                               <button
                                 type="button"
@@ -505,9 +517,10 @@ export default function BoardBrief({
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-medium text-fg">{link.label}</p>
                       <p dir="ltr" className="truncate text-2xs text-subtle">
-                        {link.url}
+                        {formatCardLinkDisplay(link.url)}
                       </p>
                     </div>
+                    <LinkCopyButton url={link.url} label={link.label} compact />
                     <IconButton
                       label={`${messages.board.removeLink}: ${link.label}`}
                       size="sm"

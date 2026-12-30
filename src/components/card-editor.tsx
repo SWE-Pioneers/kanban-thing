@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from 'react'
 import { Ban, Image as ImageIcon, Link2, Mail, Phone, Plus, Tag, Users, X } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import { Badge, Button, IconButton, Input, Modal, ModalFooter, Textarea } from '@/components/ui'
+import { LinkCopyButton } from '@/components/link-copy-button'
 import DueDatePicker from '@/components/due-date-picker'
 import { useI18n } from '@/contexts/locale-context'
 import { dayToDueDate, dueDateToDay } from '@/lib/date-utils'
@@ -535,6 +536,7 @@ export default function CardEditor({
                           {formatCardLinkDisplay(link.url)}
                         </p>
                       </div>
+                      <LinkCopyButton url={link.url} label={link.label} compact />
                       <IconButton
                         label={`${messages.board.removeLink}: ${link.label}`}
                         size="sm"

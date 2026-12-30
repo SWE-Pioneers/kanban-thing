@@ -12,6 +12,7 @@ import { createClient } from '@/lib/api-client'
 import { splitBacklog } from '@/lib/backlog'
 import { formatDueDate, isDueSoon } from '@/lib/date-utils'
 import { cn } from '@/lib/utils'
+import { LinkCopyButton } from '@/components/link-copy-button'
 import { getCardLinkKind, isSafeCardLinkUrl } from '@shared/links'
 import type { BoardTag, Card, Column } from '@/types'
 import { HorizontalScrollArea } from '@/components/horizontal-scroll-area'
@@ -68,19 +69,29 @@ function ReadOnlyCard({ card, tags = [] }: { card: Card; tags?: BoardTag[] }) {
             const Icon = kind === 'tel' ? Phone : kind === 'mailto' ? Mail : Link2
             const isExternal = kind === 'http'
             return (
-              <a
+              <span
                 key={link.id}
-                href={link.url}
-                target={isExternal ? '_blank' : undefined}
-                rel={isExternal ? 'noopener noreferrer' : undefined}
-                className="focus-ring inline-flex max-w-[10.5rem] items-center gap-1 rounded-tag border border-subtle bg-surface px-1.5 py-0.5 text-2xs font-medium text-accent hover:border-strong hover:bg-surface-hover"
+                className="inline-flex max-w-[12rem] items-center rounded-tag border border-subtle bg-surface hover:border-strong"
               >
-                <Icon aria-hidden className="size-2.5 shrink-0" />
-                <span className="truncate">{link.label}</span>
-                {isExternal && (
-                  <ExternalLink aria-hidden className="size-2.5 shrink-0 opacity-70 rtl:scale-x-[-1]" />
-                )}
-              </a>
+                <a
+                  href={link.url}
+                  target={isExternal ? '_blank' : undefined}
+                  rel={isExternal ? 'noopener noreferrer' : undefined}
+                  className="focus-ring inline-flex min-w-0 items-center gap-1 rounded-s-tag px-1.5 py-0.5 text-2xs font-medium text-accent hover:bg-surface-hover"
+                >
+                  <Icon aria-hidden className="size-2.5 shrink-0" />
+                  <span className="truncate">{link.label}</span>
+                  {isExternal && (
+                    <ExternalLink aria-hidden className="size-2.5 shrink-0 opacity-70 rtl:scale-x-[-1]" />
+                  )}
+                </a>
+                <LinkCopyButton
+                  url={link.url}
+                  label={link.label}
+                  compact
+                  className="rounded-none rounded-e-tag border-s border-subtle"
+                />
+              </span>
             )
           })}
         </div>

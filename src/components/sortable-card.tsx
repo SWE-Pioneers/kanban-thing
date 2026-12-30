@@ -21,6 +21,7 @@ import { useLongPress } from '@/hooks/use-long-press'
 import { checklistProgress } from '@/lib/checklist'
 import { formatDueDate, isDueSoon } from '@/lib/date-utils'
 import { cn } from '@/lib/utils'
+import { LinkCopyButton } from '@/components/link-copy-button'
 import { formatCardLinkDisplay, getCardLinkKind, isSafeCardLinkUrl } from '@shared/links'
 import type { BoardTag, Card } from '@/types'
 
@@ -117,22 +118,32 @@ function CardFace({
             const Icon = kind === 'tel' ? Phone : kind === 'mailto' ? Mail : Link2
             const isExternal = kind === 'http'
             return (
-              <a
+              <span
                 key={link.id}
-                href={link.url}
-                target={isExternal ? '_blank' : undefined}
-                rel={isExternal ? 'noopener noreferrer' : undefined}
-                onClick={(e) => e.stopPropagation()}
-                onPointerDown={(e) => e.stopPropagation()}
-                title={formatCardLinkDisplay(link.url)}
-                className="focus-ring inline-flex max-w-[10.5rem] items-center gap-1 rounded-tag border border-subtle bg-surface px-1.5 py-0.5 text-2xs font-medium text-accent transition-colors duration-fast hover:border-strong hover:bg-surface-hover"
+                className="inline-flex max-w-[12rem] items-center rounded-tag border border-subtle bg-surface transition-colors duration-fast hover:border-strong"
               >
-                <Icon aria-hidden className="size-2.5 shrink-0" />
-                <span className="truncate">{link.label}</span>
-                {isExternal && (
-                  <ExternalLink aria-hidden className="size-2.5 shrink-0 opacity-70 rtl:scale-x-[-1]" />
-                )}
-              </a>
+                <a
+                  href={link.url}
+                  target={isExternal ? '_blank' : undefined}
+                  rel={isExternal ? 'noopener noreferrer' : undefined}
+                  onClick={(e) => e.stopPropagation()}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  title={formatCardLinkDisplay(link.url)}
+                  className="focus-ring inline-flex min-w-0 items-center gap-1 rounded-s-tag px-1.5 py-0.5 text-2xs font-medium text-accent hover:bg-surface-hover"
+                >
+                  <Icon aria-hidden className="size-2.5 shrink-0" />
+                  <span className="truncate">{link.label}</span>
+                  {isExternal && (
+                    <ExternalLink aria-hidden className="size-2.5 shrink-0 opacity-70 rtl:scale-x-[-1]" />
+                  )}
+                </a>
+                <LinkCopyButton
+                  url={link.url}
+                  label={link.label}
+                  compact
+                  className="rounded-none rounded-e-tag border-s border-subtle"
+                />
+              </span>
             )
           })}
           {links.length > 3 && (
