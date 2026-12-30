@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { Check, Eye, EyeOff, Link as LinkIcon } from 'lucide-react'
+import { Check, Eye, EyeOff, Link as LinkIcon, UserPlus } from 'lucide-react'
 import {
   Button,
   DropdownMenu,
@@ -51,6 +51,7 @@ export default function ShareLink({ boardId }: { boardId: string }) {
   }
 
   const copyEditLink = () => copy(`${getShareOrigin()}/board?id=${boardId}`)
+  const copyInviteLink = () => copy(`${getShareOrigin()}/board?id=${boardId}&invite=1`)
 
   // WebKit drops transient user activation across an awaited non-clipboard promise,
   // so the token is minted when the menu opens and copied synchronously on select.
@@ -99,6 +100,10 @@ export default function ShareLink({ boardId }: { boardId: string }) {
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          <DropdownMenuItem onSelect={copyInviteLink}>
+            <UserPlus />
+            {messages.navbar.shareInviteLink}
+          </DropdownMenuItem>
           <DropdownMenuItem onSelect={copyEditLink}>
             <LinkIcon />
             {messages.navbar.shareEditLink}

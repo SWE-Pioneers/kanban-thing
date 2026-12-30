@@ -818,7 +818,14 @@ export function createApp(options: CreateAppOptions): Hono {
     )
     if (res.status !== 'ok') {
       if (res.status === 'user_not_found') {
-        return c.json({ status: 'user_not_found', error: 'No account found with that email.' }, 404)
+        return c.json(
+          {
+            status: 'user_not_found',
+            code: 'user_not_found',
+            error: 'No account found with that email.',
+          },
+          404
+        )
       }
       return c.json(
         { status: res.status, error: errorMessageForWriteResult(res.status) },

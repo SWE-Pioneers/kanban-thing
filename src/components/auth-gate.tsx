@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { UserPlus } from 'lucide-react'
 import { AuthForm } from '@/components/auth-form'
 import { LanguageToggle } from '@/components/language-toggle'
-import { Spinner } from '@/components/ui'
+import { Button, Spinner } from '@/components/ui'
 import { useAuth, type AuthModalMode } from '@/contexts/auth-context'
 import { useI18n } from '@/contexts/locale-context'
 import { boardRoute } from '@/lib/board-route'
@@ -17,13 +18,21 @@ export function AuthGate({ children, allowReadOnlyBoard = false }: AuthGateProps
   const { user, loading, bootstrapRequired } = useAuth()
   const { messages } = useI18n()
   const [searchParams] = useSearchParams()
-  const [mode, setMode] = useState<AuthModalMode>('login')
+
+  const invitedBoardId = searchParams.get('id')?.trim() || null
+  const isExplicitInvite =
+    searchParams.get('invite') === '1' || Boolean(searchParams.get('email')?.trim())
+  const invitedEmail = searchParams.get('email')?.trim() || ''
+
+  const [mode, setMode] = useState<AuthModalMode>(() =>
+    bootstrapRequired || isExplicitInvite ? 'register' : 'login'
+  )
 
   useEffect(() => {
-    if (bootstrapRequired) {
+    if (bootstrapRequired || isExplicitInvite) {
       setMode('register')
     }
-  }, [bootstrapRequired])
+  }, [bootstrapRequired, isExplicitInvite])
 
   if (allowReadOnlyBoard && boardRoute(searchParams).kind === 'read-only') {
     return <>{children}</>
@@ -62,7 +71,33 @@ export function AuthGate({ children, allowReadOnlyBoard = false }: AuthGateProps
             </div>
           </div>
 
-          <AuthForm mode={mode} onModeChange={setMode} idPrefix="gate" />
+          {!bootstrapRequired && invitedBoardId && (
+            <div className="mb-4 rounded-control border border-accent/40 bg-accent-soft/60 p-3 text-xs">
+              <p className="flex items-center gap-1.5 font-semibold text-fg">
+                <UserPlus aria-hidden className="size-3.5 shrink-0 text-accent" />
+                <span>{messages.auth.inviteBannerTitle}</span>
+              </p>
+              <p className="mt-1 text-muted">{messages.auth.inviteBannerSteps}</p>
+              {mode === 'login' && (
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  className="mt-1.5 h-auto px-0 text-xs"
+                  onClick={() => setMode('register')}
+                >
+                  {messages.auth.inviteCreateCta}
+                </Button>
+              )}
+            </div>
+          )}
+
+          <AuthForm
+            mode={mode}
+            onModeChange={setMode}
+            idPrefix="gate"
+            initialEmail={invitedEmail}
+          />
         </div>
       </div>
     )

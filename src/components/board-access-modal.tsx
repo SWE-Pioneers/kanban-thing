@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Globe, Link2, Lock, Shield, ShieldCheck, Trash2, UserPlus, Users } from 'lucide-react'
+import { Check, Copy, Globe, Link2, Lock, Mail, Shield, ShieldCheck, Trash2, UserPlus, Users } from 'lucide-react'
 import { Badge, Button, IconButton, Input, Modal, ModalFooter, Select } from '@/components/ui'
 import { useAuth } from '@/contexts/auth-context'
 import { useI18n } from '@/contexts/locale-context'
 import {
+  ApiError,
   addBoardMember,
   claimBoard,
   fetchBoardMembers,
@@ -13,6 +14,7 @@ import {
   updateBoardVisibility,
 } from '@/lib/api-client'
 import { boardPassword } from '@/lib/board-writes'
+import { getShareOrigin } from '@/lib/metadata'
 import {
   BOARD_ACTIONS,
   type BoardAction,
@@ -97,7 +99,7 @@ export function BoardAccessModal({
   onUpdated,
 }: BoardAccessModalProps) {
   const { user, openAuthModal } = useAuth()
-  const { messages } = useI18n()
+  const { messages, format } = useI18n()
   const [activeTab, setActiveTab] = useState<'members' | 'permissions'>('members')
   const [members, setMembers] = useState<BoardMember[]>([])
   const [loadingMembers, setLoadingMembers] = useState(false)
@@ -109,6 +111,8 @@ export function BoardAccessModal({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [pendingInviteEmail, setPendingInviteEmail] = useState<string | null>(null)
+  const [copiedInvite, setCopiedInvite] = useState(false)
 
   const isOwner = role === 'owner'
 
@@ -197,6 +201,8 @@ export function BoardAccessModal({
     setBusy(true)
     setError('')
     setNotice('')
+    setPendingInviteEmail(null)
+    setCopiedInvite(false)
     try {
       const res = await addBoardMember(boardId, trimmed, inviteRole)
       setMembers((prev) => {
@@ -206,7 +212,11 @@ export function BoardAccessModal({
       setInviteEmail('')
       setNotice(`Added ${res.member.email} as ${res.member.role}.`)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not add member.')
+      if (err instanceof ApiError && (err.code === 'user_not_found' || err.status === 404)) {
+        setPendingInviteEmail(trimmed)
+      } else {
+        setError(err instanceof Error ? err.message : 'Could not add member.')
+      }
     } finally {
       setBusy(false)
     }
@@ -455,6 +465,56 @@ export function BoardAccessModal({
                     {messages.access.inviteAction}
                   </Button>
                 </form>
+
+                {pendingInviteEmail && (() => {
+                  const inviteUrl = `${getShareOrigin()}/board?id=${encodeURIComponent(boardId)}&invite=1&email=${encodeURIComponent(pendingInviteEmail)}`
+                  const subject = encodeURIComponent(messages.access.inviteEmailSubject)
+                  const body = encodeURIComponent(
+                    format(messages.access.inviteEmailBody, { url: inviteUrl })
+                  )
+                  const mailtoHref = `mailto:${encodeURIComponent(pendingInviteEmail)}?subject=${subject}&body=${body}`
+                  return (
+                    <div className="mt-3 rounded-control border border-accent/40 bg-accent-soft/50 p-3 text-xs">
+                      <p className="font-semibold text-fg">
+                        {format(messages.access.inviteUnregisteredTitle, {
+                          email: pendingInviteEmail,
+                        })}
+                      </p>
+                      <p className="mt-1 text-muted">{messages.access.inviteUnregisteredDesc}</p>
+                      <p
+                        dir="ltr"
+                        className="mt-2 truncate rounded-tag border border-subtle bg-surface px-2 py-1 font-mono text-2xs text-fg"
+                      >
+                        {inviteUrl}
+                      </p>
+                      <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="primary"
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(inviteUrl)
+                              setCopiedInvite(true)
+                              setTimeout(() => setCopiedInvite(false), 2500)
+                            } catch {
+                              // Fallback ignored if clipboard blocked
+                            }
+                          }}
+                        >
+                          {copiedInvite ? <Check /> : <Copy />}
+                          {copiedInvite ? messages.common.copied : messages.access.copyInviteLink}
+                        </Button>
+                        <Button asChild size="sm" variant="secondary">
+                          <a href={mailtoHref}>
+                            <Mail />
+                            {messages.access.sendInviteEmail}
+                          </a>
+                        </Button>
+                      </div>
+                    </div>
+                  )
+                })()}
               </div>
 
               <div className="border-t border-subtle pt-4">

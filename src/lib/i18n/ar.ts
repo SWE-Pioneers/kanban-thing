@@ -34,6 +34,10 @@ export const ar: Messages = {
   },
   auth: {
     workspaceSubtitle: 'مساحة عمل خاصة بالفريق. سجّل الدخول أو أنشئ حساباً عبر التحقق بالهاتف.',
+    inviteBannerTitle: 'تمت دعوتك للانضمام إلى لوحة في WingKanban',
+    inviteBannerSteps:
+      'أنشئ حساباً إذا لم يكن لديك حساب بعد، ثم أكّد رمز OTP من المشرف لتنتقل مباشرة إلى اللوحة وتُدخل كلمة مرورها للانضمام.',
+    inviteCreateCta: 'مستخدم جديد؟ أنشئ حساباً',
     signIn: 'تسجيل الدخول',
     signingIn: 'جارٍ تسجيل الدخول…',
     createAccount: 'إنشاء حساب',
@@ -103,6 +107,7 @@ export const ar: Messages = {
     replyWithNote: 'الرد بملاحظة',
     clearNotification: 'مسح الإشعار',
     shareEditLink: 'نسخ رابط التعديل',
+    shareInviteLink: 'نسخ رابط الدعوة',
     shareViewLink: 'نسخ رابط المشاهدة فقط',
     revokeViewLink: 'إلغاء رابط المشاهدة',
     revokeTitle: 'إلغاء رابط المشاهدة فقط',
@@ -318,6 +323,14 @@ export const ar: Messages = {
     inviteRoleEditor: 'محرر',
     inviteRoleViewer: 'مشاهد',
     inviteAction: 'إضافة عضو',
+    inviteUnregisteredTitle: 'لا يوجد حساب مسجّل للبريد {email}',
+    inviteUnregisteredDesc:
+      'أرسل لهم رابط الدعوة هذا لإنشاء حساب وتأكيد رمز OTP من المشرف أولاً. بعد التأكيد سيعودون مباشرة لهذه اللوحة لإدخال كلمة المرور (بدون انضمام تلقائي).',
+    copyInviteLink: 'نسخ رابط الدعوة',
+    sendInviteEmail: 'إرسال عبر البريد',
+    inviteEmailSubject: 'دعوة للانضمام إلى لوحة WingKanban',
+    inviteEmailBody:
+      'تمت دعوتك للانضمام إلى لوحة على WingKanban.\n\n1. افتح هذا الرابط وأنشئ حسابك (إذا لم يكن لديك حساب بعد):\n{url}\n\n2. أكّد رمز التحقق (OTP) من المشرف.\n3. بعد التحقق ستنتقل تلقائياً إلى اللوحة لإدخال كلمة مرورها والانضمام.',
     removeMember: 'إزالة العضو',
     roleOwner: 'المالك',
     roleEditor: 'محرر',

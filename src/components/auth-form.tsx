@@ -21,6 +21,7 @@ interface AuthFormProps {
   onCancel?: () => void
   idPrefix?: string
   showFooterBorder?: boolean
+  initialEmail?: string
 }
 
 function formatExpiry(iso: string, locale: string): string {
@@ -39,18 +40,25 @@ export function AuthForm({
   onCancel,
   idPrefix = 'auth',
   showFooterBorder = false,
+  initialEmail = '',
 }: AuthFormProps) {
   const { bootstrapRequired, login, requestOtp, verifyOtp } = useAuth()
   const { messages, locale } = useI18n()
-  const [identifier, setIdentifier] = useState('')
+  const [identifier, setIdentifier] = useState(initialEmail)
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
-  const [email, setEmail] = useState('')
+  const [email, setEmail] = useState(initialEmail)
   const [password, setPassword] = useState('')
   const [otpCode, setOtpCode] = useState('')
   const [pendingOtp, setPendingOtp] = useState<PendingOtp | null>(null)
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+
+  useEffect(() => {
+    if (!initialEmail) return
+    setEmail((prev) => prev || initialEmail)
+    setIdentifier((prev) => prev || initialEmail)
+  }, [initialEmail])
 
   useEffect(() => {
     setError('')

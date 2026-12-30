@@ -35,7 +35,27 @@ describe('AuthGate', () => {
 
     expect(screen.queryByText('Private workspace content')).toBeNull()
     expect(screen.getByText('WingKanban')).toBeTruthy()
+    expect(screen.getByText('You were invited to a WingKanban board')).toBeTruthy()
     expect(screen.getByLabelText('Email or phone number')).toBeTruthy()
+  })
+
+  it('defaults to Create account and pre-fills email for explicit board invite links', () => {
+    render(
+      <MemoryRouter
+        initialEntries={[
+          '/board?id=11111111-1111-4111-8111-111111111111&invite=1&email=newmember%40wing.ly',
+        ]}
+      >
+        <AuthGate allowReadOnlyBoard>
+          <div>Private workspace content</div>
+        </AuthGate>
+      </MemoryRouter>
+    )
+
+    expect(screen.queryByText('Private workspace content')).toBeNull()
+    expect(screen.getByText('You were invited to a WingKanban board')).toBeTruthy()
+    const emailInput = screen.getByLabelText('Email') as HTMLInputElement
+    expect(emailInput.value).toBe('newmember@wing.ly')
   })
 
   it('allows read-only ?view=<token> board links without signing in', () => {

@@ -32,6 +32,10 @@ export const en = {
   },
   auth: {
     workspaceSubtitle: 'Private team workspace. Sign in or create an account with phone verification.',
+    inviteBannerTitle: 'You were invited to a WingKanban board',
+    inviteBannerSteps:
+      'Create an account if you do not have one yet, confirm the admin OTP code, then continue directly to the board to enter its password.',
+    inviteCreateCta: 'New here? Create an account',
     signIn: 'Sign in',
     signingIn: 'Signing in…',
     createAccount: 'Create account',
@@ -101,6 +105,7 @@ export const en = {
     replyWithNote: 'Reply with note',
     clearNotification: 'Clear notification',
     shareEditLink: 'Copy edit link',
+    shareInviteLink: 'Copy invite link',
     shareViewLink: 'Copy view-only link',
     revokeViewLink: 'Revoke view-only link',
     revokeTitle: 'Revoke view-only link',
@@ -316,6 +321,14 @@ export const en = {
     inviteRoleEditor: 'Editor',
     inviteRoleViewer: 'Viewer',
     inviteAction: 'Add member',
+    inviteUnregisteredTitle: 'No account found for {email}',
+    inviteUnregisteredDesc:
+      'Send them this invite link to create an account and confirm the admin OTP first. Once verified, they will return to this board to enter its password (no auto-join).',
+    copyInviteLink: 'Copy invite link',
+    sendInviteEmail: 'Send via email',
+    inviteEmailSubject: 'Invitation to join WingKanban board',
+    inviteEmailBody:
+      'You have been invited to a board on WingKanban.\n\n1. Open this link and create your account (if you do not have one yet):\n{url}\n\n2. Confirm your 6-digit OTP code from the workspace admin.\n3. After verification, you will return to the board to enter the board password and join.',
     removeMember: 'Remove member',
     roleOwner: 'Owner',
     roleEditor: 'Editor',
