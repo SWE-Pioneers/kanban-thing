@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { formatDistanceToNow } from 'date-fns'
 import { AtSign, Link2, Pencil, Plus, StickyNote, Trash2, User as UserIcon, X } from 'lucide-react'
-import ReactMarkdown from 'react-markdown'
+import { MarkdownContent } from '@/components/markdown-content'
 import { Badge, Button, IconButton, Input, Select, Skeleton, Textarea } from '@/components/ui'
 import { useAuth } from '@/contexts/auth-context'
 import { useI18n } from '@/contexts/locale-context'
@@ -471,7 +471,7 @@ export default function NotesView({
             </div>
             {previewBody ? (
               <div className="prose min-h-24 max-w-none rounded-control border border-subtle bg-surface px-2.5 py-2 text-sm">
-                <ReactMarkdown>{body}</ReactMarkdown>
+                <MarkdownContent>{body}</MarkdownContent>
               </div>
             ) : (
               <Textarea
@@ -632,7 +632,7 @@ export default function NotesView({
                 )}
 
                 <div className="prose mt-3 max-w-none flex-1 text-sm">
-                  <ReactMarkdown>{note.body}</ReactMarkdown>
+                  <MarkdownContent>{note.body}</MarkdownContent>
                 </div>
               </article>
             )

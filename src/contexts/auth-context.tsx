@@ -1,5 +1,7 @@
 import {
+  Suspense,
   createContext,
+  lazy,
   useCallback,
   useContext,
   useEffect,
@@ -16,12 +18,22 @@ import {
   authVerifyOtp,
   type RequestOtpResponse,
 } from '@/lib/api-client'
-import { AdminOtpModal } from '@/components/admin-otp-modal'
-import { AdminSettingsModal } from '@/components/admin-settings-modal'
-import { AuthModal } from '@/components/auth-modal'
-import { ProfileSettingsModal } from '@/components/profile-settings-modal'
 import { setPublicBaseUrl } from '@/lib/metadata'
+import { clearClientCache } from '@/lib/client-cache'
 import type { User } from '@/types'
+
+const AdminOtpModal = lazy(() =>
+  import('@/components/admin-otp-modal').then((m) => ({ default: m.AdminOtpModal }))
+)
+const AdminSettingsModal = lazy(() =>
+  import('@/components/admin-settings-modal').then((m) => ({ default: m.AdminSettingsModal }))
+)
+const AuthModal = lazy(() =>
+  import('@/components/auth-modal').then((m) => ({ default: m.AuthModal }))
+)
+const ProfileSettingsModal = lazy(() =>
+  import('@/components/profile-settings-modal').then((m) => ({ default: m.ProfileSettingsModal }))
+)
 
 export type AuthModalMode = 'login' | 'register'
 
@@ -133,6 +145,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     await authLogout()
+    clearClientCache()
     setUser(null)
     setAdminOtpModalOpen(false)
     setAdminSettingsModalOpen(false)
@@ -226,24 +239,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return (
     <AuthContext.Provider value={value}>
       {children}
-      <AuthModal
-        open={authModalOpen}
-        mode={authModalMode}
-        onModeChange={setAuthModalMode}
-        onClose={closeAuthModal}
-      />
-      {user && (
-        <ProfileSettingsModal
-          open={profileSettingsModalOpen}
-          onClose={closeProfileSettingsModal}
-        />
-      )}
-      {user?.role === 'admin' && (
-        <>
+      <Suspense fallback={null}>
+        {authModalOpen && (
+          <AuthModal
+            open={authModalOpen}
+            mode={authModalMode}
+            onModeChange={setAuthModalMode}
+            onClose={closeAuthModal}
+          />
+        )}
+        {user && profileSettingsModalOpen && (
+          <ProfileSettingsModal
+            open={profileSettingsModalOpen}
+            onClose={closeProfileSettingsModal}
+          />
+        )}
+        {user?.role === 'admin' && adminOtpModalOpen && (
           <AdminOtpModal open={adminOtpModalOpen} onClose={closeAdminOtpModal} />
+        )}
+        {user?.role === 'admin' && adminSettingsModalOpen && (
           <AdminSettingsModal open={adminSettingsModalOpen} onClose={closeAdminSettingsModal} />
-        </>
-      )}
+        )}
+      </Suspense>
     </AuthContext.Provider>
   )
 }

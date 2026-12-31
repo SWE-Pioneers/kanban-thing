@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { Suspense, lazy, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   BellOff,
@@ -25,29 +25,48 @@ import {
 } from 'lucide-react'
 import { Badge, Button, IconButton, Sheet } from '@/components/ui'
 import { AccountMenu } from '@/components/account-menu'
-import { BoardAccessModal } from '@/components/board-access-modal'
 import { BoardExpirationTimer } from '@/components/board-expiration-timer'
 import { BoardSwitcher } from '@/components/board-switcher'
 import { BrandLogo } from '@/components/brand-logo'
 import type { CardEditorData } from '@/components/card-editor'
-import { CreateModal } from '@/components/create-modal'
-import { HistoryDrawer } from '@/components/history-drawer'
 import { LanguageToggle } from '@/components/language-toggle'
 import ShareLink from '@/components/share-link'
-import { TerminalInterface } from '@/components/terminal-interface'
 import { BoardMenu } from '@/components/navbar/board-menu'
-import { BoardLifespanModal } from '@/components/navbar/board-lifespan-modal'
 import { NotificationsBell } from '@/components/navbar/notifications-bell'
 import type { NoteDraft } from '@/components/notes-view'
-import {
-  DeleteBoardModal,
-  DuplicateBoardModal,
-  RenameBoardModal,
-  SetPasswordModal,
-} from '@/components/navbar/board-modals'
-import { ThemePicker } from '@/components/theme-picker'
-import { exportBoardAsCsv, exportBoardAsJson } from '@/components/navbar/board-export'
-import { runBoardCommand } from '@/components/navbar/board-commands'
+
+const BoardAccessModal = lazy(() =>
+  import('@/components/board-access-modal').then((m) => ({ default: m.BoardAccessModal }))
+)
+const CreateModal = lazy(() =>
+  import('@/components/create-modal').then((m) => ({ default: m.CreateModal }))
+)
+const HistoryDrawer = lazy(() =>
+  import('@/components/history-drawer').then((m) => ({ default: m.HistoryDrawer }))
+)
+const TerminalInterface = lazy(() =>
+  import('@/components/terminal-interface').then((m) => ({ default: m.TerminalInterface }))
+)
+const BoardLifespanModal = lazy(() =>
+  import('@/components/navbar/board-lifespan-modal').then((m) => ({
+    default: m.BoardLifespanModal,
+  }))
+)
+const DeleteBoardModal = lazy(() =>
+  import('@/components/navbar/board-modals').then((m) => ({ default: m.DeleteBoardModal }))
+)
+const DuplicateBoardModal = lazy(() =>
+  import('@/components/navbar/board-modals').then((m) => ({ default: m.DuplicateBoardModal }))
+)
+const RenameBoardModal = lazy(() =>
+  import('@/components/navbar/board-modals').then((m) => ({ default: m.RenameBoardModal }))
+)
+const SetPasswordModal = lazy(() =>
+  import('@/components/navbar/board-modals').then((m) => ({ default: m.SetPasswordModal }))
+)
+const ThemePicker = lazy(() =>
+  import('@/components/theme-picker').then((m) => ({ default: m.ThemePicker }))
+)
 import { useAuth } from '@/contexts/auth-context'
 import { useI18n } from '@/contexts/locale-context'
 import { useHoursLeft } from '@/hooks/use-board-expiration'
@@ -251,12 +270,16 @@ export default function Navbar({
     setColumns?.((prev) => [...prev, created])
   }
 
-  const exportBoard = (download: (boardId: string) => Promise<void>) => {
+  const exportBoard = (format: 'json' | 'csv') => {
     if (!boardId) return
-    download(boardId).catch((error) => {
-      console.error('Board export failed:', error)
-      onError?.('Could not export this board.')
-    })
+    import('@/components/navbar/board-export')
+      .then(({ exportBoardAsCsv, exportBoardAsJson }) =>
+        format === 'json' ? exportBoardAsJson(boardId) : exportBoardAsCsv(boardId)
+      )
+      .catch((error) => {
+        console.error('Board export failed:', error)
+        onError?.('Could not export this board.')
+      })
   }
 
   const closeModal = () => setOpenModal(null)
@@ -402,8 +425,8 @@ export default function Navbar({
                     onLock={onLock}
                     canLock={canLock}
                     onLifespan={() => setOpenModal('lifespan')}
-                    onExportJson={() => exportBoard(exportBoardAsJson)}
-                    onExportCsv={() => exportBoard(exportBoardAsCsv)}
+                    onExportJson={() => exportBoard('json')}
+                    onExportCsv={() => exportBoard('csv')}
                     onDelete={() => setOpenModal('delete')}
                   />
                 )}
@@ -573,7 +596,7 @@ export default function Navbar({
                     className={mobileRowClass}
                     onClick={() => {
                       setMobileMenuOpen(false)
-                      exportBoard(exportBoardAsJson)
+                      exportBoard('json')
                     }}
                   >
                     <Download />
@@ -584,7 +607,7 @@ export default function Navbar({
                     className={mobileRowClass}
                     onClick={() => {
                       setMobileMenuOpen(false)
-                      exportBoard(exportBoardAsCsv)
+                      exportBoard('csv')
                     }}
                   >
                     <Download />
@@ -691,98 +714,111 @@ export default function Navbar({
         >
           <TriangleAlert aria-hidden className="size-4 shrink-0 text-danger" />
           <p className="min-w-0 flex-1 text-sm text-danger">{expiryWarningText(hoursLeft)}</p>
-          <Button size="sm" onClick={() => exportBoard(exportBoardAsJson)}>
+          <Button size="sm" onClick={() => exportBoard('json')}>
             {messages.board.exportJson}
           </Button>
         </div>
       )}
 
-      <ThemePicker open={openModal === 'appearance'} onClose={closeModal} />
+      <Suspense fallback={null}>
+        {openModal === 'appearance' && <ThemePicker open onClose={closeModal} />}
 
-      {boardId && !readOnly && (
-        <>
-          <HistoryDrawer open={openModal === 'history'} onClose={closeModal} boardId={boardId} />
+        {boardId && !readOnly && (
+          <>
+            {openModal === 'history' && (
+              <HistoryDrawer open onClose={closeModal} boardId={boardId} />
+            )}
 
-          <BoardAccessModal
-            open={openModal === 'access'}
-            onClose={closeModal}
-            boardId={boardId}
-            ownerId={ownerId}
-            visibility={visibility}
-            role={role}
-            onUpdated={onAccessUpdated}
-          />
-
-          {canEdit && (
-            <>
-              <CreateModal
-                isOpen={openModal === 'create'}
-                onClose={closeModal}
-                columns={columns}
-                teamMembers={teamMembers}
-                onCreateCard={handleCreateCard}
-                onCreateColumn={handleCreateColumn}
-                onCreateCards={handleCreateCards}
-              />
-
-              <TerminalInterface
-                isOpen={openModal === 'terminal'}
-                onClose={closeModal}
-                onCommand={(command) =>
-                  runBoardCommand(command, {
-                    boardId,
-                    columns,
-                    cards,
-                    backlogColumnId,
-                    setBoardCards,
-                    setBacklogCards,
-                  })
-                }
-                availableCards={cardTitles}
-                availableColumns={columns}
-              />
-
-              <RenameBoardModal
-                open={openModal === 'rename'}
+            {openModal === 'access' && (
+              <BoardAccessModal
+                open
                 onClose={closeModal}
                 boardId={boardId}
-                boardName={boardName}
-                onRenamed={onRenamed}
+                ownerId={ownerId}
+                visibility={visibility}
+                role={role}
+                onUpdated={onAccessUpdated}
               />
+            )}
 
-              <DuplicateBoardModal
-                open={openModal === 'duplicate'}
-                onClose={closeModal}
-                boardId={boardId}
-                boardName={boardName}
-              />
+            {canEdit && (
+              <>
+                {openModal === 'create' && (
+                  <CreateModal
+                    isOpen
+                    onClose={closeModal}
+                    columns={columns}
+                    teamMembers={teamMembers}
+                    onCreateCard={handleCreateCard}
+                    onCreateColumn={handleCreateColumn}
+                    onCreateCards={handleCreateCards}
+                  />
+                )}
 
-              {canManage && (
-                <>
-                  <SetPasswordModal
-                    open={openModal === 'password'}
+                {openModal === 'terminal' && (
+                  <TerminalInterface
+                    isOpen
+                    onClose={closeModal}
+                    onCommand={async (command) => {
+                      const { runBoardCommand } = await import('@/components/navbar/board-commands')
+                      return runBoardCommand(command, {
+                        boardId,
+                        columns,
+                        cards,
+                        backlogColumnId,
+                        setBoardCards,
+                        setBacklogCards,
+                      })
+                    }}
+                    availableCards={cardTitles}
+                    availableColumns={columns}
+                  />
+                )}
+
+                {openModal === 'rename' && (
+                  <RenameBoardModal
+                    open
                     onClose={closeModal}
                     boardId={boardId}
-                    onPasswordChanged={onPasswordChanged}
+                    boardName={boardName}
+                    onRenamed={onRenamed}
                   />
+                )}
 
-                  <DeleteBoardModal
-                    open={openModal === 'delete'}
+                {openModal === 'duplicate' && (
+                  <DuplicateBoardModal
+                    open
                     onClose={closeModal}
                     boardId={boardId}
+                    boardName={boardName}
                   />
-                </>
-              )}
-            </>
-          )}
+                )}
 
-          <BoardLifespanModal
-            open={openModal === 'lifespan'}
-            onClose={closeModal}
-            expiresAt={expiresAt}
-          />
-        </>
-      )}
+                {canManage && (
+                  <>
+                    {openModal === 'password' && (
+                      <SetPasswordModal
+                        open
+                        onClose={closeModal}
+                        boardId={boardId}
+                        onPasswordChanged={onPasswordChanged}
+                      />
+                    )}
+
+                    {openModal === 'delete' && (
+                      <DeleteBoardModal open onClose={closeModal} boardId={boardId} />
+                    )}
+                  </>
+                )}
+              </>
+            )}
+
+            {openModal === 'lifespan' && (
+              <BoardLifespanModal open onClose={closeModal} expiresAt={expiresAt} />
+            )}
+          </>
+        )}
+      </Suspense>
     </>
   )
 }

@@ -1,5 +1,8 @@
 import { z } from 'zod'
+import { BOARD_ACTIONS, type BoardAction } from './board-actions'
 import { normalizeCardLinkUrl } from './links'
+
+export { BOARD_ACTIONS, type BoardAction }
 
 // ---------------------------------------------------------------------------
 // Domain Types (Single Source of Truth across Client, Worker, and Node VPS)
@@ -8,25 +11,6 @@ import { normalizeCardLinkUrl } from './links'
 export type BoardVisibility = 'private' | 'link' | 'public'
 export type BoardRole = 'owner' | 'editor' | 'viewer'
 export type UserRole = 'user' | 'admin'
-
-export const BOARD_ACTIONS = [
-  'board:read',
-  'board:manage',
-  'board:brief_edit',
-  'column:create',
-  'column:edit',
-  'column:delete',
-  'card:create',
-  'card:edit',
-  'card:move',
-  'card:delete',
-  'note:create',
-  'note:edit',
-  'note:delete',
-  'share:manage',
-] as const
-
-export type BoardAction = (typeof BOARD_ACTIONS)[number]
 
 export interface RoleActionPolicy {
   role: Exclude<BoardRole, 'owner'>

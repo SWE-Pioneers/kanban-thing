@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { format } from 'date-fns'
 import { Check, Copy, ExternalLink, Link2, Mail, Pencil, Phone, Trash2, User, Users } from 'lucide-react'
-import ReactMarkdown from 'react-markdown'
+import { MarkdownContent } from '@/components/markdown-content'
 import { Badge, Button, Modal, ModalFooter, Select } from '@/components/ui'
 import { LinkCopyButton } from '@/components/link-copy-button'
 import { useI18n } from '@/contexts/locale-context'
@@ -289,7 +289,7 @@ export default function CardDetail({
 
         {prose ? (
           <div dir="auto" className="prose max-w-none text-sm">
-            <ReactMarkdown>{prose}</ReactMarkdown>
+            <MarkdownContent>{prose}</MarkdownContent>
           </div>
         ) : (
           checklist.length === 0 && (

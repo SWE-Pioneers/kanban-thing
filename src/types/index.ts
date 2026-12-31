@@ -1,4 +1,5 @@
-export { BOARD_ACTIONS } from '@shared/contracts'
+export { BOARD_ACTIONS } from '@shared/board-actions'
+export type { BoardAction } from '@shared/board-actions'
 
 export type {
   AdminBoardItem,
@@ -6,7 +7,6 @@ export type {
   AdminUsageSnapshot,
   AdminUserItem,
   Board,
-  BoardAction,
   BoardBriefResult,
   BoardDuplicateResult,
   BoardEvent,

@@ -14,7 +14,7 @@ import {
   Plus,
   X,
 } from 'lucide-react'
-import ReactMarkdown from 'react-markdown'
+import { MarkdownContent } from '@/components/markdown-content'
 import { Badge, Button, IconButton, Input, Modal, ModalFooter, Textarea } from '@/components/ui'
 import { LinkCopyButton } from '@/components/link-copy-button'
 import { useI18n } from '@/contexts/locale-context'
@@ -350,7 +350,7 @@ export default function BoardBrief({
                   dir="auto"
                   className="prose max-h-40 max-w-none overflow-y-auto break-words text-sm scrollbar-thin"
                 >
-                  <ReactMarkdown components={{ h1: 'h3' }}>{brief}</ReactMarkdown>
+                  <MarkdownContent components={{ h1: 'h3' }}>{brief}</MarkdownContent>
                 </div>
               )}
 
@@ -513,7 +513,7 @@ export default function BoardBrief({
             </div>
             {isPreview ? (
               <div className="prose min-h-24 max-w-none rounded-control border border-subtle bg-surface px-2.5 py-2 text-sm">
-                <ReactMarkdown components={{ h1: 'h3' }}>{draft}</ReactMarkdown>
+                <MarkdownContent components={{ h1: 'h3' }}>{draft}</MarkdownContent>
               </div>
             ) : (
               <Textarea

@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { Ban, Image as ImageIcon, Link2, Mail, Phone, Plus, Tag, Users, X } from 'lucide-react'
-import ReactMarkdown from 'react-markdown'
+import { MarkdownContent } from '@/components/markdown-content'
 import { Badge, Button, IconButton, Input, Modal, ModalFooter, Select, Textarea } from '@/components/ui'
 import { LinkCopyButton } from '@/components/link-copy-button'
 import DueDatePicker from '@/components/due-date-picker'
@@ -320,7 +320,7 @@ export default function CardEditor({
                 dir="auto"
                 className="prose min-h-24 max-w-none rounded-control border border-subtle bg-surface px-2.5 py-2 text-sm"
               >
-                <ReactMarkdown>{description}</ReactMarkdown>
+                <MarkdownContent>{description}</MarkdownContent>
               </div>
             ) : (
               <Textarea
