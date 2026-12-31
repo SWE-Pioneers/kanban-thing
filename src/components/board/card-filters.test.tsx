@@ -78,4 +78,30 @@ describe('CardFilters', () => {
     expect(screen.getByRole('textbox', { name: 'Search cards' })).toBeTruthy()
     expect(window.localStorage.getItem('wingkanban.filters.collapsed')).toBeNull()
   })
+
+  it('defaults to collapsed on mobile viewports when no preference is stored', () => {
+    window.localStorage.clear()
+    const originalWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 375 })
+    try {
+      render(
+        <CardFilters
+          columns={columns}
+          colors={[]}
+          filters={DEFAULT_CARD_FILTERS}
+          totalCount={3}
+          visibleCount={3}
+          onChange={vi.fn()}
+        />
+      )
+
+      expect(screen.queryByRole('textbox', { name: 'Search cards' })).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Expand search and filters' }))
+      expect(screen.getByRole('textbox', { name: 'Search cards' })).toBeTruthy()
+      expect(window.localStorage.getItem('wingkanban.filters.collapsed')).toBe('0')
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
+      window.localStorage.clear()
+    }
+  })
 })

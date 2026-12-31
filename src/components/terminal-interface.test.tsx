@@ -19,6 +19,8 @@ describe('TerminalInterface', () => {
     )
 
     const input = screen.getByRole('textbox', { name: 'Terminal command' })
+    expect(input.getAttribute('placeholder')).toBe('Type a command or help')
+    expect(input.getAttribute('dir')).toBe('ltr')
     fireEvent.change(input, { target: { value: 'help' } })
     fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' })
 

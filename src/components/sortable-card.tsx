@@ -91,16 +91,21 @@ function CardFace({
         {dragHandle}
         <p
           data-card-title
+          dir="auto"
           className={cn(
             'min-w-0 flex-1 line-clamp-2 text-sm text-fg',
             !card.description && 'font-medium'
           )}
         >
-          {card.title}
+          <bdi dir="auto">{card.title}</bdi>
         </p>
         {menu}
       </div>
-      {card.description && <p className="mt-1 line-clamp-2 text-xs text-muted">{card.description}</p>}
+      {card.description && (
+        <p dir="auto" className="mt-1 line-clamp-2 text-xs text-muted">
+          <bdi dir="auto">{card.description}</bdi>
+        </p>
+      )}
       {cardTags.length > 0 && (
         <div className="mt-1.5 flex flex-wrap items-center gap-1">
           {cardTags.map((tag) => (
@@ -177,9 +182,14 @@ function CardFace({
         {creatorName && (
           <span
             title={format(messages.board.createdBy, { name: creatorName })}
-            className="max-w-[9rem] truncate text-2xs text-subtle"
+            className="inline-flex max-w-[9rem] items-center gap-1 text-2xs text-subtle"
           >
-            {format(messages.board.byCreator, { name: creatorName })}
+            <span className="shrink-0">
+              {messages.board.byCreator.replace('{name}', '').trim()}
+            </span>
+            <bdi dir="auto" className="min-w-0 truncate">
+              {creatorName}
+            </bdi>
           </span>
         )}
         {assignees.length > 0 && (
@@ -286,7 +296,7 @@ export function SortableCard({
             className="hidden sm:inline-flex -me-1 opacity-0 transition-opacity duration-fast ease-out group-hover:opacity-100 focus-visible:opacity-100"
           />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
+        <DropdownMenuContent align="end" collisionPadding={8}>
           {canEdit && (
             <DropdownMenuItem onSelect={() => onEditCard(card)}>
               <Pencil />

@@ -59,4 +59,28 @@ describe('BoardBrief', () => {
     expect(document.activeElement).toBe(textarea)
     expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy()
   })
+
+  it('defaults to collapsed on mobile viewports when no preference is stored', async () => {
+    fetchBoardInfo.mockResolvedValue({
+      status: 'ok',
+      brief: 'Mobile brief body content',
+      cover_image: null,
+      links: [],
+      related_boards: [],
+    })
+    const originalWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 375 })
+    try {
+      render(<BoardBrief boardId="board-mobile" />)
+
+      await waitFor(() => expect(screen.getByRole('region', { name: 'Board brief' })).toBeTruthy())
+      expect(screen.queryByText('Mobile brief body content')).toBeNull()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Board brief' }))
+      expect(screen.getByText('Mobile brief body content')).toBeTruthy()
+      expect(localStorage.getItem('kanbanthing.brief.collapsed.board-mobile')).toBe('0')
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
+    }
+  })
 })

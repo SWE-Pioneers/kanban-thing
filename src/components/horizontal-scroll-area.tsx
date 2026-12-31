@@ -37,7 +37,7 @@ export function HorizontalScrollArea({
   className,
   viewportClassName,
 }: HorizontalScrollAreaProps) {
-  const { isRtl } = useI18n()
+  const { isRtl, messages } = useI18n()
   const viewportRef = useRef<HTMLDivElement>(null)
   const [scrollState, setScrollState] = useState<HorizontalScrollState>({
     canScrollLeft: false,
@@ -92,7 +92,7 @@ export function HorizontalScrollArea({
         aria-describedby={hintId}
         tabIndex={0}
         className={cn(
-          'h-full min-w-0 overflow-x-auto overscroll-x-contain scrollbar-thin',
+          'h-full min-w-0 snap-x snap-proximity overflow-x-auto overscroll-x-contain scrollbar-thin sm:snap-none',
           viewportClassName
         )}
       >
@@ -115,14 +115,14 @@ export function HorizontalScrollArea({
         <div
           role="group"
           aria-label="Horizontal board navigation"
-          className="pointer-events-none absolute inset-x-3 bottom-3 z-10 flex items-end justify-between"
+          className="pointer-events-none absolute inset-x-2 bottom-2 z-10 flex items-end justify-between sm:inset-x-3 sm:bottom-3"
         >
           {canScrollLeft ? (
             <IconButton
-              label="Scroll board left"
+              label={messages.board.scrollLeft}
               size="sm"
               variant="secondary"
-              className="pointer-events-auto border border-subtle bg-surface-raised shadow-popover"
+              className="pointer-events-auto border border-subtle bg-surface-raised/95 shadow-popover"
               icon={<ArrowLeft className="rtl:rotate-180" />}
               onClick={() => scrollBy(-1)}
             />
@@ -131,10 +131,12 @@ export function HorizontalScrollArea({
           )}
 
           {canScrollRight ? (
-            <div className="pointer-events-auto flex items-center gap-1 rounded-control border border-subtle bg-surface-raised p-1 shadow-popover">
-              <span className="hidden px-1 text-xs text-muted max-sm:inline">More columns</span>
+            <div className="pointer-events-auto flex items-center gap-1 rounded-control border border-subtle bg-surface-raised/95 p-0.5 shadow-popover sm:p-1">
+              <span className="hidden px-1.5 text-2xs font-medium text-muted max-sm:inline">
+                {messages.board.moreColumns}
+              </span>
               <IconButton
-                label="Scroll board right"
+                label={messages.board.scrollRight}
                 size="sm"
                 variant="secondary"
                 icon={<ArrowRight className="rtl:rotate-180" />}

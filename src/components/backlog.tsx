@@ -26,7 +26,7 @@ export default function Backlog({ columnId, cards, emptyLabel, canAddCard, onAdd
       aria-label={messages.board.backlog}
       data-column
       data-column-id={columnId}
-      className="flex min-w-0 w-column shrink-0 flex-col rounded-panel border border-subtle bg-surface"
+      className="flex min-w-0 w-[84vw] max-w-[18.5rem] shrink-0 snap-start flex-col rounded-panel border border-subtle bg-surface sm:w-column sm:max-w-none"
     >
       <header data-column-head className="flex items-center gap-2 px-2 py-2">
         <h2

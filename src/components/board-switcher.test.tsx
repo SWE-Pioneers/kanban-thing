@@ -60,6 +60,8 @@ describe('BoardSwitcher', () => {
     )
 
     expect(screen.getByText('Current Board')).toBeTruthy()
+    expect(screen.getByText('Current Board').tagName.toLowerCase()).toBe('bdi')
+    expect(screen.getByText('Current Board').getAttribute('dir')).toBe('auto')
     await waitFor(() => {
       const dot = screen.getByTestId('board-switcher-unread-dot')
       expect(dot.className).toContain('bg-red-500')

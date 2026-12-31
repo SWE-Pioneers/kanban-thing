@@ -9,6 +9,9 @@ describe('ViewSwitcher', () => {
     const onViewChange = vi.fn()
     render(<ViewSwitcher currentView="kanban" onViewChange={onViewChange} boardId="board-1" />)
 
+    const tablist = screen.getByRole('tablist')
+    expect(tablist.className).toContain('overflow-x-auto')
+
     const tabs = screen.getAllByRole('tab')
     expect(tabs.map((tab) => tab.textContent?.trim())).toEqual([
       'Board',
@@ -17,6 +20,10 @@ describe('ViewSwitcher', () => {
       'Pulse',
       'Notes',
     ])
+    for (const tab of tabs) {
+      expect(tab.className).toContain('shrink-0')
+      expect(tab.className).toContain('whitespace-nowrap')
+    }
 
     const notesTab = screen.getByRole('tab', { name: 'Notes' })
     expect(notesTab.getAttribute('aria-selected')).toBe('false')

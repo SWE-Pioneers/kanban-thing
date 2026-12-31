@@ -21,7 +21,11 @@ const COLLAPSED_STORAGE_KEY = 'wingkanban.filters.collapsed'
 
 function readCollapsed(): boolean {
   try {
-    return typeof window !== 'undefined' && window.localStorage.getItem(COLLAPSED_STORAGE_KEY) === '1'
+    if (typeof window === 'undefined') return false
+    const saved = window.localStorage.getItem(COLLAPSED_STORAGE_KEY)
+    if (saved === '1') return true
+    if (saved === '0') return false
+    return window.innerWidth < 640
   } catch {
     return false
   }
@@ -60,8 +64,13 @@ export default function CardFilters({
     const next = !isCollapsed
     setIsCollapsed(next)
     try {
-      if (next) window.localStorage.setItem(COLLAPSED_STORAGE_KEY, '1')
-      else window.localStorage.removeItem(COLLAPSED_STORAGE_KEY)
+      if (next) {
+        window.localStorage.setItem(COLLAPSED_STORAGE_KEY, '1')
+      } else if (typeof window !== 'undefined' && window.innerWidth < 640) {
+        window.localStorage.setItem(COLLAPSED_STORAGE_KEY, '0')
+      } else {
+        window.localStorage.removeItem(COLLAPSED_STORAGE_KEY)
+      }
     } catch {
       // Ignore storage errors in restricted browsing modes
     }
@@ -105,10 +114,11 @@ export default function CardFilters({
       aria-label={isAr ? 'البحث وتصفية البطاقات' : 'Card search and filters'}
       className="mx-3 mb-2 rounded-panel border border-subtle bg-surface"
     >
-      <div className="flex flex-wrap items-center gap-1.5 px-2 py-1.5">
+      <div className="flex flex-nowrap items-center gap-1.5 px-2 py-1">
         <IconButton
           label={toggleLabel}
           size="sm"
+          className="shrink-0"
           aria-expanded={!isCollapsed}
           icon={isCollapsed ? <ChevronRight className="rtl:rotate-180" /> : <ChevronDown />}
           onClick={toggleCollapsed}
@@ -116,19 +126,30 @@ export default function CardFilters({
         <button
           type="button"
           onClick={toggleCollapsed}
-          className="focus-ring inline-flex items-center gap-1.5 rounded-control px-1 py-0.5 text-xs font-medium text-muted hover:text-fg"
+          className="focus-ring inline-flex min-w-0 items-center gap-1.5 rounded-control px-1 py-0.5 text-xs font-medium text-muted hover:text-fg"
         >
-          <Search aria-hidden className="size-3.5 text-subtle" />
-          <span>{isAr ? 'ابحث في البطاقات' : 'Search cards'}</span>
+          <Search aria-hidden className="size-3.5 shrink-0 text-subtle" />
+          <span className="truncate">{isAr ? 'ابحث في البطاقات' : 'Search cards'}</span>
         </button>
 
         {active && (
-          <Badge variant="accent" className="text-2xs">
+          <Badge variant="accent" className="shrink-0 text-2xs">
             {isAr ? 'نشط' : 'Active'}
           </Badge>
         )}
 
-        <p role="status" aria-live="polite" className="ms-auto text-2xs text-subtle">
+        <span
+          aria-hidden="true"
+          className="ms-auto shrink-0 rounded-tag border border-subtle bg-surface-raised px-1.5 py-0.5 font-mono text-2xs tabular-nums text-subtle sm:hidden"
+        >
+          {active ? `${visibleCount}/${totalCount}` : totalCount}
+        </span>
+
+        <p
+          role="status"
+          aria-live="polite"
+          className="sr-only sm:not-sr-only sm:ms-auto sm:truncate sm:text-2xs sm:text-subtle"
+        >
           {resultText}
         </p>
 
@@ -137,7 +158,7 @@ export default function CardFilters({
             variant="ghost"
             size="sm"
             onClick={() => onChange(DEFAULT_CARD_FILTERS)}
-            className="h-6 px-2 text-2xs"
+            className="h-6 shrink-0 px-2 text-2xs"
           >
             <X aria-hidden className="size-3" />
             {messages.views.filterClear}
@@ -147,8 +168,8 @@ export default function CardFilters({
 
       {!isCollapsed && (
         <div className="border-t border-subtle px-2.5 pb-2 pt-2">
-          <div className="flex flex-wrap items-end gap-2">
-            <div className="min-w-[14rem] flex-[2]">
+          <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:items-end">
+            <div className="min-w-0 w-full sm:min-w-[14rem] sm:flex-[2]">
               <label htmlFor="card-search" className="mb-1 block text-2xs font-medium text-muted">
                 {isAr ? 'ابحث في البطاقات' : 'Search cards'}
               </label>
@@ -162,13 +183,13 @@ export default function CardFilters({
                   value={filters.search}
                   onChange={(event) => setFilter('search', event.target.value)}
                   placeholder={messages.views.filterSearchPlaceholder}
-                  className="ps-8"
+                  className="ps-8 text-[16px] sm:text-sm"
                   aria-describedby="card-filter-help"
                 />
               </div>
             </div>
 
-            <div className="min-w-[9rem] flex-1">
+            <div className="min-w-0 sm:min-w-[9rem] sm:flex-1">
               <label
                 htmlFor="card-filter-column"
                 className="mb-1 block text-2xs font-medium text-muted"
@@ -179,6 +200,7 @@ export default function CardFilters({
                 id="card-filter-column"
                 value={filters.columnId}
                 onChange={(event) => setFilter('columnId', event.target.value)}
+                className="text-[16px] sm:text-sm"
                 aria-describedby="card-filter-help"
               >
                 <option value={ALL_COLUMNS}>{isAr ? 'كل الأعمدة' : 'All columns'}</option>
@@ -190,7 +212,7 @@ export default function CardFilters({
               </Select>
             </div>
 
-            <div className="min-w-[9rem] flex-1">
+            <div className="min-w-0 sm:min-w-[9rem] sm:flex-1">
               <label htmlFor="card-filter-due" className="mb-1 block text-2xs font-medium text-muted">
                 {messages.board.dueDate}
               </label>
@@ -198,6 +220,7 @@ export default function CardFilters({
                 id="card-filter-due"
                 value={filters.due}
                 onChange={(event) => setFilter('due', event.target.value as CardDueFilter)}
+                className="text-[16px] sm:text-sm"
                 aria-describedby="card-filter-help"
               >
                 <option value="all">{messages.views.filterAllDue}</option>
@@ -207,7 +230,7 @@ export default function CardFilters({
               </Select>
             </div>
 
-            <div className="min-w-[9rem] flex-1">
+            <div className="min-w-0 sm:min-w-[9rem] sm:flex-1">
               <label
                 htmlFor="card-filter-color"
                 className="mb-1 block text-2xs font-medium text-muted"
@@ -218,6 +241,7 @@ export default function CardFilters({
                 id="card-filter-color"
                 value={filters.color}
                 onChange={(event) => setFilter('color', event.target.value)}
+                className="text-[16px] sm:text-sm"
                 aria-describedby="card-filter-help"
               >
                 <option value={ANY_COLOR}>{messages.views.filterAllColours}</option>
@@ -231,7 +255,7 @@ export default function CardFilters({
             </div>
 
             {tags.length > 0 && (
-              <div className="min-w-[9rem] flex-1">
+              <div className="min-w-0 sm:min-w-[9rem] sm:flex-1">
                 <label
                   htmlFor="card-filter-tag"
                   className="mb-1 block text-2xs font-medium text-muted"
@@ -242,6 +266,7 @@ export default function CardFilters({
                   id="card-filter-tag"
                   value={filters.tagId ?? ANY_TAG}
                   onChange={(event) => setFilter('tagId', event.target.value)}
+                  className="text-[16px] sm:text-sm"
                   aria-describedby="card-filter-help"
                 >
                   <option value={ANY_TAG}>{messages.views.filterAllLabels}</option>

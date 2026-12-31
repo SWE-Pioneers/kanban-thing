@@ -181,7 +181,7 @@ export function TerminalInterface({
             </p>
           ))}
           {lines.length === 0 && (
-            <p className="text-xs text-subtle" dir={isAr ? 'rtl' : 'ltr'}>
+            <p className="text-start text-xs text-subtle" dir={isAr ? 'rtl' : 'ltr'}>
               {isAr ? 'اكتب help لعرض الأوامر المتاحة.' : 'Type help to list the available commands.'}
             </p>
           )}
@@ -195,22 +195,23 @@ export function TerminalInterface({
           <span aria-hidden className="text-xs text-accent">
             ❯
           </span>
-          <div className="relative flex-1">
+          <div className="relative min-w-0 flex-1">
             <Input
               ref={inputRef}
               value={input}
               onChange={handleInputChange}
               onKeyDown={handleKeyDown}
+              dir="ltr"
               aria-label={isAr ? 'أمر الطرفية' : 'Terminal command'}
-              placeholder="Type a command or help"
+              placeholder={messages.board.terminalPlaceholder}
               autoComplete="off"
               spellCheck={false}
-              className="h-6 border-transparent bg-transparent px-0 font-mono text-xs"
+              className="h-8 border-transparent bg-transparent px-0 font-mono text-[16px] sm:h-6 sm:text-xs"
             />
             {suggestion && (
               <span
                 aria-hidden
-                className="pointer-events-none absolute inset-y-0 left-0 flex items-center font-mono text-xs"
+                className="pointer-events-none absolute inset-y-0 left-0 flex items-center font-mono text-[16px] sm:text-xs"
               >
                 <span className="invisible whitespace-pre">{input}</span>
                 <span className="whitespace-pre text-subtle">{suggestion}</span>

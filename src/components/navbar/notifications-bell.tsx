@@ -77,11 +77,17 @@ function NotificationRow({
         )}
       />
       <div className="min-w-0 flex-1">
-        <p className={cn('text-xs leading-snug', isUnread ? 'font-medium text-fg' : 'text-muted')}>
-          {notif.message}
+        <p
+          dir="auto"
+          className={cn(
+            'break-words text-xs leading-snug',
+            isUnread ? 'font-medium text-fg' : 'text-muted'
+          )}
+        >
+          <bdi dir="auto">{notif.message}</bdi>
         </p>
         <p className="mt-0.5 text-2xs text-subtle">
-          {notif.actor_name} · {formatNotifTime(notif.created_at, dateLocale)}
+          <bdi dir="auto">{notif.actor_name}</bdi> · {formatNotifTime(notif.created_at, dateLocale)}
         </p>
       </div>
 
@@ -96,7 +102,7 @@ function NotificationRow({
               className="hidden sm:inline-flex"
             />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
+          <DropdownMenuContent align="end" collisionPadding={8}>
             {canReplyWithNote && onReply && (
               <DropdownMenuItem onSelect={onReply}>
                 <MessageSquareReply />
@@ -267,7 +273,7 @@ export function NotificationsBell({
         <div
           role="dialog"
           aria-label={messages.navbar.notifications}
-          className="absolute end-0 top-full z-50 mt-1.5 w-80 overflow-hidden rounded-panel border border-subtle bg-surface-raised shadow-popover"
+          className="fixed inset-x-3 top-16 z-50 max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-panel border border-subtle bg-surface-raised shadow-popover sm:absolute sm:inset-x-auto sm:end-0 sm:top-full sm:mt-1.5 sm:w-80"
         >
           <div className="flex items-center justify-between border-b border-subtle px-3 py-2">
             <div className="flex items-center gap-1.5">

@@ -40,6 +40,17 @@ const BRIEF_MAX_LENGTH = 4000
 
 const collapsedKey = (boardId: string) => `kanbanthing.brief.collapsed.${boardId}`
 
+function readBriefCollapsed(boardId: string): boolean {
+  try {
+    const saved = localStorage.getItem(collapsedKey(boardId))
+    if (saved === '1') return true
+    if (saved === '0') return false
+    return typeof window !== 'undefined' && window.innerWidth < 640
+  } catch {
+    return false
+  }
+}
+
 interface AggregatedLink {
   key: string
   label: string
@@ -65,7 +76,7 @@ export default function BoardBrief({
   const [boardLinks, setBoardLinks] = useState<CardLink[]>([])
   const [relatedBoards, setRelatedBoards] = useState<RelatedBoardRef[]>([])
   const [isLoading, setIsLoading] = useState(true)
-  const [isCollapsed, setIsCollapsed] = useState(false)
+  const [isCollapsed, setIsCollapsed] = useState(() => readBriefCollapsed(boardId))
   const [showAllLinks, setShowAllLinks] = useState(false)
   const [isEditorOpen, setIsEditorOpen] = useState(false)
   const [isPreview, setIsPreview] = useState(false)
@@ -91,7 +102,7 @@ export default function BoardBrief({
     setRelatedBoards([])
     setIsLoading(true)
     setShowAllLinks(false)
-    setIsCollapsed(localStorage.getItem(collapsedKey(boardId)) === '1')
+    setIsCollapsed(readBriefCollapsed(boardId))
 
     const load = async () => {
       try {
@@ -163,8 +174,17 @@ export default function BoardBrief({
   const toggleCollapsed = () => {
     const next = !isCollapsed
     setIsCollapsed(next)
-    if (next) localStorage.setItem(collapsedKey(boardId), '1')
-    else localStorage.removeItem(collapsedKey(boardId))
+    try {
+      if (next) {
+        localStorage.setItem(collapsedKey(boardId), '1')
+      } else if (typeof window !== 'undefined' && window.innerWidth < 640) {
+        localStorage.setItem(collapsedKey(boardId), '0')
+      } else {
+        localStorage.removeItem(collapsedKey(boardId))
+      }
+    } catch {
+      // Ignore storage errors in restricted browsing modes
+    }
   }
 
   const openEditor = () => {
@@ -283,10 +303,11 @@ export default function BoardBrief({
           aria-label={messages.board.briefTitle}
           className="group rounded-panel border border-subtle bg-surface"
         >
-          <div className="flex flex-wrap items-center gap-1.5 px-2 py-1.5">
+          <div className="flex flex-nowrap items-center gap-1.5 px-2 py-1">
             <IconButton
               label={messages.board.briefTitle}
               size="sm"
+              className="shrink-0"
               aria-expanded={!isCollapsed}
               icon={isCollapsed ? <ChevronRight className="rtl:rotate-180" /> : <ChevronDown />}
               onClick={toggleCollapsed}
@@ -302,14 +323,14 @@ export default function BoardBrief({
                   if (isCollapsed) setIsCollapsed(false)
                   setShowAllLinks((v) => !v)
                 }}
-                className="focus-ring inline-flex items-center gap-1 rounded-tag border border-subtle bg-surface-raised px-2 py-0.5 text-2xs font-medium text-accent hover:border-strong"
+                className="focus-ring inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-tag border border-subtle bg-surface-raised px-2 py-0.5 text-2xs font-medium text-accent hover:border-strong"
               >
                 <Link2 aria-hidden className="size-3" />
                 <span>{format(messages.board.allLinksCount, { count: aggregatedLinks.length })}</span>
               </button>
             )}
 
-            <div className="ms-auto flex items-center gap-1">
+            <div className="ms-auto flex shrink-0 items-center gap-1">
               {!readOnly && (
                 <IconButton
                   label={messages.board.editBrief}
@@ -325,7 +346,10 @@ export default function BoardBrief({
           {!isCollapsed && (
             <div className="space-y-2.5 px-2.5 pb-2.5">
               {brief && (
-                <div className="prose max-h-40 max-w-none overflow-y-auto break-words text-sm scrollbar-thin">
+                <div
+                  dir="auto"
+                  className="prose max-h-40 max-w-none overflow-y-auto break-words text-sm scrollbar-thin"
+                >
                   <ReactMarkdown components={{ h1: 'h3' }}>{brief}</ReactMarkdown>
                 </div>
               )}
@@ -340,7 +364,7 @@ export default function BoardBrief({
                     return (
                       <span
                         key={link.id}
-                        className="inline-flex max-w-[20rem] items-center rounded-control border border-subtle bg-surface-raised transition-colors duration-fast hover:border-strong"
+                        className="inline-flex min-w-0 max-w-full items-center rounded-control border border-subtle bg-surface-raised transition-colors duration-fast hover:border-strong sm:max-w-[20rem]"
                       >
                         <a
                           href={link.url}
@@ -350,7 +374,9 @@ export default function BoardBrief({
                           className="focus-ring inline-flex min-w-0 items-center gap-1.5 rounded-s-control px-2.5 py-1 text-xs font-medium text-accent hover:bg-surface-hover"
                         >
                           <Icon aria-hidden className="size-3.5 shrink-0" />
-                          <span className="truncate">{link.label}</span>
+                          <span dir="auto" className="min-w-0 truncate">
+                            <bdi dir="auto">{link.label}</bdi>
+                          </span>
                           {isExternal && (
                             <ExternalLink
                               aria-hidden
@@ -380,7 +406,7 @@ export default function BoardBrief({
                     <Link
                       key={rel.id}
                       to={`/board?id=${rel.id}`}
-                      className="focus-ring inline-flex max-w-[16rem] items-center gap-1.5 rounded-tag border border-subtle bg-surface-raised px-2 py-0.5 text-2xs font-medium text-fg transition-colors duration-fast hover:border-strong hover:bg-surface-hover"
+                      className="focus-ring inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-tag border border-subtle bg-surface-raised px-2 py-0.5 text-2xs font-medium text-fg transition-colors duration-fast hover:border-strong hover:bg-surface-hover sm:max-w-[16rem]"
                     >
                       {rel.cover_image && (
                         <img
@@ -390,7 +416,9 @@ export default function BoardBrief({
                           className="size-3.5 shrink-0 rounded-sm object-contain"
                         />
                       )}
-                      <span className="truncate">{rel.name}</span>
+                      <span dir="auto" className="min-w-0 truncate">
+                        <bdi dir="auto">{rel.name}</bdi>
+                      </span>
                     </Link>
                   ))}
                 </div>
@@ -416,10 +444,12 @@ export default function BoardBrief({
                               href={item.url}
                               target={isExternal ? '_blank' : undefined}
                               rel={isExternal ? 'noopener noreferrer' : undefined}
-                              className="focus-ring inline-flex min-w-0 items-center gap-1.5 font-medium text-accent hover:underline"
+                              className="focus-ring inline-flex min-w-0 max-w-full items-center gap-1.5 font-medium text-accent hover:underline"
                             >
                               <Icon aria-hidden className="size-3 shrink-0" />
-                              <span className="truncate">{item.label}</span>
+                              <span dir="auto" className="min-w-0 truncate">
+                                <bdi dir="auto">{item.label}</bdi>
+                              </span>
                               {isExternal && (
                                 <ExternalLink
                                   aria-hidden
@@ -432,16 +462,18 @@ export default function BoardBrief({
                               <button
                                 type="button"
                                 onClick={() => onOpenCard?.(item.card!)}
-                                className="focus-ring inline-flex items-center gap-1 rounded-tag bg-surface px-1.5 py-0.5 text-2xs text-subtle hover:text-fg"
+                                className="focus-ring inline-flex min-w-0 max-w-full items-center gap-1 rounded-tag bg-surface px-1.5 py-0.5 text-2xs text-subtle hover:text-fg"
                               >
                                 {typeof item.card.task_number === 'number' && (
-                                  <span dir="ltr" className="font-mono">
+                                  <span dir="ltr" className="shrink-0 font-mono">
                                     {format(messages.board.fromCardPrefix, {
                                       number: item.card.task_number,
                                     })}
                                   </span>
                                 )}
-                                <span className="max-w-[12rem] truncate">{item.card.title}</span>
+                                <span dir="auto" className="min-w-0 truncate sm:max-w-[12rem]">
+                                  <bdi dir="auto">{item.card.title}</bdi>
+                                </span>
                               </button>
                             )}
                             {item.source === 'board' && (
@@ -494,6 +526,7 @@ export default function BoardBrief({
                 }}
                 placeholder={messages.board.briefPlaceholder}
                 maxLength={BRIEF_MAX_LENGTH}
+                className="text-[16px] sm:text-sm"
                 aria-invalid={Boolean(saveError)}
                 aria-describedby="board-brief-error"
               />
@@ -573,6 +606,7 @@ export default function BoardBrief({
                 value={newLinkLabel}
                 onChange={(e) => setNewLinkLabel(e.target.value)}
                 placeholder={messages.board.linkLabelPlaceholder}
+                className="text-[16px] sm:text-sm"
               />
               <Input
                 aria-label={messages.board.linkUrlPlaceholder}
@@ -594,6 +628,7 @@ export default function BoardBrief({
                   }
                 }}
                 placeholder={messages.board.linkUrlPlaceholder}
+                className="text-[16px] sm:text-sm"
               />
               <Button type="button" size="sm" onClick={handleAddDraftLink} className="h-9 sm:h-auto">
                 <Plus />
@@ -623,7 +658,7 @@ export default function BoardBrief({
                       aria-pressed={selected}
                       onClick={() => toggleRelatedBoard(board.id)}
                       className={cn(
-                        'focus-ring inline-flex max-w-[16rem] items-center gap-1.5 rounded-control border px-2 py-1 text-xs transition-colors duration-fast',
+                        'focus-ring inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-control border px-2 py-1 text-xs transition-colors duration-fast sm:max-w-[16rem]',
                         selected
                           ? 'border-accent bg-accent-soft text-accent'
                           : 'border-subtle bg-surface text-muted hover:border-strong hover:text-fg'

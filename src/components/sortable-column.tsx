@@ -102,7 +102,7 @@ export function SortableColumn({
         data-column-id={column.id}
         data-column-sortable
         className={cn(
-          'relative flex min-w-0 w-column shrink-0 flex-col rounded-panel border border-subtle bg-surface',
+          'relative flex min-w-0 w-[84vw] max-w-[18.5rem] shrink-0 snap-start flex-col rounded-panel border border-subtle bg-surface sm:w-column sm:max-w-none',
           isDragging && 'z-10'
         )}
       >
@@ -125,9 +125,10 @@ export function SortableColumn({
           )}
           <h2
             data-column-name
+            dir="auto"
             className="min-w-0 flex-1 truncate text-xs font-medium uppercase tracking-wide text-muted"
           >
-            {column.name}
+            <bdi dir="auto">{column.name}</bdi>
           </h2>
           <span data-column-count className="font-mono text-2xs tabular-nums">
             {cards.length}
@@ -142,7 +143,7 @@ export function SortableColumn({
                   className="hidden sm:inline-flex"
                 />
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
+              <DropdownMenuContent align="end" collisionPadding={8}>
                 {allowAdd && (
                   <DropdownMenuItem onSelect={() => onAddCard(column.id)}>
                     <Plus />

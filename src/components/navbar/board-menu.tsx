@@ -63,7 +63,7 @@ export function BoardMenu({
       <DropdownMenuTrigger asChild>
         <IconButton label={messages.navbar.boardOptions} size="sm" icon={<MoreHorizontal />} />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
+      <DropdownMenuContent align="end" collisionPadding={8} className="max-w-[calc(100vw-1rem)]">
         <DropdownMenuItem onSelect={onAppearance}>
           <Palette />
           {messages.board.appearance}

@@ -28,7 +28,7 @@ export default function ViewSwitcher({ currentView, onViewChange }: ViewSwitcher
     <div
       role="tablist"
       aria-label={locale === 'ar' ? 'عرض اللوحة' : 'Board view'}
-      className="inline-flex items-center gap-0.5 rounded-control border border-subtle bg-surface p-0.5"
+      className="flex w-full max-w-full items-center gap-0.5 overflow-x-auto overscroll-x-contain rounded-control border border-subtle bg-surface p-0.5 scrollbar-none sm:inline-flex sm:w-auto"
     >
       {VIEWS.map(({ id, key, icon: Icon }) => (
         <Button
@@ -39,6 +39,7 @@ export default function ViewSwitcher({ currentView, onViewChange }: ViewSwitcher
           size="sm"
           onClick={() => onViewChange(id)}
           className={cn(
+            'shrink-0 whitespace-nowrap',
             currentView === id && 'bg-accent-soft text-accent hover:bg-accent-soft hover:text-accent'
           )}
         >

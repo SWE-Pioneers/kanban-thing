@@ -74,7 +74,9 @@ function BoardSwitcherRow({
             className="size-5 shrink-0 rounded-tag border border-subtle bg-canvas object-contain p-0.5"
           />
         )}
-        <span className="min-w-0 flex-1 truncate">{board.name}</span>
+        <span dir="auto" className="min-w-0 flex-1 truncate">
+          <bdi dir="auto">{board.name}</bdi>
+        </span>
         {board.requires_password && <Lock aria-hidden className="size-3 shrink-0 text-subtle" />}
         {isCurrent && <Check aria-hidden className="size-3.5 shrink-0 text-accent" />}
       </DropdownMenuItem>
@@ -177,7 +179,7 @@ export function BoardSwitcher({
           <Button
             variant="ghost"
             size="sm"
-            className="max-w-full gap-1.5 px-1.5 font-semibold text-fg"
+            className="my-0.5 min-w-0 max-w-full gap-1.5 px-1.5 font-semibold text-fg"
             aria-label={
               totalUnread > 0
                 ? `${messages.navbar.switchBoard} (${boardName || messages.views.board}, ${totalUnread})`
@@ -192,8 +194,8 @@ export function BoardSwitcher({
                 className="size-5 shrink-0 rounded-tag border border-subtle bg-canvas object-contain p-0.5"
               />
             )}
-            <h1 className="min-w-0 truncate text-sm font-semibold text-fg">
-              {boardName || messages.views.board}
+            <h1 dir="auto" className="min-w-0 truncate text-sm font-semibold text-fg">
+              <bdi dir="auto">{boardName || messages.views.board}</bdi>
             </h1>
             {totalUnread > 0 && (
               <span
@@ -206,7 +208,11 @@ export function BoardSwitcher({
           </Button>
         </DropdownMenuTrigger>
 
-        <DropdownMenuContent align="start" className="w-72">
+        <DropdownMenuContent
+          align="start"
+          collisionPadding={8}
+          className="w-72 max-w-[calc(100vw-1.5rem)]"
+        >
           <div className="flex items-center justify-between px-2 py-1">
             <span className="text-2xs font-medium uppercase tracking-wide text-subtle">
               {messages.navbar.switchBoard}
