@@ -10,7 +10,11 @@ const Textarea = React.forwardRef<
   <textarea
     ref={ref}
     rows={rows}
-    className={cn(fieldClass, "resize-y px-2.5 py-2 text-sm leading-relaxed", className)}
+    className={cn(
+      fieldClass,
+      "resize-y px-3 py-2 text-[16px] leading-relaxed sm:px-2.5 sm:text-sm",
+      className
+    )}
     {...props}
   />
 ))

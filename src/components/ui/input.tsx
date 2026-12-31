@@ -10,7 +10,11 @@ const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLI
     <input
       ref={ref}
       type={type}
-      className={cn(fieldClass, "h-8 px-2.5 text-sm", className)}
+      className={cn(
+        fieldClass,
+        "min-h-11 px-3 text-[16px] sm:min-h-0 sm:h-8 sm:px-2.5 sm:text-sm",
+        className
+      )}
       {...props}
     />
   )

@@ -33,6 +33,15 @@ function formatExpiry(iso: string, locale: string): string {
   })
 }
 
+function isolateLtrTokensInPlaceholder(text: string): string {
+  // Wrap LTR phone numbers and emails in Unicode Left-to-Right Isolate
+  // (U+2066..U+2069) so adjacent Arabic words (e.g. "أو") never trigger UBA
+  // Rule W2 and reverse "+218 91 000 0000" to "0000 000 91 218+".
+  return text
+    .replace(/(\+\d[\d\s()-]*\d)/g, '\u2066$1\u2069')
+    .replace(/([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/g, '\u2066$1\u2069')
+}
+
 export function AuthForm({
   mode,
   onModeChange,
@@ -43,7 +52,7 @@ export function AuthForm({
   initialEmail = '',
 }: AuthFormProps) {
   const { bootstrapRequired, login, requestOtp, verifyOtp } = useAuth()
-  const { messages, locale } = useI18n()
+  const { messages, locale, isRtl } = useI18n()
   const [identifier, setIdentifier] = useState(initialEmail)
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
@@ -214,7 +223,7 @@ export function AuthForm({
           aria-selected={mode === 'login'}
           onClick={() => onModeChange('login')}
           className={cn(
-            'focus-ring rounded-control px-2.5 py-1.5 text-xs font-medium transition-colors duration-fast',
+            'touch-target focus-ring flex min-h-11 items-center justify-center rounded-control px-2.5 py-1.5 text-xs font-medium transition-colors duration-fast sm:min-h-0',
             mode === 'login' ? 'bg-surface-raised text-fg' : 'text-muted hover:text-fg'
           )}
         >
@@ -226,7 +235,7 @@ export function AuthForm({
           aria-selected={mode === 'register'}
           onClick={() => onModeChange('register')}
           className={cn(
-            'focus-ring rounded-control px-2.5 py-1.5 text-xs font-medium transition-colors duration-fast',
+            'touch-target focus-ring flex min-h-11 items-center justify-center rounded-control px-2.5 py-1.5 text-xs font-medium transition-colors duration-fast sm:min-h-0',
             mode === 'register' ? 'bg-surface-raised text-fg' : 'text-muted hover:text-fg'
           )}
         >
@@ -246,11 +255,11 @@ export function AuthForm({
             <Input
               id={`${idPrefix}-identifier`}
               type="text"
-              dir="ltr"
+              dir={identifier ? 'ltr' : isRtl ? 'rtl' : 'ltr'}
               autoComplete="username"
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
-              placeholder={messages.auth.emailOrPhonePlaceholder}
+              placeholder={isolateLtrTokensInPlaceholder(messages.auth.emailOrPhonePlaceholder)}
               disabled={submitting}
               autoFocus
               required
@@ -267,7 +276,7 @@ export function AuthForm({
             <Input
               id={`${idPrefix}-login-password`}
               type="password"
-              dir="ltr"
+              dir={password ? 'ltr' : isRtl ? 'rtl' : 'ltr'}
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -337,7 +346,7 @@ export function AuthForm({
               autoComplete="tel"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
-              placeholder={messages.auth.phonePlaceholder}
+              placeholder={isolateLtrTokensInPlaceholder(messages.auth.phonePlaceholder)}
               disabled={submitting}
               required
             />
@@ -373,7 +382,7 @@ export function AuthForm({
             <Input
               id={`${idPrefix}-register-password`}
               type="password"
-              dir="ltr"
+              dir={password ? 'ltr' : isRtl ? 'rtl' : 'ltr'}
               autoComplete="new-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}

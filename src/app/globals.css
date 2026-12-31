@@ -25,11 +25,6 @@
     --font-arabic: 'IBM Plex Sans Arabic', 'Noto Sans Arabic', system-ui, sans-serif;
   }
 
-  :root[lang='ar'] {
-    --font-sans: var(--font-arabic), var(--font-geist-sans), system-ui, sans-serif;
-    --font-display: var(--font-arabic), var(--font-geist-sans), system-ui, sans-serif;
-  }
-
   :root,
   :root[data-theme='instrument'] {
     --canvas: #0c1116;
@@ -69,7 +64,8 @@
 
     --font-sans: ui-monospace, 'Cascadia Mono', 'Cascadia Code', Consolas, 'DejaVu Sans Mono',
       Menlo, 'Liberation Mono', 'Courier New', monospace;
-    --font-mono: var(--font-sans);
+    --font-mono: ui-monospace, 'Cascadia Mono', 'Cascadia Code', Consolas, 'DejaVu Sans Mono',
+      Menlo, 'Liberation Mono', 'Courier New', monospace;
     --font-display: var(--font-sans);
 
     --weight-body: 400;
@@ -318,7 +314,8 @@
 
     --font-sans: ui-monospace, 'Cascadia Mono', 'Cascadia Code', Consolas, 'DejaVu Sans Mono',
       Menlo, 'Liberation Mono', 'Courier New', monospace;
-    --font-mono: var(--font-sans);
+    --font-mono: ui-monospace, 'Cascadia Mono', 'Cascadia Code', Consolas, 'DejaVu Sans Mono',
+      Menlo, 'Liberation Mono', 'Courier New', monospace;
     --font-display: var(--font-sans);
 
     --weight-body: 400;
@@ -328,6 +325,14 @@
     --shadow-popover: 0 0 0 1px #7a5716;
     --shadow-modal: 0 0 0 1px #c08a2e;
     --shadow-drag: 0 0 0 1px #ffe9b8;
+  }
+
+  /* Placed after all [data-theme] blocks with higher specificity so Arabic
+     cursive shaping never falls back to monospace or Latin-only display fonts. */
+  :root[lang='ar'],
+  :root[lang='ar'][data-theme] {
+    --font-sans: var(--font-arabic), var(--font-geist-sans), system-ui, sans-serif;
+    --font-display: var(--font-arabic), var(--font-geist-sans), system-ui, sans-serif;
   }
 
   :root {
@@ -402,6 +407,41 @@
   .scrollbar-none::-webkit-scrollbar {
     display: none;
   }
+}
+
+/* Prevent accidental sub-pixel horizontal document scrollbars without breaking
+   position: sticky (unlike overflow-x: hidden). */
+html,
+body {
+  overflow-x: clip;
+}
+
+/* Arabic script requires zero letter-spacing so cursive glyphs stay joined across
+   all themes, headings, column headers, and Tailwind tracking utilities. Keep
+   explicit monospace / tabular / LTR controls (e.g. OTP inputs, code) intact. */
+:root[lang='ar']
+  :is(h1, h2, h3, h4, h5, h6, p, a, button, label, li, th, td, [data-column-name], [data-card-title]):not(.font-mono):not([dir='ltr']),
+:root[lang='ar'] span:not(.font-mono):not(.tabular-nums):not([dir='ltr']),
+[dir='rtl']
+  :is(.tracking-wide, .tracking-wider, .tracking-widest, .tracking-tight, [data-column-name], [data-card-title]):not(.font-mono):not([dir='ltr']) {
+  letter-spacing: 0 !important;
+}
+
+:root[lang='ar'] [data-column-frame='ascii'] [data-column-name] {
+  font-family: var(--font-sans);
+}
+
+/* Suppress native <select> carets across Chromium, Safari, Firefox, and Edge
+   even without autoprefixer so Lucide <ChevronDown> never duplicates. */
+select.appearance-none {
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+  background-image: none;
+}
+
+select.appearance-none::-ms-expand {
+  display: none;
 }
 
 /* Preserve the compact board chrome for pointer users while giving small and

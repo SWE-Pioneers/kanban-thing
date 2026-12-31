@@ -4,20 +4,27 @@ import * as React from "react"
 import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu"
 
 import { cn } from "@/lib/utils"
+import { useI18n } from "@/contexts/locale-context"
 
-const DropdownMenu = DropdownMenuPrimitive.Root
+const DropdownMenu: React.FC<
+  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Root>
+> = ({ dir, ...props }) => {
+  const { dir: localeDir } = useI18n()
+  return <DropdownMenuPrimitive.Root dir={dir ?? localeDir} {...props} />
+}
 const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger
 
 const DropdownMenuContent = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Content>
->(({ className, sideOffset = 6, ...props }, ref) => (
+>(({ className, sideOffset = 6, collisionPadding = 8, ...props }, ref) => (
   <DropdownMenuPrimitive.Portal>
     <DropdownMenuPrimitive.Content
       ref={ref}
       sideOffset={sideOffset}
+      collisionPadding={collisionPadding}
       className={cn(
-        "z-50 min-w-[11rem] overflow-hidden rounded-panel border border-subtle bg-surface-raised p-1 shadow-popover duration-fast data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0 data-[state=open]:zoom-in-95",
+        "z-50 min-w-[11rem] max-w-[calc(100vw-1rem)] overflow-hidden rounded-panel border border-subtle bg-surface-raised p-1 shadow-popover duration-fast data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0 data-[state=open]:zoom-in-95 data-[state=closed]:zoom-out-95",
         className
       )}
       {...props}
@@ -36,7 +43,7 @@ const DropdownMenuItem = React.forwardRef<
   <DropdownMenuPrimitive.Item
     ref={ref}
     className={cn(
-      "touch-target relative flex cursor-pointer select-none items-center gap-2 rounded-control px-2 py-1.5 text-sm outline-none transition-colors duration-fast data-[disabled]:pointer-events-none data-[disabled]:opacity-45 [&_svg]:size-3.5 [&_svg]:shrink-0",
+      "touch-target relative flex min-h-11 cursor-pointer select-none items-center gap-2 rounded-control px-2.5 py-2 text-sm outline-none transition-colors duration-fast data-[disabled]:pointer-events-none data-[disabled]:opacity-45 sm:min-h-0 sm:px-2 sm:py-1.5 [&_svg]:size-3.5 [&_svg]:shrink-0",
       destructive
         ? "text-danger data-[highlighted]:bg-danger-soft"
         : "text-muted data-[highlighted]:bg-surface-hover data-[highlighted]:text-fg",
