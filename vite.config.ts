@@ -31,7 +31,7 @@ export default defineConfig({
           if (id.includes('lucide-react')) {
             return 'vendor-icons'
           }
-          if (id.includes('date-fns')) {
+          if (id.includes('date-fns') && !id.includes('date-fns/locale')) {
             return 'vendor-dates'
           }
         },

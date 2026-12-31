@@ -1,4 +1,4 @@
-import { ar as dateAr, enUS as dateEn } from 'date-fns/locale'
+import type { Locale as DateFnsLocale } from 'date-fns'
 import { ar } from './ar'
 import { en, type Messages } from './en'
 
@@ -8,6 +8,9 @@ export type { Messages }
 export const LOCALE_STORAGE_KEY = 'kanbanthing.locale'
 
 export const DICTIONARIES: Record<Locale, Messages> = { en, ar }
+
+let loadedArDateLocale: DateFnsLocale | undefined
+let pendingArDateLocale: Promise<DateFnsLocale | undefined> | null = null
 
 export function detectInitialLocale(): Locale {
   if (typeof window !== 'undefined') {
@@ -43,8 +46,30 @@ export function applyLocaleToDocument(locale: Locale) {
   root.setAttribute('data-locale', locale)
 }
 
-export function getDateFnsLocale(locale: Locale = getActiveLocale()) {
-  return locale === 'ar' ? dateAr : dateEn
+/**
+ * Returns the currently loaded date-fns locale object. English uses date-fns's
+ * built-in default (undefined), while Arabic is lazily loaded via `loadDateFnsLocale('ar')`
+ * so `date-fns/locale` is never pulled into the initial boot bundle.
+ */
+export function getDateFnsLocale(locale: Locale = getActiveLocale()): DateFnsLocale | undefined {
+  return locale === 'ar' ? loadedArDateLocale : undefined
+}
+
+export function loadDateFnsLocale(locale: Locale): Promise<DateFnsLocale | undefined> {
+  if (locale !== 'ar') return Promise.resolve(undefined)
+  if (loadedArDateLocale) return Promise.resolve(loadedArDateLocale)
+  if (!pendingArDateLocale) {
+    pendingArDateLocale = import('date-fns/locale/ar')
+      .then((mod) => {
+        loadedArDateLocale = mod.ar
+        return loadedArDateLocale
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        pendingArDateLocale = null
+      })
+  }
+  return pendingArDateLocale
 }
 
 export function formatTemplate(

@@ -1,6 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Link } from "react-router-dom"
-import { motion, useReducedMotion } from "framer-motion"
 import {
   ArrowRight,
   CalendarRange,
@@ -19,7 +18,9 @@ import { CliBanner } from "@/components/cli-banner"
 import { DemoBoard } from "@/components/demo-board"
 import { LanguageToggle } from "@/components/language-toggle"
 import { useI18n } from "@/contexts/locale-context"
+import { useReducedMotion } from "@/hooks/use-reduced-motion"
 import { readLibrary } from "@/lib/board-library"
+import { cn } from "@/lib/utils"
 import {
   applyTheme,
   DEFAULT_PRESET_ID,
@@ -29,8 +30,6 @@ import {
   saveTheme,
 } from "@/lib/themes"
 import { FAQS } from "./faqs"
-
-const EASE_OUT: [number, number, number, number] = [0.16, 1, 0.3, 1]
 
 export default function HomeContent() {
   return (
@@ -59,17 +58,43 @@ function Reveal({
   className?: string
 }) {
   const reduceMotion = useReducedMotion()
+  const ref = useRef<HTMLDivElement>(null)
+  const [visible, setVisible] = useState(() => reduceMotion || typeof IntersectionObserver === "undefined")
+
+  useEffect(() => {
+    if (visible || reduceMotion) {
+      setVisible(true)
+      return
+    }
+    const node = ref.current
+    if (!node || typeof IntersectionObserver === "undefined") {
+      setVisible(true)
+      return
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisible(true)
+          observer.disconnect()
+        }
+      },
+      { rootMargin: "-64px 0px" }
+    )
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [reduceMotion, visible])
 
   return (
-    <motion.div
-      className={className}
-      initial={reduceMotion ? false : { opacity: 0, y: 12 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: "-64px" }}
-      transition={{ duration: 0.4, ease: EASE_OUT }}
+    <div
+      ref={ref}
+      className={cn(
+        !reduceMotion && "transition-[opacity,transform] duration-[400ms] ease-out",
+        visible ? "translate-y-0 opacity-100" : "translate-y-3 opacity-0",
+        className
+      )}
     >
       {children}
-    </motion.div>
+    </div>
   )
 }
 
@@ -136,33 +161,20 @@ function SiteHeader() {
 function MarkedWord({ children }: { children: ReactNode }) {
   const reduceMotion = useReducedMotion()
 
-  const cycle = (scaleX: number[], times: number[]) =>
-    reduceMotion
-      ? {}
-      : {
-          initial: { scaleX: 0 },
-          animate: { scaleX },
-          transition: {
-            duration: 9,
-            times,
-            repeat: Infinity,
-            ease: EASE_OUT,
-          },
-        }
-
   return (
     <span className="relative inline-block whitespace-nowrap">
-      <motion.span
+      <span
         aria-hidden
-        className="absolute inset-x-[-0.12em] bottom-[0.02em] top-[0.12em] origin-left rounded-[0.08em] bg-support opacity-30"
-        {...cycle([0, 0, 1, 1, 0], [0, 0.33, 0.38, 0.95, 1])}
+        className={cn(
+          "absolute inset-x-[-0.12em] bottom-[0.02em] top-[0.12em] origin-left rounded-[0.08em] bg-support opacity-30",
+          !reduceMotion && "animate-marked-highlight"
+        )}
       />
-      <motion.span
+      <span
         aria-hidden
-        className="absolute inset-x-[-0.12em] bottom-0 h-[0.07em] origin-left rounded-full bg-support"
-        {...cycle(
-          [0, 1, 1, 0, 0, 1, 1, 0],
-          [0, 0.05, 0.28, 0.33, 0.66, 0.71, 0.95, 1]
+        className={cn(
+          "absolute inset-x-[-0.12em] bottom-0 h-[0.07em] origin-left rounded-full bg-support",
+          !reduceMotion && "animate-marked-underline"
         )}
       />
       <span className="relative">{children}</span>

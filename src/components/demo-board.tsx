@@ -28,8 +28,8 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { motion, useReducedMotion } from 'framer-motion'
 import { Badge } from '@/components/ui/badge'
+import { useReducedMotion } from '@/hooks/use-reduced-motion'
 import {
   cardScreenReaderInstructions,
   createBoardAnnouncements,
@@ -93,7 +93,6 @@ const RESUME_AFTER_DROP_MS = 12000
 const MAX_TILT_DEG = 7
 
 const cardClass = 'relative rounded-card border px-2.5 py-2 focus-ring'
-const layoutTransition = { duration: 0.62, ease: [0.32, 0.72, 0, 1] } as const
 
 const LIST_PREFIX = 'list:'
 const listDroppableId = (columnId: string) => `${LIST_PREFIX}${columnId}`
@@ -157,11 +156,7 @@ function DemoSortableCard({ card, animate }: { card: DemoCard; animate: boolean 
   })
 
   return (
-    <motion.li
-      layout={animate}
-      layoutId={animate ? card.id : undefined}
-      transition={{ layout: layoutTransition }}
-    >
+    <li className={cn(animate && 'animate-in fade-in-0 duration-300')}>
       <div
         ref={setNodeRef}
         style={{ transform: CSS.Translate.toString(transform), transition }}
@@ -179,7 +174,7 @@ function DemoSortableCard({ card, animate }: { card: DemoCard; animate: boolean 
           <CardFace card={card} />
         </div>
       </div>
-    </motion.li>
+    </li>
   )
 }
 

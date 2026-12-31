@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion"
+import { useReducedMotion } from "@/hooks/use-reduced-motion"
 import { LABEL_COLORS } from "@/lib/colors"
 import { cn } from "@/lib/utils"
 
@@ -117,21 +117,17 @@ export function AgentDemo() {
 function Transcript({ done }: { done: number }) {
   return (
     <ol className="min-h-[13rem] border-b border-subtle p-4 font-mono text-2xs md:min-h-[21rem] md:border-b-0 md:border-e">
-      <AnimatePresence initial={false}>
-        {STEPS.slice(0, done).map((step, index) => (
-          <motion.li
-            key={step.tool + index}
-            initial={{ opacity: 0, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="mb-2.5 last:mb-0"
-          >
-            <p className="text-fg">
-              <span className="text-accent">▸</span> {step.tool}
-            </p>
-            <p className="truncate ps-3 text-subtle">{step.detail}</p>
-          </motion.li>
-        ))}
-      </AnimatePresence>
+      {STEPS.slice(0, done).map((step, index) => (
+        <li
+          key={step.tool + index}
+          className="mb-2.5 animate-in fade-in-0 slide-in-from-bottom-1 duration-200 last:mb-0"
+        >
+          <p className="text-fg">
+            <span className="text-accent">▸</span> {step.tool}
+          </p>
+          <p className="truncate ps-3 text-subtle">{step.detail}</p>
+        </li>
+      ))}
       {done < STEPS.length && (
         <li className="text-accent motion-safe:animate-pulse">▸</li>
       )}
@@ -172,21 +168,19 @@ function Board({
               {cards
                 .filter((card) => card.column === column)
                 .map((card) => (
-                  <motion.li
+                  <li
                     key={card.id}
-                    layout={animate}
-                    layoutId={animate ? card.id : undefined}
-                    initial={animate ? { opacity: 0, scale: 0.94 } : false}
-                    animate={{ opacity: 1, scale: 1 }}
-                    transition={{ duration: 0.45, ease: [0.32, 0.72, 0, 1] }}
-                    className="relative rounded-card border border-subtle bg-surface-raised px-2 py-1.5"
+                    className={cn(
+                      "relative rounded-card border border-subtle bg-surface-raised px-2 py-1.5",
+                      animate && "animate-in fade-in-0 zoom-in-95 duration-300"
+                    )}
                   >
                     <span
                       className="absolute inset-y-1 start-0 w-[3px] rounded-full"
                       style={{ backgroundColor: card.color }}
                     />
                     <p className="line-clamp-2 ps-1.5 text-2xs text-fg">{card.title}</p>
-                  </motion.li>
+                  </li>
                 ))}
             </ul>
           </div>

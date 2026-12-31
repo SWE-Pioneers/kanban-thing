@@ -1,7 +1,6 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion"
 import {
   BrandGlyph,
   CLAUDE,
@@ -9,6 +8,7 @@ import {
   OPENAI,
   VS_CODE,
 } from "@/components/brand-icons"
+import { useReducedMotion } from "@/hooks/use-reduced-motion"
 import { cn } from "@/lib/utils"
 
 const ICONS = [CLAUDE, OPENAI, CURSOR, VS_CODE]
@@ -33,18 +33,12 @@ export function BrandCycle({ className }: { className?: string }) {
       aria-hidden
       className={cn("relative inline-block size-[0.8em] align-[-0.06em]", className)}
     >
-      <AnimatePresence initial={false}>
-        <motion.span
-          key={index}
-          initial={{ opacity: 0, y: "0.2em" }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: "-0.2em" }}
-          transition={{ duration: 0.4, ease: [0.32, 0.72, 0, 1] }}
-          className="absolute inset-0"
-        >
-          <BrandGlyph icon={ICONS[index]} className="size-full" />
-        </motion.span>
-      </AnimatePresence>
+      <span
+        key={index}
+        className="absolute inset-0 animate-in fade-in-0 slide-in-from-bottom-1 duration-300"
+      >
+        <BrandGlyph icon={ICONS[index]} className="size-full" />
+      </span>
     </span>
   )
 }

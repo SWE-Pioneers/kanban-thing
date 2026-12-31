@@ -827,6 +827,25 @@ select.appearance-none::picker-icon {
   border-color: var(--support);
 }
 
+@keyframes marked-highlight {
+  0%, 33% { transform: scaleX(0); }
+  38%, 95% { transform: scaleX(1); }
+  100% { transform: scaleX(0); }
+}
+
+@keyframes marked-underline {
+  0%, 33%, 66%, 100% { transform: scaleX(0); }
+  5%, 28%, 71%, 95% { transform: scaleX(1); }
+}
+
+.animate-marked-highlight {
+  animation: marked-highlight 9s var(--ease-out) infinite;
+}
+
+.animate-marked-underline {
+  animation: marked-underline 9s var(--ease-out) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
