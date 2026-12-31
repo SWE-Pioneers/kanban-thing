@@ -8,15 +8,26 @@ import {
 } from '@/lib/board-writes'
 import { getCached, invalidateCache, setCached } from '@/lib/client-cache'
 
-const BOARD_AUTH_CACHE_TTL_MS = 60_000
+const BOARD_AUTH_CACHE_TTL_MS = 5 * 60_000
 
 interface CachedBoardAuth {
   requiresPassword: boolean
   authenticated: boolean
 }
 
+function fingerprintPassword(value: string): string {
+  if (!value) return 'nopwd'
+  // Non-reversible FNV-1a 32-bit digest so raw board passwords never appear in sessionStorage keys
+  let hash = 0x811c9dc5
+  for (let i = 0; i < value.length; i += 1) {
+    hash ^= value.charCodeAt(i)
+    hash = Math.imul(hash, 0x01000193)
+  }
+  return `pwd:${(hash >>> 0).toString(16)}`
+}
+
 function authCacheKey(boardId: string, authKey: string | null | undefined, storedPwd: string): string {
-  return `board-auth:${boardId}:${authKey ?? 'anon'}:${storedPwd ? 'pwd' : 'nopwd'}:${storedPwd}`
+  return `board-auth:${boardId}:${authKey ?? 'anon'}:${fingerprintPassword(storedPwd)}`
 }
 
 function readCachedBoardAuth(

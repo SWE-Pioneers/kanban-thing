@@ -12,8 +12,11 @@ import {
   updateBoardNote,
 } from '@/lib/api-client'
 import { boardPassword } from '@/lib/board-writes'
+import { dedupeFetch, getCached, invalidateCache, setCached } from '@/lib/client-cache'
 import { cn } from '@/lib/utils'
 import type { BoardNote, Card, Column, DirectoryUser } from '@/types'
+
+const NOTES_CACHE_TTL_MS = 30_000
 
 export interface NoteDraft {
   cardId?: string | null
@@ -69,8 +72,10 @@ export default function NotesView({
   const { user } = useAuth()
   const { locale, messages, dateLocale } = useI18n()
   const isAr = locale === 'ar'
-  const [notes, setNotes] = useState<BoardNote[]>([])
-  const [loading, setLoading] = useState(true)
+  const notesCacheKey = `notes:${boardId}`
+  const initialCachedNotes = getCached<BoardNote[]>(notesCacheKey, NOTES_CACHE_TTL_MS)
+  const [notes, setNotes] = useState<BoardNote[]>(() => initialCachedNotes?.data ?? [])
+  const [loading, setLoading] = useState(() => initialCachedNotes === null)
   const [taskFilter, setTaskFilter] = useState<string>('all')
   const [taggedMeOnly, setTaggedMeOnly] = useState(false)
 
@@ -89,30 +94,56 @@ export default function NotesView({
   const [saving, setSaving] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
 
-  const hasLoadedRef = useRef(false)
+  const hasLoadedRef = useRef(initialCachedNotes !== null)
+  const prevRealtimeRef = useRef(realtimeVersion)
 
-  const loadNotes = useCallback(async () => {
-    if (!hasLoadedRef.current) {
-      setLoading(true)
-    }
-    try {
-      const res = await fetchBoardNotes(boardId, boardPassword(boardId))
-      setNotes(res.notes)
+  const loadNotes = useCallback(
+    async (force = false) => {
+      const cached = force ? null : getCached<BoardNote[]>(notesCacheKey, NOTES_CACHE_TTL_MS)
+      if (cached) {
+        setNotes(cached.data)
+        hasLoadedRef.current = true
+        setLoading(false)
+        if (cached.fresh) return
+      } else if (!hasLoadedRef.current) {
+        setLoading(true)
+      }
+      try {
+        const fetched = await dedupeFetch(
+          notesCacheKey,
+          async () => (await fetchBoardNotes(boardId, boardPassword(boardId))).notes,
+          { ttlMs: force ? 0 : NOTES_CACHE_TTL_MS, force }
+        )
+        setNotes(fetched)
+        hasLoadedRef.current = true
+      } catch (err) {
+        onError?.(err instanceof Error ? err.message : 'Could not load board notes.')
+      } finally {
+        setLoading(false)
+      }
+    },
+    [boardId, notesCacheKey, onError]
+  )
+
+  useEffect(() => {
+    const cached = getCached<BoardNote[]>(notesCacheKey, NOTES_CACHE_TTL_MS)
+    if (cached) {
+      setNotes(cached.data)
       hasLoadedRef.current = true
-    } catch (err) {
-      onError?.(err instanceof Error ? err.message : 'Could not load board notes.')
-    } finally {
       setLoading(false)
+    } else {
+      hasLoadedRef.current = false
     }
-  }, [boardId, onError])
+  }, [boardId, notesCacheKey])
 
   useEffect(() => {
-    hasLoadedRef.current = false
-  }, [boardId])
-
-  useEffect(() => {
-    void loadNotes()
-  }, [loadNotes, realtimeVersion])
+    const realtimeChanged = prevRealtimeRef.current !== realtimeVersion
+    prevRealtimeRef.current = realtimeVersion
+    if (realtimeChanged) {
+      invalidateCache(notesCacheKey)
+    }
+    void loadNotes(realtimeChanged)
+  }, [loadNotes, notesCacheKey, realtimeVersion])
 
   useEffect(() => {
     if (!initialDraft || !allowCreate) return
@@ -216,7 +247,11 @@ export default function NotesView({
           },
           boardPassword(boardId)
         )
-        setNotes((current) => current.map((n) => (n.id === editingNote.id ? res.note : n)))
+        setNotes((current) => {
+          const next = current.map((n) => (n.id === editingNote.id ? res.note : n))
+          setCached(notesCacheKey, next)
+          return next
+        })
         onMutated?.()
       } else {
         const res = await createBoardNote(
@@ -233,7 +268,11 @@ export default function NotesView({
           },
           boardPassword(boardId)
         )
-        setNotes((current) => [res.note, ...current])
+        setNotes((current) => {
+          const next = [res.note, ...current]
+          setCached(notesCacheKey, next)
+          return next
+        })
         onMutated?.()
       }
       closeComposer()
@@ -250,7 +289,11 @@ export default function NotesView({
     setDeletingId(note.id)
     try {
       await deleteBoardNote(boardId, note.id, boardPassword(boardId))
-      setNotes((current) => current.filter((item) => item.id !== note.id))
+      setNotes((current) => {
+        const next = current.filter((item) => item.id !== note.id)
+        setCached(notesCacheKey, next)
+        return next
+      })
       if (editingNote?.id === note.id) {
         closeComposer()
       }

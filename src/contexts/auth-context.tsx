@@ -19,8 +19,24 @@ import {
   type RequestOtpResponse,
 } from '@/lib/api-client'
 import { setPublicBaseUrl } from '@/lib/metadata'
-import { clearClientCache } from '@/lib/client-cache'
+import { clearClientCache, getCached, setCached } from '@/lib/client-cache'
 import type { User } from '@/types'
+
+const AUTH_SESSION_CACHE_KEY = 'auth:me'
+const AUTH_SESSION_TTL_MS = 10 * 60_000
+
+interface CachedAuthSession {
+  user: User
+  public_base_url: string | null
+  bootstrap_required: boolean
+}
+
+function readCachedAuthSession(): CachedAuthSession | null {
+  const hit = getCached<CachedAuthSession>(AUTH_SESSION_CACHE_KEY, AUTH_SESSION_TTL_MS)
+  if (!hit?.fresh || !hit.data?.user) return null
+  setPublicBaseUrl(hit.data.public_base_url)
+  return hit.data
+}
 
 const AdminOtpModal = lazy(() =>
   import('@/components/admin-otp-modal').then((m) => ({ default: m.AdminOtpModal }))
@@ -75,9 +91,12 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null)
-  const [bootstrapRequired, setBootstrapRequired] = useState(false)
-  const [loading, setLoading] = useState(true)
+  const [initialAuth] = useState<CachedAuthSession | null>(() => readCachedAuthSession())
+  const [user, setUser] = useState<User | null>(() => initialAuth?.user ?? null)
+  const [bootstrapRequired, setBootstrapRequired] = useState(
+    () => initialAuth?.bootstrap_required ?? false
+  )
+  const [loading, setLoading] = useState(() => initialAuth === null)
   const [authModalOpen, setAuthModalOpen] = useState(false)
   const [authModalMode, setAuthModalMode] = useState<AuthModalMode>('login')
   const [adminOtpModalOpen, setAdminOtpModalOpen] = useState(false)
@@ -88,10 +107,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const result = await authMe()
       setPublicBaseUrl(result.public_base_url)
+      if (result.user) {
+        setCached<CachedAuthSession>(AUTH_SESSION_CACHE_KEY, {
+          user: result.user,
+          public_base_url: result.public_base_url ?? null,
+          bootstrap_required: result.bootstrap_required,
+        })
+      } else {
+        // Session expired or signed out on server: wipe all private cached data immediately
+        clearClientCache()
+      }
       setUser(result.user)
       setBootstrapRequired(result.bootstrap_required)
       return result.user
     } catch {
+      clearClientCache()
       setUser(null)
       setBootstrapRequired(false)
       return null
@@ -107,6 +137,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(
     async (input: { identifier?: string; email?: string; password: string }) => {
       const result = await authLogin(input)
+      setCached<CachedAuthSession>(AUTH_SESSION_CACHE_KEY, {
+        user: result.user,
+        public_base_url: null,
+        bootstrap_required: false,
+      })
       setUser(result.user)
       setBootstrapRequired(false)
       return result.user
@@ -117,6 +152,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const register = useCallback(
     async (input: { email: string; name: string; phone?: string; password: string }) => {
       const result = await authRegister(input)
+      setCached<CachedAuthSession>(AUTH_SESSION_CACHE_KEY, {
+        user: result.user,
+        public_base_url: null,
+        bootstrap_required: false,
+      })
       setUser(result.user)
       setBootstrapRequired(false)
       return result.user
@@ -128,6 +168,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (input: { name: string; email: string; phone: string; password: string }) => {
       const result = await authRequestOtp(input)
       if (result.status === 'bootstrapped') {
+        setCached<CachedAuthSession>(AUTH_SESSION_CACHE_KEY, {
+          user: result.user,
+          public_base_url: null,
+          bootstrap_required: false,
+        })
         setUser(result.user)
         setBootstrapRequired(false)
       }
@@ -138,6 +183,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const verifyOtp = useCallback(async (input: { request_id: string; code: string }) => {
     const result = await authVerifyOtp(input)
+    setCached<CachedAuthSession>(AUTH_SESSION_CACHE_KEY, {
+      user: result.user,
+      public_base_url: null,
+      bootstrap_required: false,
+    })
     setUser(result.user)
     setBootstrapRequired(false)
     return result.user

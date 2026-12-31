@@ -197,22 +197,43 @@ function EditableBoard() {
     setPasswordRequired,
   } = useBoardAuth(boardId, user?.id ?? null)
 
+  const initialBoardCacheKey = boardId ? `board:${boardId}:${user?.id ?? 'anon'}` : null
+  const initialDirectoryCacheKey = boardId ? `directory:${boardId}` : null
+  const initialSnapshot =
+    isAuthenticated && initialBoardCacheKey
+      ? (getCached<LoadedBoardSnapshot>(initialBoardCacheKey)?.data ?? null)
+      : null
+  const initialDirectory =
+    isAuthenticated && initialDirectoryCacheKey
+      ? (getCached<DirectoryUser[]>(initialDirectoryCacheKey, DIRECTORY_CACHE_TTL_MS)?.data ?? [])
+      : []
+
   const [currentView, setCurrentView] = useState<BoardView>('kanban')
-  const [columns, setColumns] = useState<Column[]>([])
-  const [cards, setCards] = useState<Card[]>([])
-  const [boardTags, setBoardTags] = useState<BoardTag[]>([])
-  const [teamMembers, setTeamMembers] = useState<DirectoryUser[]>([])
+  const [columns, setColumns] = useState<Column[]>(() => initialSnapshot?.columns ?? [])
+  const [cards, setCards] = useState<Card[]>(() => initialSnapshot?.cards ?? [])
+  const [boardTags, setBoardTags] = useState<BoardTag[]>(() => initialSnapshot?.tags ?? [])
+  const [teamMembers, setTeamMembers] = useState<DirectoryUser[]>(() => initialDirectory)
   const [switcherRefreshKey, setSwitcherRefreshKey] = useState(0)
   const [pendingNoteDraft, setPendingNoteDraft] = useState<NoteDraft | null>(null)
   const [realtimeVersion, setRealtimeVersion] = useState(0)
-  const [backlogColumn, setBacklogColumn] = useState<Column | null>(null)
-  const [boardName, setBoardName] = useState('')
-  const [expiresAt, setExpiresAt] = useState<string | null | undefined>(undefined)
-  const [ownerId, setOwnerId] = useState<string | null>(null)
-  const [visibility, setVisibility] = useState<BoardVisibility>('link')
-  const [role, setRole] = useState<BoardRole | null>(null)
-  const [permissions, setPermissions] = useState<EffectiveBoardPermissions | undefined>(undefined)
-  const [isLoading, setIsLoading] = useState(true)
+  const [backlogColumn, setBacklogColumn] = useState<Column | null>(
+    () => initialSnapshot?.backlog ?? null
+  )
+  const [boardName, setBoardName] = useState(() => initialSnapshot?.board.name ?? '')
+  const [expiresAt, setExpiresAt] = useState<string | null | undefined>(
+    () => initialSnapshot?.board.expires_at ?? undefined
+  )
+  const [ownerId, setOwnerId] = useState<string | null>(
+    () => initialSnapshot?.board.owner_id ?? null
+  )
+  const [visibility, setVisibility] = useState<BoardVisibility>(
+    () => initialSnapshot?.board.visibility ?? 'link'
+  )
+  const [role, setRole] = useState<BoardRole | null>(() => initialSnapshot?.board.role ?? null)
+  const [permissions, setPermissions] = useState<EffectiveBoardPermissions | undefined>(
+    () => initialSnapshot?.permissions
+  )
+  const [isLoading, setIsLoading] = useState(() => initialSnapshot === null)
   const [boardNotFound, setBoardNotFound] = useState(false)
   const [boardForbidden, setBoardForbidden] = useState(false)
   const [newBoardName, setNewBoardName] = useState('')

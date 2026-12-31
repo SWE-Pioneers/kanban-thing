@@ -20,6 +20,7 @@ import { LinkCopyButton } from '@/components/link-copy-button'
 import { useI18n } from '@/contexts/locale-context'
 import { createClient, fetchBoardInfo, fetchSwitcherBoards, updateBoardInfo } from '@/lib/api-client'
 import { boardPassword, writeMessage } from '@/lib/board-writes'
+import { getCached, setCached } from '@/lib/client-cache'
 import { cn } from '@/lib/utils'
 import {
   formatCardLinkDisplay,
@@ -37,6 +38,15 @@ import type {
 } from '@/types'
 
 const BRIEF_MAX_LENGTH = 4000
+const BRIEF_CACHE_TTL_MS = 60_000
+
+interface CachedBoardInfo {
+  brief: string | null
+  links: CardLink[]
+  related_boards: RelatedBoardRef[]
+}
+
+const briefCacheKey = (boardId: string) => `board-info:${boardId}`
 
 const collapsedKey = (boardId: string) => `kanbanthing.brief.collapsed.${boardId}`
 
@@ -72,10 +82,15 @@ export default function BoardBrief({
 }) {
   const { messages, format } = useI18n()
   const client = useMemo(() => createClient(), [])
-  const [brief, setBrief] = useState<string | null | undefined>(undefined)
-  const [boardLinks, setBoardLinks] = useState<CardLink[]>([])
-  const [relatedBoards, setRelatedBoards] = useState<RelatedBoardRef[]>([])
-  const [isLoading, setIsLoading] = useState(true)
+  const initialCachedInfo = getCached<CachedBoardInfo>(briefCacheKey(boardId), BRIEF_CACHE_TTL_MS)?.data ?? null
+  const [brief, setBrief] = useState<string | null | undefined>(() =>
+    initialCachedInfo ? initialCachedInfo.brief : undefined
+  )
+  const [boardLinks, setBoardLinks] = useState<CardLink[]>(() => initialCachedInfo?.links ?? [])
+  const [relatedBoards, setRelatedBoards] = useState<RelatedBoardRef[]>(
+    () => initialCachedInfo?.related_boards ?? []
+  )
+  const [isLoading, setIsLoading] = useState(() => initialCachedInfo === null)
   const [isCollapsed, setIsCollapsed] = useState(() => readBriefCollapsed(boardId))
   const [showAllLinks, setShowAllLinks] = useState(false)
   const [isEditorOpen, setIsEditorOpen] = useState(false)
@@ -97,10 +112,20 @@ export default function BoardBrief({
   useEffect(() => {
     let cancelled = false
 
-    setBrief(undefined)
-    setBoardLinks([])
-    setRelatedBoards([])
-    setIsLoading(true)
+    const cacheKey = briefCacheKey(boardId)
+    const cached = getCached<CachedBoardInfo>(cacheKey, BRIEF_CACHE_TTL_MS)
+
+    if (cached) {
+      setBrief(cached.data.brief)
+      setBoardLinks(cached.data.links)
+      setRelatedBoards(cached.data.related_boards)
+      setIsLoading(false)
+    } else {
+      setBrief(undefined)
+      setBoardLinks([])
+      setRelatedBoards([])
+      setIsLoading(true)
+    }
     setShowAllLinks(false)
     setIsCollapsed(readBriefCollapsed(boardId))
 
@@ -108,10 +133,16 @@ export default function BoardBrief({
       try {
         const info = await fetchBoardInfo(boardId, boardPassword(boardId))
         if (cancelled) return
+        const nextInfo: CachedBoardInfo = {
+          brief: info.brief ?? null,
+          links: info.links ?? [],
+          related_boards: info.related_boards ?? [],
+        }
+        setCached(cacheKey, nextInfo)
         setIsLoading(false)
-        setBrief(info.brief ?? null)
-        setBoardLinks(info.links ?? [])
-        setRelatedBoards(info.related_boards ?? [])
+        setBrief(nextInfo.brief)
+        setBoardLinks(nextInfo.links)
+        setRelatedBoards(nextInfo.related_boards)
         return
       } catch {
         // Fall back to legacy board_brief RPC if needed
@@ -123,9 +154,15 @@ export default function BoardBrief({
       if (cancelled) return
       setIsLoading(false)
       if (error || data?.status !== 'ok') return
-      setBrief(data.brief ?? null)
-      setBoardLinks(data.links ?? [])
-      setRelatedBoards(data.related_boards ?? [])
+      const nextInfo: CachedBoardInfo = {
+        brief: data.brief ?? null,
+        links: data.links ?? [],
+        related_boards: data.related_boards ?? [],
+      }
+      setCached(cacheKey, nextInfo)
+      setBrief(nextInfo.brief)
+      setBoardLinks(nextInfo.links)
+      setRelatedBoards(nextInfo.related_boards)
     }
 
     void load()
@@ -253,9 +290,15 @@ export default function BoardBrief({
           },
           boardPassword(boardId)
         )
-        setBrief(res.brief ?? null)
-        setBoardLinks(res.links ?? [])
-        setRelatedBoards(res.related_boards ?? [])
+        const nextInfo: CachedBoardInfo = {
+          brief: res.brief ?? null,
+          links: res.links ?? [],
+          related_boards: res.related_boards ?? [],
+        }
+        setCached(briefCacheKey(boardId), nextInfo)
+        setBrief(nextInfo.brief)
+        setBoardLinks(nextInfo.links)
+        setRelatedBoards(nextInfo.related_boards)
         setIsEditorOpen(false)
         return
       }
@@ -271,7 +314,13 @@ export default function BoardBrief({
         )
         return
       }
-      setBrief(draft.slice(0, BRIEF_MAX_LENGTH).trim() || null)
+      const nextBrief = draft.slice(0, BRIEF_MAX_LENGTH).trim() || null
+      setCached<CachedBoardInfo>(briefCacheKey(boardId), {
+        brief: nextBrief,
+        links: boardLinks,
+        related_boards: relatedBoards,
+      })
+      setBrief(nextBrief)
       setIsEditorOpen(false)
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : messages.writes.forbidden)

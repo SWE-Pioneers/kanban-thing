@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import BoardBrief from '@/components/board-brief'
+import { clearClientCache } from '@/lib/client-cache'
 
 const { rpc, fetchBoardInfo, fetchSwitcherBoards, updateBoardInfo } = vi.hoisted(() => ({
   rpc: vi.fn(),
@@ -20,6 +21,7 @@ afterEach(cleanup)
 
 beforeEach(() => {
   localStorage.clear()
+  clearClientCache()
   rpc.mockReset()
   fetchBoardInfo.mockReset()
   fetchSwitcherBoards.mockReset()
