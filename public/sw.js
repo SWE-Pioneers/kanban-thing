@@ -1,5 +1,5 @@
 /* global self, caches, URL, fetch */
-const CACHE_NAME = 'wingkanban-shell-v2'
+const CACHE_NAME = 'wingkanban-shell-v3'
 const MAX_ASSET_CACHE_ENTRIES = 60
 const SHELL_ASSETS = [
   '/',
@@ -9,6 +9,23 @@ const SHELL_ASSETS = [
   '/icons/icon-512.png',
   '/brand/wing-badge.png',
 ]
+
+/**
+ * Prevents SPA fallback `200 OK text/html` responses (e.g. during a deploy window)
+ * from ever being cached or served for JS/CSS/font/image asset requests.
+ */
+function isValidAssetResponse(pathname, res) {
+  if (!res || !res.ok || res.type === 'opaque') return false
+  const contentType = (res.headers.get('content-type') || '').toLowerCase()
+  if (contentType.includes('text/html')) return false
+  if (pathname.endsWith('.js') || pathname.endsWith('.mjs')) {
+    return contentType.includes('javascript') || contentType.includes('ecmascript')
+  }
+  if (pathname.endsWith('.css')) {
+    return contentType.includes('text/css')
+  }
+  return true
+}
 
 async function trimAssetCache(cache, maxEntries = MAX_ASSET_CACHE_ENTRIES) {
   const keys = await cache.keys()
@@ -69,24 +86,29 @@ self.addEventListener('fetch', (event) => {
   ) {
     const isHashedAsset = url.pathname.startsWith('/assets/')
     event.respondWith(
-      caches.match(request).then(
-        (cached) =>
-          cached ||
-          fetch(request).then((res) => {
-            if (res.ok) {
-              const copy = res.clone()
-              event.waitUntil(
-                caches.open(CACHE_NAME).then(async (cache) => {
-                  await cache.put(request, copy)
-                  if (isHashedAsset) {
-                    await trimAssetCache(cache, MAX_ASSET_CACHE_ENTRIES)
-                  }
-                })
-              )
-            }
-            return res
-          })
-      )
+      caches.open(CACHE_NAME).then(async (cache) => {
+        const cached = await cache.match(request)
+        if (cached) {
+          if (isValidAssetResponse(url.pathname, cached)) {
+            return cached
+          }
+          // Self-heal any corrupted/HTML entry immediately
+          await cache.delete(request)
+        }
+
+        const res = await fetch(request)
+        if (isValidAssetResponse(url.pathname, res)) {
+          const copy = res.clone()
+          event.waitUntil(
+            cache.put(request, copy).then(() => {
+              if (isHashedAsset) {
+                return trimAssetCache(cache, MAX_ASSET_CACHE_ENTRIES)
+              }
+            })
+          )
+        }
+        return res
+      })
     )
   }
 })
