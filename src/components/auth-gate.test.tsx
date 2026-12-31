@@ -85,4 +85,38 @@ describe('AuthGate', () => {
       screen.getByText(/Create the initial administrator account/i)
     ).toBeTruthy()
   })
+
+  it('renders a <main> landmark, explicit badge dimensions, and WCAG-compliant LanguageToggle', () => {
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <AuthGate>
+          <div>Protected home</div>
+        </AuthGate>
+      </MemoryRouter>
+    )
+
+    expect(screen.getByRole('main')).toBeTruthy()
+
+    const badge = screen.getByAltText('WingCo') as HTMLImageElement
+    expect(badge.getAttribute('width')).toBe('40')
+    expect(badge.getAttribute('height')).toBe('40')
+
+    const toggle = screen.getByRole('button', { name: 'عربي (Switch to Arabic)' })
+    expect(toggle.getAttribute('title')).toBe('Switch to Arabic')
+    expect(toggle.textContent?.trim()).toBe('عربي')
+  })
+
+  it('renders a <main> landmark while auth state is loading', () => {
+    mockAuthState.loading = true
+
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <AuthGate>
+          <div>Protected home</div>
+        </AuthGate>
+      </MemoryRouter>
+    )
+
+    expect(screen.getByRole('main')).toBeTruthy()
+  })
 })

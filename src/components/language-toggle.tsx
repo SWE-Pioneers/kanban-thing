@@ -4,6 +4,8 @@ import { useI18n } from '@/contexts/locale-context'
 
 export function LanguageToggle({ className }: { className?: string }) {
   const { locale, messages, toggleLocale } = useI18n()
+  const switchHint =
+    locale === 'ar' ? messages.common.switchToEnglish : messages.common.switchToArabic
 
   return (
     <Button
@@ -11,7 +13,8 @@ export function LanguageToggle({ className }: { className?: string }) {
       variant="ghost"
       size="sm"
       onClick={toggleLocale}
-      aria-label={locale === 'ar' ? messages.common.switchToEnglish : messages.common.switchToArabic}
+      title={switchHint}
+      aria-label={`${messages.common.languageLabel} (${switchHint})`}
       className={className}
     >
       <Languages aria-hidden className="size-3.5" />

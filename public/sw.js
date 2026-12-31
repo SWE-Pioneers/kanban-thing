@@ -1,5 +1,6 @@
 /* global self, caches, URL, fetch */
-const CACHE_NAME = 'wingkanban-shell-v1'
+const CACHE_NAME = 'wingkanban-shell-v2'
+const MAX_ASSET_CACHE_ENTRIES = 60
 const SHELL_ASSETS = [
   '/',
   '/manifest.webmanifest',
@@ -8,6 +9,14 @@ const SHELL_ASSETS = [
   '/icons/icon-512.png',
   '/brand/wing-badge.png',
 ]
+
+async function trimAssetCache(cache, maxEntries = MAX_ASSET_CACHE_ENTRIES) {
+  const keys = await cache.keys()
+  const assetKeys = keys.filter((req) => new URL(req.url).pathname.startsWith('/assets/'))
+  if (assetKeys.length <= maxEntries) return
+  const excess = assetKeys.length - maxEntries
+  await Promise.all(assetKeys.slice(0, excess).map((req) => cache.delete(req)))
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -35,7 +44,15 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url)
   if (url.origin !== self.location.origin) return
-  if (url.pathname.startsWith('/api/') || url.pathname === '/mcp') return
+  if (
+    url.pathname === '/api' ||
+    url.pathname.startsWith('/api/') ||
+    url.pathname === '/mcp' ||
+    url.pathname.startsWith('/mcp/') ||
+    url.pathname.startsWith('/cdn-cgi/')
+  ) {
+    return
+  }
 
   if (request.mode === 'navigate') {
     event.respondWith(
@@ -50,6 +67,7 @@ self.addEventListener('fetch', (event) => {
     url.pathname.startsWith('/icons/') ||
     url.pathname.startsWith('/brand/')
   ) {
+    const isHashedAsset = url.pathname.startsWith('/assets/')
     event.respondWith(
       caches.match(request).then(
         (cached) =>
@@ -57,7 +75,14 @@ self.addEventListener('fetch', (event) => {
           fetch(request).then((res) => {
             if (res.ok) {
               const copy = res.clone()
-              void caches.open(CACHE_NAME).then((cache) => cache.put(request, copy))
+              event.waitUntil(
+                caches.open(CACHE_NAME).then(async (cache) => {
+                  await cache.put(request, copy)
+                  if (isHashedAsset) {
+                    await trimAssetCache(cache, MAX_ASSET_CACHE_ENTRIES)
+                  }
+                })
+              )
             }
             return res
           })

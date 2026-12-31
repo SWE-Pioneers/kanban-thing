@@ -149,7 +149,7 @@ describe('i18n dictionaries & RTL behavior', () => {
 
     expect(document.documentElement.getAttribute('dir')).toBe('ltr')
 
-    const toggleBtn = screen.getByRole('button', { name: 'Switch to Arabic' })
+    const toggleBtn = screen.getByRole('button', { name: 'عربي (Switch to Arabic)' })
     fireEvent.click(toggleBtn)
 
     expect(document.documentElement.getAttribute('dir')).toBe('rtl')

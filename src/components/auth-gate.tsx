@@ -40,15 +40,15 @@ export function AuthGate({ children, allowReadOnlyBoard = false }: AuthGateProps
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-canvas">
+      <main className="flex min-h-screen items-center justify-center bg-canvas">
         <Spinner size="lg" />
-      </div>
+      </main>
     )
   }
 
   if (!user) {
     return (
-      <div className="relative flex min-h-screen flex-col items-center justify-center bg-canvas px-4 py-10">
+      <main className="relative flex min-h-screen flex-col items-center justify-center bg-canvas px-4 py-10">
         <div className="absolute end-4 top-4">
           <LanguageToggle />
         </div>
@@ -57,6 +57,8 @@ export function AuthGate({ children, allowReadOnlyBoard = false }: AuthGateProps
             <img
               src="/brand/wing-badge.png"
               alt="WingCo"
+              width={40}
+              height={40}
               className="size-10 shrink-0 rounded-control object-cover shadow-sm"
             />
             <div className="min-w-0">
@@ -99,7 +101,7 @@ export function AuthGate({ children, allowReadOnlyBoard = false }: AuthGateProps
             initialEmail={invitedEmail}
           />
         </div>
-      </div>
+      </main>
     )
   }
 
