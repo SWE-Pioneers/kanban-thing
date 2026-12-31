@@ -8,6 +8,7 @@ import { useI18n } from '@/contexts/locale-context'
 import { createClient } from '@/lib/api-client'
 import { readBoard } from '@/lib/board-writes'
 import { DEFAULT_CARD_FILTERS, filterCards, type CardFilters } from '@/lib/card-filters'
+import { dedupeFetch, getCached } from '@/lib/client-cache'
 import { dueDateToDay, formatDueDate } from '@/lib/date-utils'
 import { Badge, Button, Skeleton } from '@/components/ui'
 
@@ -16,6 +17,12 @@ const WINDOW_DAYS = 7
 const TICK_MS = 60000
 const DIGEST_ROWS = 10
 const BACKLOG_NAME = 'Backlog'
+const PULSE_CACHE_TTL_MS = 30_000
+
+interface PulseSnapshot {
+  columns: PulseColumn[]
+  cards: PulseCard[]
+}
 
 interface Move {
   from_column: string
@@ -132,9 +139,11 @@ export default function PulseView({
 }: PulseViewProps) {
   const { locale, messages, dateLocale } = useI18n()
   const isAr = locale === 'ar'
-  const [columns, setColumns] = useState<PulseColumn[]>([])
-  const [cards, setCards] = useState<PulseCard[]>([])
-  const [loading, setLoading] = useState(true)
+  const cacheKey = `pulse:${boardId}`
+  const initialCached = getCached<PulseSnapshot>(cacheKey, PULSE_CACHE_TTL_MS)
+  const [columns, setColumns] = useState<PulseColumn[]>(() => initialCached?.data.columns ?? [])
+  const [cards, setCards] = useState<PulseCard[]>(() => initialCached?.data.cards ?? [])
+  const [loading, setLoading] = useState(() => !initialCached)
   const [failed, setFailed] = useState(false)
   const [copied, setCopied] = useState(false)
   const [now, setNow] = useState(() => Date.now())
@@ -148,39 +157,64 @@ export default function PulseView({
     let cancelled = false
 
     const load = async () => {
-      setLoading(true)
+      const cached = getCached<PulseSnapshot>(cacheKey, PULSE_CACHE_TTL_MS)
+      if (cached) {
+        setColumns(cached.data.columns)
+        setCards(cached.data.cards)
+        setLoading(false)
+        setFailed(false)
+        if (cached.fresh) {
+          return
+        }
+      } else {
+        setLoading(true)
+      }
       setFailed(false)
 
-      const board = await readBoard(createClient(), boardId, true).catch(error => {
-        console.error('Failed to load card activity', error)
-        return null
-      })
-      if (cancelled) return
+      let snapshot: PulseSnapshot
+      try {
+        snapshot = await dedupeFetch(
+          cacheKey,
+          async () => {
+            const board = await readBoard(createClient(), boardId, true)
+            if (board.status !== 'ok') {
+              throw new Error(`Failed to read board activity (${board.status})`)
+            }
 
-      if (board === null || board.status !== 'ok') {
-        setFailed(true)
+            const movesByCard = new Map<string, Move[]>()
+            for (const entry of board.card_history) {
+              movesByCard.set(entry.card_id, [...(movesByCard.get(entry.card_id) ?? []), entry])
+            }
+
+            return {
+              columns: board.columns,
+              cards: board.cards.map(card => ({
+                id: card.id,
+                title: card.title,
+                description: card.description,
+                color: card.color,
+                due_date: card.due_date,
+                created_at: card.created_at,
+                column_id: card.column_id,
+                card_history: movesByCard.get(card.id) ?? [],
+              })),
+            }
+          },
+          { ttlMs: PULSE_CACHE_TTL_MS }
+        )
+      } catch (error) {
+        console.error('Failed to load card activity', error)
+        if (cancelled) return
+        if (!cached) {
+          setFailed(true)
+        }
         setLoading(false)
         return
       }
 
-      const movesByCard = new Map<string, Move[]>()
-      for (const entry of board.card_history) {
-        movesByCard.set(entry.card_id, [...(movesByCard.get(entry.card_id) ?? []), entry])
-      }
-
-      setColumns(board.columns)
-      setCards(
-        board.cards.map(card => ({
-          id: card.id,
-          title: card.title,
-          description: card.description,
-          color: card.color,
-          due_date: card.due_date,
-          created_at: card.created_at,
-          column_id: card.column_id,
-          card_history: movesByCard.get(card.id) ?? [],
-        }))
-      )
+      if (cancelled) return
+      setColumns(snapshot.columns)
+      setCards(snapshot.cards)
       setLoading(false)
     }
 
@@ -188,7 +222,7 @@ export default function PulseView({
     return () => {
       cancelled = true
     }
-  }, [boardId])
+  }, [boardId, cacheKey])
 
   useEffect(() => {
     if (!copied) return

@@ -9,6 +9,7 @@ import { createClient } from '@/lib/api-client'
 import { BACKLOG_NAME } from '@/lib/backlog'
 import { readBoard } from '@/lib/board-writes'
 import { DEFAULT_CARD_FILTERS, filterCards, type CardFilters } from '@/lib/card-filters'
+import { dedupeFetch, getCached, invalidateCache } from '@/lib/client-cache'
 import { formatDueDate, isDueSoon } from '@/lib/date-utils'
 import { Badge, Button, Modal, Select, Skeleton } from '@/components/ui'
 import { cn } from '@/lib/utils'
@@ -49,6 +50,7 @@ interface TimelineViewProps {
 
 const VISIBLE_ENTRIES = 4
 const TICK_MS = 60000
+const TIMELINE_CACHE_TTL_MS = 30_000
 
 const entriesOf = (card: TimelineCard, cardCreatedLabel: string): Entry[] => {
   if (card.events.length > 0) {
@@ -274,13 +276,16 @@ export default function TimelineView({
 }: TimelineViewProps) {
   const { locale, messages } = useI18n()
   const isAr = locale === 'ar'
-  const [cards, setCards] = useState<TimelineCard[]>([])
-  const [loading, setLoading] = useState(true)
+  const cacheKey = `timeline:${boardId}`
+  const initialCached = getCached<TimelineCard[]>(cacheKey, TIMELINE_CACHE_TTL_MS)
+  const [cards, setCards] = useState<TimelineCard[]>(() => initialCached?.data ?? [])
+  const [loading, setLoading] = useState(() => !initialCached)
   const [failed, setFailed] = useState(false)
   const [range, setRange] = useState<Range>('30')
   const [sortBy, setSortBy] = useState<SortBy>('updated')
   const [now, setNow] = useState(() => Date.now())
-  const hasLoadedRef = useRef(false)
+  const hasLoadedRef = useRef(Boolean(initialCached))
+  const lastRealtimeVersionRef = useRef(realtimeVersion)
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), TICK_MS)
@@ -288,70 +293,105 @@ export default function TimelineView({
   }, [])
 
   useEffect(() => {
-    hasLoadedRef.current = false
-  }, [boardId])
+    const hit = getCached<TimelineCard[]>(cacheKey, TIMELINE_CACHE_TTL_MS)
+    hasLoadedRef.current = Boolean(hit)
+    if (hit) {
+      setCards(hit.data)
+      setLoading(false)
+      setFailed(false)
+    }
+  }, [cacheKey])
 
   useEffect(() => {
     let cancelled = false
+    const realtimeChanged = realtimeVersion !== lastRealtimeVersionRef.current
+    lastRealtimeVersionRef.current = realtimeVersion
+
+    if (realtimeChanged) {
+      invalidateCache(cacheKey)
+    }
 
     const load = async () => {
-      if (!hasLoadedRef.current) {
+      const cached = realtimeChanged
+        ? null
+        : getCached<TimelineCard[]>(cacheKey, TIMELINE_CACHE_TTL_MS)
+
+      if (cached) {
+        setCards(cached.data)
+        setLoading(false)
+        setFailed(false)
+        hasLoadedRef.current = true
+        if (cached.fresh) {
+          return
+        }
+      } else if (!hasLoadedRef.current) {
         setLoading(true)
       }
       setFailed(false)
 
-      const board = await readBoard(createClient(), boardId, true).catch((error) => {
-        console.error('Failed to load card history', error)
-        return null
-      })
-      if (cancelled) return
+      let nextCards: TimelineCard[]
+      try {
+        nextCards = await dedupeFetch(
+          cacheKey,
+          async () => {
+            const board = await readBoard(createClient(), boardId, true)
+            if (board.status !== 'ok') {
+              throw new Error(`Failed to read board timeline (${board.status})`)
+            }
 
-      if (board === null || board.status !== 'ok') {
-        setCards([])
-        setFailed(true)
+            const columnNames = new Map(board.columns.map((column) => [column.id, column.name]))
+            const historyByCard = new Map<string, CardHistory[]>()
+            for (const entry of board.card_history) {
+              historyByCard.set(entry.card_id, [...(historyByCard.get(entry.card_id) ?? []), entry])
+            }
+
+            const eventsByCard = new Map<string, BoardEvent[]>()
+            for (const event of board.events ?? []) {
+              let targetCardId: string | null = null
+              if (event.entity_type === 'card' && event.entity_id) {
+                targetCardId = event.entity_id
+              } else if (
+                event.entity_type === 'note' &&
+                event.diff &&
+                typeof event.diff.card_id === 'string'
+              ) {
+                targetCardId = event.diff.card_id
+              }
+
+              if (targetCardId) {
+                eventsByCard.set(targetCardId, [...(eventsByCard.get(targetCardId) ?? []), event])
+              }
+            }
+
+            return board.cards.map((card) => ({
+              id: card.id,
+              title: card.title,
+              description: card.description,
+              color: card.color,
+              due_date: card.due_date,
+              column_id: card.column_id,
+              created_at: card.created_at,
+              created_by_name: card.created_by_name,
+              column_name: columnNames.get(card.column_id) ?? '',
+              card_history: historyByCard.get(card.id) ?? [],
+              events: eventsByCard.get(card.id) ?? [],
+            }))
+          },
+          { ttlMs: TIMELINE_CACHE_TTL_MS, force: realtimeChanged }
+        )
+      } catch (error) {
+        console.error('Failed to load card history', error)
+        if (cancelled) return
+        if (!hasLoadedRef.current) {
+          setCards([])
+          setFailed(true)
+        }
         setLoading(false)
         return
       }
 
-      const columnNames = new Map(board.columns.map((column) => [column.id, column.name]))
-      const historyByCard = new Map<string, CardHistory[]>()
-      for (const entry of board.card_history) {
-        historyByCard.set(entry.card_id, [...(historyByCard.get(entry.card_id) ?? []), entry])
-      }
-
-      const eventsByCard = new Map<string, BoardEvent[]>()
-      for (const event of board.events ?? []) {
-        let targetCardId: string | null = null
-        if (event.entity_type === 'card' && event.entity_id) {
-          targetCardId = event.entity_id
-        } else if (
-          event.entity_type === 'note' &&
-          event.diff &&
-          typeof event.diff.card_id === 'string'
-        ) {
-          targetCardId = event.diff.card_id
-        }
-
-        if (targetCardId) {
-          eventsByCard.set(targetCardId, [...(eventsByCard.get(targetCardId) ?? []), event])
-        }
-      }
-
-      setCards(
-        board.cards.map((card) => ({
-          id: card.id,
-          title: card.title,
-          description: card.description,
-          color: card.color,
-          due_date: card.due_date,
-          column_id: card.column_id,
-          created_at: card.created_at,
-          created_by_name: card.created_by_name,
-          column_name: columnNames.get(card.column_id) ?? '',
-          card_history: historyByCard.get(card.id) ?? [],
-          events: eventsByCard.get(card.id) ?? [],
-        }))
-      )
+      if (cancelled) return
+      setCards(nextCards)
       hasLoadedRef.current = true
       setLoading(false)
     }
@@ -360,7 +400,7 @@ export default function TimelineView({
     return () => {
       cancelled = true
     }
-  }, [boardId, realtimeVersion])
+  }, [boardId, cacheKey, realtimeVersion])
 
   const visible = useMemo(() => {
     const activity = (card: TimelineCard) =>

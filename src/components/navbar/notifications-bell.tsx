@@ -18,6 +18,7 @@ import {
   markBoardNotificationsRead,
   markNotificationRead,
 } from '@/lib/api-client'
+import { dedupeFetch, getCached, invalidateCache, setCached } from '@/lib/client-cache'
 import { useAuth } from '@/contexts/auth-context'
 import { useI18n } from '@/contexts/locale-context'
 import { cn } from '@/lib/utils'
@@ -122,6 +123,10 @@ function NotificationRow({
   )
 }
 
+const NOTIFS_POLL_INTERVAL_MS = 90_000
+const NOTIFS_OPEN_STALE_MS = 10_000
+const NOTIFS_VISIBILITY_STALE_MS = 30_000
+
 export function NotificationsBell({
   boardId,
   refreshKey = 0,
@@ -132,38 +137,79 @@ export function NotificationsBell({
 }: NotificationsBellProps) {
   const { user } = useAuth()
   const { messages } = useI18n()
+  const cacheKey = `notifs:${boardId}`
   const [open, setOpen] = useState(false)
-  const [notifications, setNotifications] = useState<BoardNotification[]>([])
+  const [notifications, setNotifications] = useState<BoardNotification[]>(
+    () => getCached<BoardNotification[]>(cacheKey)?.data ?? []
+  )
   const [loading, setLoading] = useState(false)
   const [clearingAll, setClearingAll] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [sheetNotif, setSheetNotif] = useState<BoardNotification | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
+  const prevRefreshKeyRef = useRef(refreshKey)
 
-  const loadNotifications = useCallback(async () => {
-    if (!user) {
-      setNotifications([])
-      return
-    }
-    setLoading(true)
-    try {
-      const res = await fetchBoardNotifications(boardId)
-      setNotifications(res.notifications)
-    } catch {
-      // Non-fatal notification fetch error
-    } finally {
-      setLoading(false)
-    }
-  }, [boardId, user])
+  const loadNotifications = useCallback(
+    async (opts?: { force?: boolean; ttlMs?: number }) => {
+      if (!user) {
+        setNotifications([])
+        return
+      }
+      const ttlMs = opts?.ttlMs ?? NOTIFS_OPEN_STALE_MS
+      const cached = getCached<BoardNotification[]>(cacheKey, ttlMs)
+      if (cached) {
+        setNotifications(cached.data)
+      }
+      if (!opts?.force && cached?.fresh) {
+        return
+      }
+      if (!cached) {
+        setLoading(true)
+      }
+      try {
+        const list = await dedupeFetch(
+          cacheKey,
+          async () => (await fetchBoardNotifications(boardId)).notifications,
+          { ttlMs, force: opts?.force }
+        )
+        setNotifications(list)
+      } catch {
+        // Non-fatal notification fetch error
+      } finally {
+        setLoading(false)
+      }
+    },
+    [boardId, cacheKey, user]
+  )
 
   useEffect(() => {
     if (!user) return
-    void loadNotifications()
+    const refreshChanged = refreshKey !== prevRefreshKeyRef.current
+    prevRefreshKeyRef.current = refreshKey
+
+    void loadNotifications(
+      refreshChanged ? { force: true } : { ttlMs: NOTIFS_OPEN_STALE_MS }
+    )
+
     const timer = window.setInterval(() => {
-      void loadNotifications()
-    }, 30_000)
-    return () => window.clearInterval(timer)
-  }, [user, boardId, refreshKey, loadNotifications])
+      if (document.visibilityState !== 'visible') return
+      void loadNotifications({ force: true })
+    }, NOTIFS_POLL_INTERVAL_MS)
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') return
+      const cached = getCached<BoardNotification[]>(cacheKey, NOTIFS_VISIBILITY_STALE_MS)
+      if (!cached || !cached.fresh) {
+        void loadNotifications({ force: true })
+      }
+    }
+
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+    }
+  }, [user, boardId, cacheKey, refreshKey, loadNotifications])
 
   useEffect(() => {
     if (!open) return
@@ -198,7 +244,7 @@ export function NotificationsBell({
     const nextOpen = !open
     setOpen(nextOpen)
     if (nextOpen) {
-      void loadNotifications()
+      void loadNotifications({ ttlMs: NOTIFS_OPEN_STALE_MS })
     }
   }
 
@@ -208,7 +254,12 @@ export function NotificationsBell({
     try {
       await markBoardNotificationsRead(boardId)
       const now = new Date().toISOString()
-      setNotifications((prev) => prev.map((n) => (n.read_at ? n : { ...n, read_at: now })))
+      setNotifications((prev) => {
+        const next = prev.map((n) => (n.read_at ? n : { ...n, read_at: now }))
+        setCached(cacheKey, next)
+        return next
+      })
+      invalidateCache('switcher')
       onNotificationsCleared?.()
     } catch {
       onError?.('Could not clear board notifications.')
@@ -223,9 +274,14 @@ export function NotificationsBell({
     try {
       await markNotificationRead(boardId, notif.id)
       const now = new Date().toISOString()
-      setNotifications((prev) =>
-        prev.map((item) => (item.id === notif.id ? { ...item, read_at: now } : item))
-      )
+      setNotifications((prev) => {
+        const next = prev.map((item) =>
+          item.id === notif.id ? { ...item, read_at: now } : item
+        )
+        setCached(cacheKey, next)
+        return next
+      })
+      invalidateCache('switcher')
       onNotificationsCleared?.()
     } catch {
       onError?.('Could not clear notification.')

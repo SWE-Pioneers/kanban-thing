@@ -6,6 +6,7 @@ import {
   forgetBoardPassword,
   rememberBoardPassword,
 } from '@/lib/board-writes'
+import { clearClientCache } from '@/lib/client-cache'
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }))
 
@@ -17,6 +18,7 @@ describe('board password probe', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
     rpc.mockReset()
+    clearClientCache()
     forgetBoardPassword('board-1')
     localStorage.clear()
     sessionStorage.clear()
@@ -109,5 +111,41 @@ describe('board password probe', () => {
     expect(sessionStorage.getItem('board_password_board-1')).toBe('legacy-secret')
     expect(localStorage.getItem('board_password_board-1')).toBeNull()
     expect(localStorage.getItem('board_access_board-1')).toBeNull()
+  })
+
+  it('reuses cached auth outcomes when switching back and invalidates on lock/setPasswordRequired', async () => {
+    rpc
+      .mockResolvedValueOnce({ data: false, error: null })
+      .mockResolvedValueOnce({ data: false, error: null })
+      .mockResolvedValueOnce({ data: true, error: null })
+
+    const { result, rerender } = renderHook(
+      ({ id }) => useBoardAuth(id, 'user-1'),
+      { initialProps: { id: 'board-1' as string | null } }
+    )
+
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+    expect(result.current.isAuthenticated).toBe(true)
+    expect(rpc).toHaveBeenCalledTimes(1)
+
+    // Switch to another board and back to board-1 — board-1 should hit cache
+    rerender({ id: 'board-2' })
+    await waitFor(() => expect(rpc).toHaveBeenCalledTimes(2))
+
+    rerender({ id: 'board-1' })
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+    expect(result.current.isAuthenticated).toBe(true)
+    expect(rpc).toHaveBeenCalledTimes(2)
+
+    // setPasswordRequired invalidates cache so a subsequent check re-probes
+    act(() => result.current.setPasswordRequired(true))
+    rerender({ id: 'board-2' })
+    rerender({ id: 'board-1' })
+    await waitFor(() => {
+      expect(rpc).toHaveBeenCalledTimes(3)
+      expect(result.current.isLoading).toBe(false)
+    })
+    expect(result.current.requiresPassword).toBe(true)
+    expect(result.current.isAuthenticated).toBe(false)
   })
 })

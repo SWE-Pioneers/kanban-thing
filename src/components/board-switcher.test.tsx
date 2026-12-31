@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { BoardSwitcher } from '@/components/board-switcher'
+import { clearClientCache } from '@/lib/client-cache'
 import type { BoardSwitcherItem, User } from '@/types'
 
 const mockUser: User = {
@@ -49,7 +50,10 @@ vi.mock('@/lib/api-client', () => ({
   })),
 }))
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  clearClientCache()
+})
 
 describe('BoardSwitcher', () => {
   it('shows a red circle unread dot on the trigger when other boards have unread notifications', async () => {

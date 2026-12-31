@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { LibraryBig, LogIn, LogOut, Settings, ShieldCheck, UserCog } from 'lucide-react'
 import {
@@ -12,6 +12,20 @@ import {
 import { useAuth } from '@/contexts/auth-context'
 import { useI18n } from '@/contexts/locale-context'
 import { fetchAdminOtps } from '@/lib/api-client'
+import { clearClientCache, dedupeFetch, getCached } from '@/lib/client-cache'
+import type { AdminOtpItem } from '@/types'
+
+const ADMIN_OTPS_CACHE_KEY = 'admin-otps'
+const ADMIN_OTPS_POLL_INTERVAL_MS = 60_000
+const ADMIN_OTPS_OPEN_STALE_MS = 10_000
+const ADMIN_OTPS_VISIBILITY_STALE_MS = 30_000
+
+function countActiveOtps(otps: AdminOtpItem[]): number {
+  const now = Date.now()
+  return otps.filter(
+    (item) => !item.consumed_at && new Date(item.expires_at).getTime() > now
+  ).length
+}
 
 function initialsFor(name: string, email: string): string {
   const source = (name || email).trim()
@@ -39,34 +53,72 @@ export function AccountMenu() {
     openProfileSettingsModal,
   } = useAuth()
   const { messages } = useI18n()
-  const [pendingOtpCount, setPendingOtpCount] = useState(0)
-
   const isAdmin = user?.role === 'admin'
+  const [pendingOtpCount, setPendingOtpCount] = useState(() =>
+    isAdmin
+      ? countActiveOtps(getCached<AdminOtpItem[]>(ADMIN_OTPS_CACHE_KEY)?.data ?? [])
+      : 0
+  )
+  const prevModalOpenRef = useRef(adminOtpModalOpen)
 
-  const refreshOtpCount = useCallback(async () => {
-    if (!isAdmin) {
-      setPendingOtpCount(0)
-      return
-    }
-    try {
-      const { otps } = await fetchAdminOtps()
-      const now = Date.now()
-      const active = otps.filter(
-        (item) => !item.consumed_at && new Date(item.expires_at).getTime() > now
-      ).length
-      setPendingOtpCount(active)
-    } catch {
-      // Non-fatal badge poll error
-    }
-  }, [isAdmin])
+  const refreshOtpCount = useCallback(
+    async (opts?: { force?: boolean; ttlMs?: number }) => {
+      if (!isAdmin) {
+        setPendingOtpCount(0)
+        return
+      }
+      const ttlMs = opts?.ttlMs ?? ADMIN_OTPS_OPEN_STALE_MS
+      const cached = getCached<AdminOtpItem[]>(ADMIN_OTPS_CACHE_KEY, ttlMs)
+      if (cached) {
+        setPendingOtpCount(countActiveOtps(cached.data))
+      }
+      if (!opts?.force && cached?.fresh) {
+        return
+      }
+      try {
+        const otps = await dedupeFetch(
+          ADMIN_OTPS_CACHE_KEY,
+          async () => (await fetchAdminOtps()).otps,
+          { ttlMs, force: opts?.force }
+        )
+        setPendingOtpCount(countActiveOtps(otps))
+      } catch {
+        // Non-fatal badge poll error
+      }
+    },
+    [isAdmin]
+  )
 
   useEffect(() => {
     if (!isAdmin) return
-    void refreshOtpCount()
+    const modalChanged = adminOtpModalOpen !== prevModalOpenRef.current
+    prevModalOpenRef.current = adminOtpModalOpen
+
+    void refreshOtpCount(
+      modalChanged ? { force: true } : { ttlMs: ADMIN_OTPS_OPEN_STALE_MS }
+    )
+
     const timer = window.setInterval(() => {
-      void refreshOtpCount()
-    }, 30_000)
-    return () => window.clearInterval(timer)
+      if (document.visibilityState !== 'visible') return
+      void refreshOtpCount({ force: true })
+    }, ADMIN_OTPS_POLL_INTERVAL_MS)
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') return
+      const cached = getCached<AdminOtpItem[]>(
+        ADMIN_OTPS_CACHE_KEY,
+        ADMIN_OTPS_VISIBILITY_STALE_MS
+      )
+      if (!cached || !cached.fresh) {
+        void refreshOtpCount({ force: true })
+      }
+    }
+
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+    }
   }, [isAdmin, refreshOtpCount, adminOtpModalOpen])
 
   if (loading) {
@@ -135,7 +187,11 @@ export function AccountMenu() {
         </>
       )}
 
-      <DropdownMenu onOpenChange={(open) => open && isAdmin && void refreshOtpCount()}>
+      <DropdownMenu
+        onOpenChange={(open) =>
+          open && isAdmin && void refreshOtpCount({ ttlMs: ADMIN_OTPS_OPEN_STALE_MS })
+        }
+      >
         <DropdownMenuTrigger asChild>
           <Button
             variant="ghost"
@@ -200,7 +256,13 @@ export function AccountMenu() {
             </Link>
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem destructive onSelect={() => void logout()}>
+          <DropdownMenuItem
+            destructive
+            onSelect={() => {
+              clearClientCache()
+              void logout()
+            }}
+          >
             <LogOut />
             {messages.auth.signOut}
           </DropdownMenuItem>

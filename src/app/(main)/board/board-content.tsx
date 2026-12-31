@@ -23,20 +23,27 @@ import {
 } from '@/components'
 import BoardBrief from '@/components/board-brief'
 import CardFilters from '@/components/board/card-filters'
-import CardDetail from '@/components/card-detail'
-import CardEditor, { type CardEditorData } from '@/components/card-editor'
-import ColumnEditor from '@/components/column-editor'
+import type { CardEditorData } from '@/components/card-editor'
 import type { NoteDraft } from '@/components/notes-view'
 import type { BoardView } from '@/components/view-switcher'
 import { CardPreview } from '@/components/sortable-card'
 import { HorizontalScrollArea } from '@/components/horizontal-scroll-area'
 import { PasswordProtection } from '@/components/password-protection'
 
+const loadCardDetail = () => import('@/components/card-detail')
+const loadCardEditor = () => import('@/components/card-editor')
+const loadColumnEditor = () => import('@/components/column-editor')
+
+const CardDetail = lazy(loadCardDetail)
+const CardEditor = lazy(loadCardEditor)
+const ColumnEditor = lazy(loadColumnEditor)
 const CalendarView = lazy(() => import('@/components/calendar-view'))
 const TimelineView = lazy(() => import('@/components/timeline-view'))
 const PulseView = lazy(() => import('@/components/pulse-view'))
 const NotesView = lazy(() => import('@/components/notes-view'))
 const ReadOnlyBoard = lazy(() => import('@/components/read-only-board'))
+
+let prefetchedBoardModals = false
 import { Button, IconButton, Input, Modal, ModalFooter, Skeleton } from '@/components/ui'
 import {
   boardScreenReaderInstructions,
@@ -90,6 +97,13 @@ import { useBoardAuth } from '@/hooks/use-board-auth'
 import { useBoardRealtime } from '@/hooks/use-board-realtime'
 import { useDocumentTitle } from '@/hooks/use-document-title'
 import { createBoardPermissionHelpers } from '@/lib/board-permissions'
+import {
+  clearClientCache,
+  dedupeFetch,
+  getCached,
+  invalidateCache,
+  setCached,
+} from '@/lib/client-cache'
 import type {
   BoardRole,
   BoardTag,
@@ -114,6 +128,10 @@ const fetchBoard = async (client: ApiClient, boardId: string) => {
     permissions: payload.permissions,
   }
 }
+
+type LoadedBoardSnapshot = Exclude<Awaited<ReturnType<typeof fetchBoard>>, string>
+
+const DIRECTORY_CACHE_TTL_MS = 60_000
 
 function BoardSkeleton() {
   return (
@@ -262,28 +280,16 @@ function EditableBoard() {
   const nameOfColumn = (columnId: string) =>
     allColumns.find((column) => column.id === columnId)?.name ?? messages.common.unknown
 
-  const handleWriteResult = (result: WriteResult, message: string) => {
-    if (result === 'not_found') return setBoardNotFound(true)
-    setErrorMessage(writeMessage(result, message))
-    if (result === 'wrong_password') lock()
-  }
+  const boardCacheKey = boardId ? `board:${boardId}:${user?.id ?? 'anon'}` : null
+  const directoryCacheKey = boardId ? `directory:${boardId}` : null
 
-  const refreshBoard = useCallback(async () => {
-    if (!boardId || !isAuthenticated) return
-
-    const board = await fetchBoard(client, boardId).catch((error) => {
-      console.error('Board refresh failed:', error)
-      return null
-    })
-    if (board === null) return
-
-    if (typeof board === 'string') {
-      if (board === 'not_found') setBoardNotFound(true)
-      else if (board === 'forbidden') setBoardForbidden(true)
-      else lock()
-      return
+  const invalidateBoardCache = useCallback(() => {
+    if (boardId) {
+      invalidateCache(`board:${boardId}:`)
     }
+  }, [boardId])
 
+  const applyBoardSnapshot = useCallback((board: LoadedBoardSnapshot) => {
     setBoardName(board.board.name)
     setExpiresAt(board.board.expires_at ?? null)
     setOwnerId(board.board.owner_id ?? null)
@@ -294,24 +300,56 @@ function EditableBoard() {
     setColumns(board.columns)
     setCards(board.cards)
     setBoardTags(board.tags)
+  }, [])
 
-    void fetchBoardDirectory(boardId, boardPassword(boardId))
-      .then((res) => {
-        setTeamMembers(res.users)
+  const handleWriteResult = (result: WriteResult, message: string) => {
+    if (result === 'not_found') return setBoardNotFound(true)
+    setErrorMessage(writeMessage(result, message))
+    if (result === 'wrong_password') lock()
+  }
+
+  const refreshBoard = useCallback(async () => {
+    if (!boardId || !isAuthenticated || !boardCacheKey || !directoryCacheKey) return
+
+    const board = await fetchBoard(client, boardId).catch((error) => {
+      console.error('Board refresh failed:', error)
+      return null
+    })
+    if (board === null) return
+
+    if (typeof board === 'string') {
+      invalidateBoardCache()
+      if (board === 'not_found') setBoardNotFound(true)
+      else if (board === 'forbidden') setBoardForbidden(true)
+      else lock()
+      return
+    }
+
+    setCached(boardCacheKey, board)
+    applyBoardSnapshot(board)
+
+    void dedupeFetch(
+      directoryCacheKey,
+      async () => (await fetchBoardDirectory(boardId, boardPassword(boardId))).users,
+      { ttlMs: DIRECTORY_CACHE_TTL_MS, force: true }
+    )
+      .then((users) => {
+        setTeamMembers(users)
       })
       .catch(() => {
         // Keep existing team members on transient directory failure
       })
-  }, [boardId, client, isAuthenticated, lock])
+  }, [applyBoardSnapshot, boardCacheKey, boardId, client, directoryCacheKey, invalidateBoardCache, isAuthenticated, lock])
 
   const handleBoardUpdated = useCallback(() => {
+    invalidateBoardCache()
     setRealtimeVersion((version) => version + 1)
     if (activeCardIdRef.current !== null) {
       pendingRefreshRef.current = true
       return
     }
     void refreshBoard()
-  }, [refreshBoard])
+  }, [invalidateBoardCache, refreshBoard])
 
   useBoardRealtime({
     boardId,
@@ -320,12 +358,25 @@ function EditableBoard() {
   })
 
   useEffect(() => {
-    if (!boardId || !isAuthenticated) return
+    if (!boardId || !isAuthenticated || !boardCacheKey || !directoryCacheKey) return
     let cancelled = false
 
-    setIsLoading(true)
+    const cachedBoard = getCached<LoadedBoardSnapshot>(boardCacheKey)
+    const cachedDirectory = getCached<DirectoryUser[]>(directoryCacheKey, DIRECTORY_CACHE_TTL_MS)
+
     setBoardNotFound(false)
     setBoardForbidden(false)
+
+    if (cachedBoard) {
+      applyBoardSnapshot(cachedBoard.data)
+      setIsLoading(false)
+    } else {
+      setIsLoading(true)
+    }
+
+    if (cachedDirectory) {
+      setTeamMembers(cachedDirectory.data)
+    }
 
     const loadBoard = async () => {
       const board = await fetchBoard(client, boardId).catch((error) => {
@@ -335,12 +386,16 @@ function EditableBoard() {
       if (cancelled) return
 
       if (board === null) {
-        setErrorMessage('Could not load this board.')
-        setIsLoading(false)
+        if (!cachedBoard) {
+          setErrorMessage('Could not load this board.')
+          setIsLoading(false)
+        }
         return
       }
 
       if (typeof board === 'string') {
+        invalidateBoardCache()
+        invalidateCache(directoryCacheKey)
         if (board === 'not_found') setBoardNotFound(true)
         else if (board === 'forbidden') setBoardForbidden(true)
         else lock()
@@ -348,16 +403,8 @@ function EditableBoard() {
         return
       }
 
-      setBoardName(board.board.name)
-      setExpiresAt(board.board.expires_at ?? null)
-      setOwnerId(board.board.owner_id ?? null)
-      setVisibility(board.board.visibility ?? 'link')
-      setRole(board.board.role ?? null)
-      setPermissions(board.permissions)
-      setBacklogColumn(board.backlog)
-      setColumns(board.columns)
-      setCards(board.cards)
-      setBoardTags(board.tags)
+      setCached(boardCacheKey, board)
+      applyBoardSnapshot(board)
       setIsLoading(false)
 
       rememberBoard({
@@ -368,13 +415,19 @@ function EditableBoard() {
         cards: board.cards,
       })
 
-      void fetchBoardDirectory(boardId, boardPassword(boardId))
-        .then((res) => {
-          if (!cancelled) setTeamMembers(res.users)
-        })
-        .catch(() => {
-          if (!cancelled) setTeamMembers([])
-        })
+      if (!cachedDirectory?.fresh) {
+        void dedupeFetch(
+          directoryCacheKey,
+          async () => (await fetchBoardDirectory(boardId, boardPassword(boardId))).users,
+          { ttlMs: DIRECTORY_CACHE_TTL_MS }
+        )
+          .then((users) => {
+            if (!cancelled) setTeamMembers(users)
+          })
+          .catch(() => {
+            if (!cancelled && !cachedDirectory) setTeamMembers([])
+          })
+      }
 
       if (board.backlog || board.board.role === 'viewer') return
 
@@ -386,14 +439,41 @@ function EditableBoard() {
         created_at: new Date().toISOString(),
       }
       const result = await saveColumns(client, boardId, [columnRow(repaired)])
-      if (!cancelled && result === 'ok') setBacklogColumn(repaired)
+      if (!cancelled && result === 'ok') {
+        setBacklogColumn(repaired)
+        invalidateBoardCache()
+      }
     }
 
     loadBoard()
     return () => {
       cancelled = true
     }
-  }, [boardId, client, isAuthenticated, lock, user?.id])
+  }, [applyBoardSnapshot, boardCacheKey, boardId, client, directoryCacheKey, invalidateBoardCache, isAuthenticated, lock, user?.id])
+
+  useEffect(() => {
+    if (isLoading || !boardId || !isAuthenticated || prefetchedBoardModals) return
+
+    const prefetch = () => {
+      prefetchedBoardModals = true
+      void loadCardDetail()
+      void loadCardEditor()
+    }
+
+    if (typeof window !== 'undefined') {
+      const idleWindow = window as Window & {
+        requestIdleCallback?: (cb: IdleRequestCallback, opts?: IdleRequestOptions) => number
+        cancelIdleCallback?: (handle: number) => void
+      }
+      if (typeof idleWindow.requestIdleCallback === 'function') {
+        const handle = idleWindow.requestIdleCallback(prefetch, { timeout: 2500 })
+        return () => idleWindow.cancelIdleCallback?.(handle)
+      }
+    }
+
+    const timer = globalThis.setTimeout(prefetch, 1200)
+    return () => globalThis.clearTimeout(timer)
+  }, [boardId, isAuthenticated, isLoading])
 
   useEffect(() => {
     const target = pendingFocusAfterDelete.current
@@ -424,6 +504,8 @@ function EditableBoard() {
       if (result !== 'ok') {
         setCards(previous)
         handleWriteResult(result, 'Could not save that change.')
+      } else {
+        invalidateBoardCache()
       }
     })
 
@@ -536,6 +618,8 @@ function EditableBoard() {
     if (result !== 'ok') {
       setColumns(previous)
       handleWriteResult(result, 'Could not save the column order.')
+    } else {
+      invalidateBoardCache()
     }
   }
 
@@ -561,6 +645,8 @@ function EditableBoard() {
       if (result !== 'ok') {
         setCards(previous)
         handleWriteResult(result, 'Could not update that card.')
+      } else {
+        invalidateBoardCache()
       }
     })
   }
@@ -572,6 +658,7 @@ function EditableBoard() {
       if (current.some((tag) => tag.id === res.tag.id)) return current
       return [...current, res.tag].sort((a, b) => a.name.localeCompare(b.name))
     })
+    invalidateBoardCache()
     return res.tag
   }
 
@@ -588,6 +675,7 @@ function EditableBoard() {
     )
     try {
       await deleteBoardTag(boardId, tagId, boardPassword(boardId))
+      invalidateBoardCache()
     } catch (error) {
       setBoardTags(previousTags)
       setErrorMessage(error instanceof Error ? error.message : 'Could not delete label.')
@@ -652,6 +740,8 @@ function EditableBoard() {
     if (result !== 'ok') {
       setCards((current) => current.filter((card) => card.id !== created.id))
       handleWriteResult(result, 'Could not create that card.')
+    } else {
+      invalidateBoardCache()
     }
   }
 
@@ -679,6 +769,7 @@ function EditableBoard() {
         return
       }
 
+      invalidateBoardCache()
       setLiveMessage(deletedCardAnnouncement(card.title))
     })
   }
@@ -697,6 +788,8 @@ function EditableBoard() {
       if (result !== 'ok') {
         setColumns(previous)
         handleWriteResult(result, 'Could not rename that column.')
+      } else {
+        invalidateBoardCache()
       }
       return
     }
@@ -714,6 +807,8 @@ function EditableBoard() {
     if (result !== 'ok') {
       setColumns((current) => current.filter((column) => column.id !== created.id))
       handleWriteResult(result, 'Could not create that column.')
+    } else {
+      invalidateBoardCache()
     }
   }
 
@@ -734,6 +829,8 @@ function EditableBoard() {
       setColumns(previousColumns)
       setCards(previousCards)
       handleWriteResult(result, 'Could not delete that column.')
+    } else {
+      invalidateBoardCache()
     }
   }
 
@@ -795,6 +892,7 @@ function EditableBoard() {
               <Button
                 variant="ghost"
                 onClick={async () => {
+                  clearClientCache()
                   await logout()
                   openAuthModal('login')
                 }}
@@ -898,17 +996,30 @@ function EditableBoard() {
           if (patch.ownerId !== undefined) setOwnerId(patch.ownerId)
           if (patch.visibility !== undefined) setVisibility(patch.visibility)
           if (patch.role !== undefined) setRole(patch.role)
+          invalidateBoardCache()
         }}
-        onRenamed={setBoardName}
+        onRenamed={(name) => {
+          setBoardName(name)
+          invalidateBoardCache()
+        }}
         onPasswordChanged={setPasswordRequired}
         onLock={lock}
         canLock={requiresPassword === true}
         cards={cards}
-        setBoardCards={setCards}
-        setBacklogCards={setCards}
+        setBoardCards={(next) => {
+          setCards(next)
+          invalidateBoardCache()
+        }}
+        setBacklogCards={(next) => {
+          setCards(next)
+          invalidateBoardCache()
+        }}
         backlogColumnId={backlogColumn?.id ?? null}
         columns={allColumns}
-        setColumns={setColumns}
+        setColumns={(next) => {
+          setColumns(next)
+          invalidateBoardCache()
+        }}
         teamMembers={teamMembers}
         switcherRefreshKey={switcherRefreshKey}
         onReplyWithNote={(draft) => {
@@ -1066,67 +1177,73 @@ function EditableBoard() {
       )}
 
       {detailCard && (
-        <CardDetail
-          card={detailCard}
-          columnName={nameOfColumn(detailCard.column_id)}
-          boardTags={boardTags}
-          moveTargets={moveTargets}
-          readOnly={isViewer}
-          canEdit={perms.canEditCard(detailCard)}
-          canDelete={perms.canDeleteCard(detailCard)}
-          canMove={perms.canMoveCard(detailCard)}
-          onClose={() => setDetailCardId(null)}
-          onEdit={(card) => {
-            setDetailCardId(null)
-            openCardEditor(card)
-          }}
-          onDelete={(card) => {
-            setDetailCardId(null)
-            setDeletingCard(card)
-          }}
-          onMoveCard={moveCardToColumn}
-          onSaveDescription={saveCardDescription}
-        />
+        <Suspense fallback={null}>
+          <CardDetail
+            card={detailCard}
+            columnName={nameOfColumn(detailCard.column_id)}
+            boardTags={boardTags}
+            moveTargets={moveTargets}
+            readOnly={isViewer}
+            canEdit={perms.canEditCard(detailCard)}
+            canDelete={perms.canDeleteCard(detailCard)}
+            canMove={perms.canMoveCard(detailCard)}
+            onClose={() => setDetailCardId(null)}
+            onEdit={(card) => {
+              setDetailCardId(null)
+              openCardEditor(card)
+            }}
+            onDelete={(card) => {
+              setDetailCardId(null)
+              setDeletingCard(card)
+            }}
+            onMoveCard={moveCardToColumn}
+            onSaveDescription={saveCardDescription}
+          />
+        </Suspense>
       )}
 
       {cardEditor && !isViewer && (
-        <CardEditor
-          isOpen
-          onClose={() => setCardEditor(null)}
-          onSave={saveCard}
-          isEditing={!!cardEditor.card}
-          taskNumber={cardEditor.card?.task_number}
-          columnId={cardEditor.columnId}
-          columnName={nameOfColumn(cardEditor.columnId)}
-          moveTargets={moveTargets}
-          canMove={cardEditor.card ? perms.canMoveCard(cardEditor.card) : true}
-          teamMembers={teamMembers}
-          boardTags={boardTags}
-          onCreateBoardTag={handleCreateBoardTag}
-          onDeleteBoardTag={handleDeleteBoardTag}
-          initialData={
-            cardEditor.card && {
-              title: cardEditor.card.title,
-              description: cardEditor.card.description ?? '',
-              color: cardEditor.card.color,
-              due_date: cardEditor.card.due_date,
-              column_id: cardEditor.card.column_id,
-              assignees: cardEditor.card.assignees,
-              links: cardEditor.card.links,
-              images: cardEditor.card.images,
-              tag_ids: cardEditor.card.tag_ids,
+        <Suspense fallback={null}>
+          <CardEditor
+            isOpen
+            onClose={() => setCardEditor(null)}
+            onSave={saveCard}
+            isEditing={!!cardEditor.card}
+            taskNumber={cardEditor.card?.task_number}
+            columnId={cardEditor.columnId}
+            columnName={nameOfColumn(cardEditor.columnId)}
+            moveTargets={moveTargets}
+            canMove={cardEditor.card ? perms.canMoveCard(cardEditor.card) : true}
+            teamMembers={teamMembers}
+            boardTags={boardTags}
+            onCreateBoardTag={handleCreateBoardTag}
+            onDeleteBoardTag={handleDeleteBoardTag}
+            initialData={
+              cardEditor.card && {
+                title: cardEditor.card.title,
+                description: cardEditor.card.description ?? '',
+                color: cardEditor.card.color,
+                due_date: cardEditor.card.due_date,
+                column_id: cardEditor.card.column_id,
+                assignees: cardEditor.card.assignees,
+                links: cardEditor.card.links,
+                images: cardEditor.card.images,
+                tag_ids: cardEditor.card.tag_ids,
+              }
             }
-          }
-        />
+          />
+        </Suspense>
       )}
 
-      {!isViewer && (
-        <ColumnEditor
-          isOpen={columnEditor !== null}
-          initialName={columnEditor?.column?.name}
-          onClose={() => setColumnEditor(null)}
-          onSave={saveColumn}
-        />
+      {columnEditor !== null && !isViewer && (
+        <Suspense fallback={null}>
+          <ColumnEditor
+            isOpen
+            initialName={columnEditor.column?.name}
+            onClose={() => setColumnEditor(null)}
+            onSave={saveColumn}
+          />
+        </Suspense>
       )}
 
       <Modal

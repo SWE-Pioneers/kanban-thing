@@ -23,6 +23,7 @@ import { useAuth } from '@/contexts/auth-context'
 import { useI18n } from '@/contexts/locale-context'
 import { claimBoard, createClient, fetchMyBoards, updateBoardInfo } from '@/lib/api-client'
 import { boardPassword } from '@/lib/board-writes'
+import { dedupeFetch, getCached, invalidateCache, setCached } from '@/lib/client-cache'
 import { compressBoardImageFile } from '@/lib/image-compress'
 import { formatTemplate, getMessages } from '@/lib/i18n'
 import {
@@ -45,17 +46,30 @@ type BoardSummary = {
   expires_at?: string | null
 }
 
+const LIBRARY_CACHE_TTL_MS = 30_000
+
 /** One `board_summary` per board: it reads no cards, so listing a library stays cheap. */
 const fetchBoardSummaries = async (ids: string[]) => {
   const client = createClient()
 
   const summaries = await Promise.all(
     ids.map(async (id): Promise<[string, BoardSummary]> => {
+      const cacheKey = `board-summary:${id}`
+      const cached = getCached<BoardSummary>(cacheKey, LIBRARY_CACHE_TTL_MS)
+      if (cached && cached.fresh) {
+        return [id, cached.data]
+      }
+
       const { data, error } = await client.rpc('board_summary', {
         board_id_param: id,
         password_attempt: boardPassword(id),
       })
-      return [id, error ? { status: 'unreachable' } : (data as BoardSummary)]
+      if (error) {
+        return [id, cached ? cached.data : { status: 'unreachable' }]
+      }
+      const summary = data as BoardSummary
+      setCached(cacheKey, summary)
+      return [id, summary]
     })
   )
 
@@ -325,7 +339,12 @@ export function BoardLibrary() {
   const { user, loading: authLoading, openAuthModal } = useAuth()
   const { locale, messages, dateLocale } = useI18n()
   const isAr = locale === 'ar'
-  const [accountBoards, setAccountBoards] = useState<MyBoardSummary[]>([])
+  const accountBoardsCacheKey = user ? `my-boards:${user.id}` : null
+  const [accountBoards, setAccountBoards] = useState<MyBoardSummary[]>(() =>
+    accountBoardsCacheKey
+      ? (getCached<MyBoardSummary[]>(accountBoardsCacheKey, LIBRARY_CACHE_TTL_MS)?.data ?? [])
+      : []
+  )
   const [loadingAccountBoards, setLoadingAccountBoards] = useState(false)
   const [claimingId, setClaimingId] = useState<string | null>(null)
   const [editingCoverBoard, setEditingCoverBoard] = useState<MyBoardSummary | null>(null)
@@ -354,21 +373,43 @@ export function BoardLibrary() {
     []
   )
 
-  const loadAccountBoards = useCallback(async () => {
-    if (!user) {
-      setAccountBoards([])
-      return
-    }
-    setLoadingAccountBoards(true)
-    try {
-      const res = await fetchMyBoards()
-      setAccountBoards(res.boards)
-    } catch (err) {
-      console.error('Failed to load account boards:', err)
-    } finally {
-      setLoadingAccountBoards(false)
-    }
-  }, [user])
+  const loadAccountBoards = useCallback(
+    async (force = false) => {
+      if (!user || !accountBoardsCacheKey) {
+        setAccountBoards([])
+        setLoadingAccountBoards(false)
+        return
+      }
+
+      const cached = force
+        ? null
+        : getCached<MyBoardSummary[]>(accountBoardsCacheKey, LIBRARY_CACHE_TTL_MS)
+
+      if (cached) {
+        setAccountBoards(cached.data)
+        setLoadingAccountBoards(false)
+        if (cached.fresh) {
+          return
+        }
+      } else {
+        setLoadingAccountBoards(true)
+      }
+
+      try {
+        const boards = await dedupeFetch(
+          accountBoardsCacheKey,
+          async () => (await fetchMyBoards()).boards,
+          { ttlMs: LIBRARY_CACHE_TTL_MS, force }
+        )
+        setAccountBoards(boards)
+      } catch (err) {
+        console.error('Failed to load account boards:', err)
+      } finally {
+        setLoadingAccountBoards(false)
+      }
+    },
+    [accountBoardsCacheKey, user]
+  )
 
   useEffect(() => {
     void loadAccountBoards()
@@ -411,7 +452,9 @@ export function BoardLibrary() {
     setNotice(null)
     try {
       await claimBoard(entry.id, boardPassword(entry.id))
-      await loadAccountBoards()
+      if (accountBoardsCacheKey) invalidateCache(accountBoardsCacheKey)
+      invalidateCache('switcher')
+      await loadAccountBoards(true)
       setNotice(`Claimed "${entry.name}" to your account.`)
     } catch (err) {
       setNotice(
@@ -880,11 +923,14 @@ export function BoardLibrary() {
                   { cover_image: nextCover },
                   boardPassword(editingCoverBoard.id)
                 )
-                setAccountBoards((prev) =>
-                  prev.map((b) =>
+                setAccountBoards((prev) => {
+                  const next = prev.map((b) =>
                     b.id === editingCoverBoard.id ? { ...b, cover_image: updated.cover_image } : b
                   )
-                )
+                  if (accountBoardsCacheKey) setCached(accountBoardsCacheKey, next)
+                  return next
+                })
+                invalidateCache('switcher')
                 setEditingCoverBoard(null)
               } catch (err) {
                 setCoverError(err instanceof Error ? err.message : messages.library.coverSaveFailed)

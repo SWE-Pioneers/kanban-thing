@@ -6,12 +6,37 @@ import {
   rememberBoardPassword,
   type WriteResult,
 } from '@/lib/board-writes'
+import { getCached, invalidateCache, setCached } from '@/lib/client-cache'
+
+const BOARD_AUTH_CACHE_TTL_MS = 60_000
+
+interface CachedBoardAuth {
+  requiresPassword: boolean
+  authenticated: boolean
+}
+
+function authCacheKey(boardId: string, authKey: string | null | undefined, storedPwd: string): string {
+  return `board-auth:${boardId}:${authKey ?? 'anon'}:${storedPwd ? 'pwd' : 'nopwd'}:${storedPwd}`
+}
+
+function readCachedBoardAuth(
+  boardId: string | null,
+  authKey: string | null | undefined
+): CachedBoardAuth | null {
+  if (!boardId) return null
+  const stored = boardPassword(boardId)
+  const hit = getCached<CachedBoardAuth>(authCacheKey(boardId, authKey, stored), BOARD_AUTH_CACHE_TTL_MS)
+  return hit?.fresh ? hit.data : null
+}
 
 export function useBoardAuth(boardId: string | null, authKey?: string | null) {
-  const [isAuthenticated, setIsAuthenticated] = useState(false)
-  const [isLoading, setIsLoading] = useState(true)
+  const initialCached = readCachedBoardAuth(boardId, authKey)
+  const [isAuthenticated, setIsAuthenticated] = useState(() => initialCached?.authenticated ?? false)
+  const [isLoading, setIsLoading] = useState(() => (boardId ? initialCached === null : false))
   const [checkFailed, setCheckFailed] = useState(false)
-  const [requiresPassword, setRequiresPassword] = useState<boolean | null>(null)
+  const [requiresPassword, setRequiresPassword] = useState<boolean | null>(
+    () => initialCached?.requiresPassword ?? (boardId ? null : false)
+  )
   const client = useMemo(createClient, [])
 
   useEffect(() => {
@@ -20,6 +45,17 @@ export function useBoardAuth(boardId: string | null, authKey?: string | null) {
     const checkAuth = async () => {
       if (!boardId) {
         setRequiresPassword(false)
+        setIsLoading(false)
+        return
+      }
+
+      const stored = boardPassword(boardId)
+      const cacheKey = authCacheKey(boardId, authKey, stored)
+      const cached = getCached<CachedBoardAuth>(cacheKey, BOARD_AUTH_CACHE_TTL_MS)
+      if (cached && cached.fresh) {
+        setRequiresPassword(cached.data.requiresPassword)
+        setIsAuthenticated(cached.data.authenticated)
+        setCheckFailed(false)
         setIsLoading(false)
         return
       }
@@ -46,6 +82,10 @@ export function useBoardAuth(boardId: string | null, authKey?: string | null) {
         // not-found or forbidden instead of showing a password form nobody can unlock.
         if (needsPassword !== true) {
           forgetBoardPassword(boardId)
+          setCached<CachedBoardAuth>(authCacheKey(boardId, authKey, ''), {
+            requiresPassword: false,
+            authenticated: true,
+          })
           setRequiresPassword(false)
           setIsAuthenticated(true)
           setIsLoading(false)
@@ -53,8 +93,11 @@ export function useBoardAuth(boardId: string | null, authKey?: string | null) {
         }
 
         setRequiresPassword(true)
-        const stored = boardPassword(boardId)
         if (!stored) {
+          setCached<CachedBoardAuth>(cacheKey, {
+            requiresPassword: true,
+            authenticated: false,
+          })
           setIsAuthenticated(false)
           setIsLoading(false)
           return
@@ -66,7 +109,15 @@ export function useBoardAuth(boardId: string | null, authKey?: string | null) {
         })
         if (cancelled) return
 
-        if (status === 'wrong_password') forgetBoardPassword(boardId)
+        if (status === 'wrong_password') {
+          forgetBoardPassword(boardId)
+          invalidateCache(`board-auth:${boardId}:`)
+        } else if (status === 'ok') {
+          setCached<CachedBoardAuth>(cacheKey, {
+            requiresPassword: true,
+            authenticated: true,
+          })
+        }
         setIsAuthenticated(status === 'ok')
       } catch (error) {
         if (cancelled) return
@@ -97,23 +148,36 @@ export function useBoardAuth(boardId: string | null, authKey?: string | null) {
       const status = data as WriteResult
       if (status === 'ok') {
         rememberBoardPassword(boardId, password)
+        setCached<CachedBoardAuth>(authCacheKey(boardId, authKey, password), {
+          requiresPassword: true,
+          authenticated: true,
+        })
         setRequiresPassword(true)
         setIsAuthenticated(true)
       }
       return status
     },
-    [boardId, client]
+    [authKey, boardId, client]
   )
 
   const lock = useCallback(() => {
-    if (boardId) forgetBoardPassword(boardId)
+    if (boardId) {
+      forgetBoardPassword(boardId)
+      invalidateCache(`board-auth:${boardId}:`)
+    }
     setCheckFailed(false)
     setIsAuthenticated(false)
   }, [boardId])
 
-  const setPasswordRequired = useCallback((required: boolean) => {
-    setRequiresPassword(required)
-  }, [])
+  const setPasswordRequired = useCallback(
+    (required: boolean) => {
+      if (boardId) {
+        invalidateCache(`board-auth:${boardId}:`)
+      }
+      setRequiresPassword(required)
+    },
+    [boardId]
+  )
 
   return {
     isAuthenticated,

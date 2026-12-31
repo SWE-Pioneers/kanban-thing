@@ -31,6 +31,7 @@ import {
 import { AdminService } from './services/admin'
 import { KanbanService } from './services/kanban'
 import { getUsageSnapshot } from './services/usage'
+import { sha256Hex, timingSafeEqualBytes } from './security/crypto'
 
 export interface AppRuntimeEnv {
   APP_BASE_URL?: string
@@ -40,16 +41,25 @@ export interface AppRuntimeEnv {
   ADMIN_OTP_WEBHOOK_URL?: string
   USAGE_ALERT_WEBHOOK_URL?: string
   D1_LIMIT_BYTES?: string
+  MCP_ADMIN_TOKEN?: string
+}
+
+type McpAuthContext = {
+  actor: User | null
+  isAdmin: boolean
 }
 
 export interface CreateAppOptions {
   getDriver: (c: Context) => SqlDriver
   getEnv?: (c: Context) => AppRuntimeEnv
-  onBoardMutated?: (event: {
-    boardId: string
-    actorId: string | null
-    reason: string
-  }) => void | Promise<void>
+  onBoardMutated?: (
+    event: {
+      boardId: string
+      actorId: string | null
+      reason: string
+    },
+    c: Context
+  ) => void | Promise<void>
 }
 
 const FALLBACK_CLI_VERSION = '0.1.0'
@@ -117,8 +127,23 @@ function errorMessageForWriteResult(result: Exclude<WriteResult, 'ok'>): string 
   }
 }
 
+const textEncoder = new TextEncoder()
+
+async function tokensMatchConstantTime(provided: string, expected: string): Promise<boolean> {
+  if (!provided || !expected) return false
+  const [providedHash, expectedHash] = await Promise.all([
+    sha256Hex(provided),
+    sha256Hex(expected),
+  ])
+  return timingSafeEqualBytes(
+    textEncoder.encode(providedHash),
+    textEncoder.encode(expectedHash)
+  )
+}
+
 export function createApp(options: CreateAppOptions): Hono {
   const app = new Hono()
+  const mcpAuthByRequest = new WeakMap<Request, McpAuthContext>()
 
   const envOf = (c: Context): AppRuntimeEnv => options.getEnv?.(c) ?? {}
 
@@ -132,7 +157,7 @@ export function createApp(options: CreateAppOptions): Hono {
     event: { boardId: string; actorId: string | null; reason: string }
   ): void => {
     if (!options.onBoardMutated) return
-    const p = Promise.resolve(options.onBoardMutated(event)).catch((err: unknown) => {
+    const p = Promise.resolve(options.onBoardMutated(event, c)).catch((err: unknown) => {
       console.error('onBoardMutated error:', err)
     })
     try {
@@ -297,6 +322,7 @@ export function createApp(options: CreateAppOptions): Hono {
   }
 
   app.get('/api/config', (c) => {
+    c.header('Cache-Control', 'public, max-age=60, stale-while-revalidate=300')
     return c.json({ public_base_url: resolvePublicBaseUrl(c) })
   })
 
@@ -399,11 +425,14 @@ export function createApp(options: CreateAppOptions): Hono {
     const board = await admin.updateBoard(boardIdParsed.data, parsed.data)
     if (!board) return c.json({ error: 'Board not found' }, 404)
 
-    await options.onBoardMutated?.({
-      boardId: board.id,
-      actorId: actor.id,
-      reason: 'admin_board_updated',
-    })
+    await options.onBoardMutated?.(
+      {
+        boardId: board.id,
+        actorId: actor.id,
+        reason: 'admin_board_updated',
+      },
+      c
+    )
 
     return c.json({ board })
   })
@@ -1231,6 +1260,7 @@ export function createApp(options: CreateAppOptions): Hono {
   app.get('/api/stats', async (c) => {
     const kanban = new KanbanService(options.getDriver(c))
     const stats = await kanban.getGlobalStats()
+    c.header('Cache-Control', 'public, max-age=60, stale-while-revalidate=300')
     return c.json(stats)
   })
 
@@ -1263,7 +1293,7 @@ export function createApp(options: CreateAppOptions): Hono {
       })
     }
 
-    c.header('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=3600')
+    c.header('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=3600')
     return c.json(getCliVersionInfo(env))
   })
 
@@ -1271,9 +1301,31 @@ export function createApp(options: CreateAppOptions): Hono {
   // MCP Streamable HTTP Endpoint
   // -------------------------------------------------------------------------
 
-  app.post('/mcp', async (c) => {
+  app.use('/mcp', async (c, next) => {
+    const authHeader = c.req.header('authorization')?.trim()
+    if (authHeader && /^bearer\s+/i.test(authHeader)) {
+      const providedToken = authHeader.replace(/^bearer\s+/i, '').trim()
+      const expectedToken = envOf(c).MCP_ADMIN_TOKEN?.trim() ?? ''
+      const valid = await tokensMatchConstantTime(providedToken, expectedToken)
+      if (!valid) {
+        return c.json({ error: 'Invalid MCP admin token' }, 401)
+      }
+      mcpAuthByRequest.set(c.req.raw, { actor: null, isAdmin: true })
+      await next()
+      return
+    }
+
     const driver = options.getDriver(c)
     const actor = await resolveActor(c, new AuthService(driver))
+    mcpAuthByRequest.set(c.req.raw, { actor, isAdmin: actor?.role === 'admin' })
+    await next()
+  })
+
+  app.post('/mcp', async (c) => {
+    const driver = options.getDriver(c)
+    const mcpAuth = mcpAuthByRequest.get(c.req.raw)
+    const actor = mcpAuth?.actor ?? null
+    const isAdmin = mcpAuth?.isAdmin === true
     const kanban = new KanbanService(driver)
     const env = envOf(c)
     const baseUrl = env.APP_BASE_URL || new URL(c.req.url).origin
@@ -1283,8 +1335,16 @@ export function createApp(options: CreateAppOptions): Hono {
       agentName: headerAgentName || 'MCP',
       ownerName: headerOwnerName,
     }
+    const rawLimit = Number(env.D1_LIMIT_BYTES)
+    const d1LimitBytes = Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : undefined
 
-    const server = createMcpServer(kanban, actor, baseUrl, agentContext)
+    const server = createMcpServer(kanban, actor, baseUrl, agentContext, {
+      isAdmin,
+      admin: isAdmin ? new AdminService(driver) : undefined,
+      auth: isAdmin ? new AuthService(driver) : undefined,
+      driver: isAdmin ? driver : undefined,
+      d1LimitBytes,
+    })
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,

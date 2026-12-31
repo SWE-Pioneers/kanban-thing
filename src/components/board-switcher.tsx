@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { BellOff, Check, ChevronDown, ExternalLink, LibraryBig, Lock, MoreHorizontal, Plus } from 'lucide-react'
 import {
@@ -16,7 +16,13 @@ import { useAuth } from '@/contexts/auth-context'
 import { useI18n } from '@/contexts/locale-context'
 import { useLongPress } from '@/hooks/use-long-press'
 import { fetchSwitcherBoards, markBoardNotificationsRead } from '@/lib/api-client'
+import { dedupeFetch, getCached, invalidateCache, setCached } from '@/lib/client-cache'
 import type { BoardSwitcherItem } from '@/types'
+
+const SWITCHER_CACHE_KEY = 'switcher'
+const SWITCHER_POLL_INTERVAL_MS = 90_000
+const SWITCHER_OPEN_STALE_MS = 10_000
+const SWITCHER_VISIBILITY_STALE_MS = 30_000
 
 interface BoardSwitcherProps {
   currentBoardId: string
@@ -117,34 +123,77 @@ export function BoardSwitcher({
   const { user } = useAuth()
   const { messages } = useI18n()
   const [menuOpen, setMenuOpen] = useState(false)
-  const [boards, setBoards] = useState<BoardSwitcherItem[]>([])
+  const [boards, setBoards] = useState<BoardSwitcherItem[]>(
+    () => getCached<BoardSwitcherItem[]>(SWITCHER_CACHE_KEY)?.data ?? []
+  )
   const [loading, setLoading] = useState(false)
   const [clearingBoardId, setClearingBoardId] = useState<string | null>(null)
   const [sheetBoard, setSheetBoard] = useState<BoardSwitcherItem | null>(null)
+  const prevRefreshKeyRef = useRef(refreshKey)
 
-  const loadBoards = useCallback(async () => {
-    if (!user) {
-      setBoards([])
-      return
-    }
-    setLoading(true)
-    try {
-      const result = await fetchSwitcherBoards()
-      setBoards(result.boards)
-    } catch {
-      // Non-fatal switcher fetch failure
-    } finally {
-      setLoading(false)
-    }
-  }, [user])
+  const loadBoards = useCallback(
+    async (opts?: { force?: boolean; ttlMs?: number }) => {
+      if (!user) {
+        setBoards([])
+        return
+      }
+      const ttlMs = opts?.ttlMs ?? SWITCHER_OPEN_STALE_MS
+      const cached = getCached<BoardSwitcherItem[]>(SWITCHER_CACHE_KEY, ttlMs)
+      if (cached) {
+        setBoards(cached.data)
+      }
+      if (!opts?.force && cached?.fresh) {
+        return
+      }
+      if (!cached) {
+        setLoading(true)
+      }
+      try {
+        const list = await dedupeFetch(
+          SWITCHER_CACHE_KEY,
+          async () => (await fetchSwitcherBoards()).boards,
+          { ttlMs, force: opts?.force }
+        )
+        setBoards(list)
+      } catch {
+        // Non-fatal switcher fetch failure
+      } finally {
+        setLoading(false)
+      }
+    },
+    [user]
+  )
 
   useEffect(() => {
     if (!user) return
-    void loadBoards()
+    const refreshChanged = refreshKey !== prevRefreshKeyRef.current
+    prevRefreshKeyRef.current = refreshKey
+
+    void loadBoards(
+      refreshChanged ? { force: true } : { ttlMs: SWITCHER_OPEN_STALE_MS }
+    )
+
     const timer = window.setInterval(() => {
-      void loadBoards()
-    }, 30_000)
-    return () => window.clearInterval(timer)
+      if (document.visibilityState !== 'visible') return
+      void loadBoards({ force: true })
+    }, SWITCHER_POLL_INTERVAL_MS)
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') return
+      const cached = getCached<BoardSwitcherItem[]>(
+        SWITCHER_CACHE_KEY,
+        SWITCHER_VISIBILITY_STALE_MS
+      )
+      if (!cached || !cached.fresh) {
+        void loadBoards({ force: true })
+      }
+    }
+
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+    }
   }, [user, currentBoardId, refreshKey, loadBoards])
 
   const totalUnread = boards.reduce((sum, b) => sum + (b.unread_count || 0), 0)
@@ -155,9 +204,14 @@ export function BoardSwitcher({
     setClearingBoardId(targetBoardId)
     try {
       await markBoardNotificationsRead(targetBoardId)
-      setBoards((prev) =>
-        prev.map((board) => (board.id === targetBoardId ? { ...board, unread_count: 0 } : board))
-      )
+      setBoards((prev) => {
+        const next = prev.map((board) =>
+          board.id === targetBoardId ? { ...board, unread_count: 0 } : board
+        )
+        setCached(SWITCHER_CACHE_KEY, next)
+        return next
+      })
+      invalidateCache(`notifs:${targetBoardId}`)
       onNotificationsCleared?.()
     } catch {
       onError?.('Could not clear notifications for that board.')
@@ -172,7 +226,7 @@ export function BoardSwitcher({
         open={menuOpen}
         onOpenChange={(open) => {
           setMenuOpen(open)
-          if (open) void loadBoards()
+          if (open) void loadBoards({ ttlMs: SWITCHER_OPEN_STALE_MS })
         }}
       >
         <DropdownMenuTrigger asChild>

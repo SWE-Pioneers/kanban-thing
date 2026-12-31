@@ -18,10 +18,11 @@ export interface WorkerEnv extends AppRuntimeEnv {
 const WS_BOARD_PATH_REGEX =
   /^\/api\/boards\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/ws$/i
 
-function createWorkerApp(env: WorkerEnv) {
-  return createApp({
-    getDriver: () => createD1Driver(env.DB),
-    getEnv: () => ({
+const workerApp = createApp({
+  getDriver: (c) => createD1Driver((c.env as WorkerEnv).DB),
+  getEnv: (c) => {
+    const env = c.env as WorkerEnv
+    return {
       APP_BASE_URL: env.APP_BASE_URL,
       CLI_LATEST_VERSION: env.CLI_LATEST_VERSION,
       CLI_MINIMUM_VERSION: env.CLI_MINIMUM_VERSION,
@@ -29,19 +30,21 @@ function createWorkerApp(env: WorkerEnv) {
       ADMIN_OTP_WEBHOOK_URL: env.ADMIN_OTP_WEBHOOK_URL,
       USAGE_ALERT_WEBHOOK_URL: env.USAGE_ALERT_WEBHOOK_URL,
       D1_LIMIT_BYTES: env.D1_LIMIT_BYTES,
-    }),
-    onBoardMutated: async (ev) => {
-      const stub = env.BOARD_ROOM.get(env.BOARD_ROOM.idFromName(ev.boardId))
-      await stub.broadcast({
-        type: 'board_updated',
-        boardId: ev.boardId,
-        actorId: ev.actorId,
-        reason: ev.reason,
-        timestamp: new Date().toISOString(),
-      })
-    },
-  })
-}
+      MCP_ADMIN_TOKEN: env.MCP_ADMIN_TOKEN,
+    }
+  },
+  onBoardMutated: async (ev, c) => {
+    const env = c.env as WorkerEnv
+    const stub = env.BOARD_ROOM.get(env.BOARD_ROOM.idFromName(ev.boardId))
+    await stub.broadcast({
+      type: 'board_updated',
+      boardId: ev.boardId,
+      actorId: ev.actorId,
+      reason: ev.reason,
+      timestamp: new Date().toISOString(),
+    })
+  },
+})
 
 export default {
   async fetch(request: Request, env: WorkerEnv, ctx: ExecutionContext): Promise<Response> {
@@ -71,7 +74,7 @@ export default {
     }
 
     if (pathname.startsWith('/api/') || pathname === '/mcp') {
-      return createWorkerApp(env).fetch(request, env, ctx)
+      return workerApp.fetch(request, env, ctx)
     }
 
     return env.ASSETS.fetch(request)

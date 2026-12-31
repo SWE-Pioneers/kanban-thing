@@ -24,9 +24,11 @@ vi.mock('@/lib/board-writes', () => ({
 }))
 
 import PulseView from './pulse-view'
+import { clearClientCache } from '@/lib/client-cache'
 
 afterEach(() => {
   cleanup()
+  clearClientCache()
   vi.useRealTimers()
 })
 
