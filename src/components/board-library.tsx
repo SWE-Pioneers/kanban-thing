@@ -225,7 +225,7 @@ function AccountBoardCard({
           ) : urgent ? (
             <AlertTriangle aria-hidden className="size-3" />
           ) : null}
-          <span className="font-mono tabular-nums">{label}</span>
+          <span className="tabular-nums ltr:font-mono">{label}</span>
         </Badge>
       </div>
     </li>
@@ -295,7 +295,7 @@ function BoardCard({
               ) : urgent ? (
                 <AlertTriangle aria-hidden className="size-3" />
               ) : null}
-              <span className="font-mono tabular-nums">{label}</span>
+              <span className="tabular-nums ltr:font-mono">{label}</span>
             </Badge>
           )}
 

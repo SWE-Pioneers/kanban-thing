@@ -170,7 +170,7 @@ export default function CardDetail({
               </span>
             )}
             {createdAtLabel && (
-              <time dateTime={card.created_at} className="font-mono text-2xs tabular-nums text-subtle">
+              <time dateTime={card.created_at} className="text-2xs tabular-nums text-subtle ltr:font-mono">
                 {createdAtLabel}
               </time>
             )}

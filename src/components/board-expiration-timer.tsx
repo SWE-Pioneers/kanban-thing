@@ -11,7 +11,7 @@ export function BoardExpirationTimer({ hoursLeft }: { hoursLeft: number }) {
 
   return (
     <Badge variant={hoursLeft <= EXPIRY_WARNING_HOURS ? 'danger' : 'neutral'}>
-      <span className="font-mono tabular-nums">{countdownLabel(hoursLeft)}</span>
+      <span className="tabular-nums ltr:font-mono">{countdownLabel(hoursLeft)}</span>
     </Badge>
   )
 }
