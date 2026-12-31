@@ -90,3 +90,36 @@ Strictly read-only authenticated Playwright E2E timings (`0` failed HTTP/API req
    - Hoisted Hono router initialization to module scope in `worker/index.ts` (reading per-request `c.env`) and added short public `stale-while-revalidate` headers on `/api/stats`, `/api/config`, and `/api/cli/version`.
    - Created `src/lib/client-cache.ts` (100-entry LRU in-memory SWR + in-flight request deduplication + centralized `clearClientCache()` on logout).
    - Wired SWR caching & invalidation into `use-board-auth`, `board-content`, `timeline-view`, `pulse-view`, and `board-library`, lazy-loaded `CardDetail`/`CardEditor`/`ColumnEditor` with idle chunk prefetching, and converted `notifications-bell`, `board-switcher`, and `account-menu` polling to visibility-aware (`document.visibilityState === 'visible'`) deduped 60–90 s fallbacks.
+
+---
+
+## 5. Phase-3 Follow-Up: `sessionStorage` SWR Persistence + Boot Slimming (`e2c5118`, `c0f0759`, `fc0af36`)
+
+**Deployed Worker Version:** `2e82a306-22cc-405c-b4d7-162565fc7661`
+
+### Changes Shipped
+1. **Bounded `sessionStorage` SWR Persistence (`e2c5118`):**
+   - Upgraded `src/lib/client-cache.ts` with versioned `wingkanban.swr.v1:` persistence (`30`-entry LRU cap, `200 KB` per-entry guard, `15 min` ceiling, `QuotaExceededError` auto-pruning, `admin-otps` strictly memory-only, full wipe on logout/session expiry) and added unit tests (`src/lib/client-cache.test.ts`).
+   - Replaced raw password in `use-board-auth.ts` cache keys with a non-reversible FNV-1a fingerprint; wired optimistic frame-1 reload hydration into `AuthProvider`, `EditableBoard`, `BoardBrief`, and `NotesView`.
+2. **Service Worker Cache-Poisoning Fix (`c0f0759`):**
+   - Bumped `public/sw.js` to `wingkanban-shell-v3` with strict `Content-Type` validation on both cache read and write (prevents `200 OK text/html` SPA fallbacks from ever poisoning `/assets/*.js` or `.css` cache entries), plus a guarded single-reload `vite:preloadError` self-heal in `src/main.tsx`.
+3. **Boot Bundle Slimming (`fc0af36`):**
+   - Removed `framer-motion` across `brand-cycle`, `agent-demo`, `demo-board`, and `home-content` in favor of CSS transitions + a lightweight `useReducedMotion` hook (`-1,009` transformed Vite modules: `3,288 → 2,279`; `brand-cycle` chunk `129.68 kB → 1.13 kB`, **`-99.1%`**).
+   - Converted `date-fns/locale` to lazy on-demand Arabic loading (`import('date-fns/locale/ar')` split into `8.33 kB` / `2.29 kB` gz `ar-*.js` in `vite.config.ts`) — **removing `vendor-dates` (`55.8 kB`) completely from cold `/` initial boot**.
+
+### Verified Before vs. Final Scorecard (`8a42449` → `fc0af36`)
+
+| Metric | Initial Baseline (`8a42449`) | Final (`fc0af36`) | Improvement |
+| :--- | :---: | :---: | :---: |
+| **Transformed Client Modules** | `3,288` | **`2,279`** | **`-30.7%` (`-1,009` modules)** |
+| **Cold `/` Transfer Weight (Lighthouse)** | `221–222 KiB` | **`205 KiB`** | **`-16 KiB` (`0 KB` `vendor-dates`)** |
+| **`brand-cycle` Chunk (Landing)** | `129.68 kB` (`42.74 kB` gz) | **`1.13 kB` (`0.62 kB` gz)** | **`-99.1%`** |
+| **Client `zod` (`contracts`)** | `106.74 kB` (`31.14 kB` gz) | **`0 kB`** | **`-100%`** |
+| **Board Route Chunk (`page-*.js`)** | `160.72 kB` (`44.32 kB` gz) | **`63.18 kB` (`18.88 kB` gz)** | **`-60.7%`** |
+| **Lighthouse Mobile (Cold `/`)** | `90 Perf` · `98 A11y` · `92 SEO` · `FCP 2.4 s` · `TBT 250 ms` | **`96–100 Perf` · `100 A11y` · `100 SEO` · `FCP 1.0 s` · `TBT 0–80 ms`** | **`-58%` FCP, `100` A11y & SEO** |
+| **Lighthouse Desktop (Cold `/`)** | `99 Perf` · `FCP 0.7 s` · `SI 0.9 s` | **`99–100 Perf` · `100 A11y` · `100 SEO` · `TBT 0 ms` · `SI 0.7 s`** | **`0 ms` TBT** |
+| **WingCo `/board` Warm Reload (`375×812` RTL)** | `2,230 ms` (`776 ms` `load`) | **`657 ms`** (`116 ms` `domcontentloaded`) | **`-70.5%` (`3.4×` faster)** |
+| **`/boards` Warm Reload (`375×812` RTL)** | `1,602 ms` (`548 ms` `load`) | **`1,272 ms`** (`boardsVisibleAtDom: true`, `0` spinner) | **`-20.6%`, zero spinner** |
+| **Authenticated `/` Landing (`375×812` RTL)** | — | **`292 ms` `load` / `1,223 ms` visible**, `0` overflow, `0` errors | Clean CSS transitions |
+| **Arabic Calendar (`التقويم`) Lazy Locale** | Eager `55.8 kB` | **`ديسمبر 2026`** via `8.33 kB` lazy `ar-*.js`, `0` errors | Verified live |
+
