@@ -21,6 +21,7 @@ import {
   endOfWeek,
   format,
   isBefore,
+  isSameDay,
   isSameMonth,
   isToday,
   startOfDay,
@@ -33,6 +34,7 @@ import DueDatePicker from '@/components/due-date-picker'
 import { useI18n } from '@/contexts/locale-context'
 import { useIsTouchViewport } from '@/hooks/use-is-touch-viewport'
 import { useLongPress } from '@/hooks/use-long-press'
+import { BACKLOG_NAME } from '@/lib/backlog'
 import { dayToDueDate, dueDateToDay } from '@/lib/date-utils'
 import { cn } from '@/lib/utils'
 import {
@@ -79,7 +81,7 @@ function CardBody({ card, columnName }: { card: Card; columnName?: string }) {
           style={{ backgroundColor: card.color }}
         />
       )}
-      <span className="block line-clamp-2 text-xs text-fg">{card.title}</span>
+      <span dir="auto" className="block line-clamp-2 text-xs text-fg">{card.title}</span>
       {columnName && <span className="mt-0.5 block truncate text-2xs text-subtle">{columnName}</span>}
     </div>
   )
@@ -209,6 +211,21 @@ function DraggableCard({
           >
             <CardBody card={card} columnName={columnName} />
           </button>
+          <IconButton
+            label={
+              card.due_date
+                ? messages.views.calendarChangeDueDate
+                : messages.views.calendarSetDueDate
+            }
+            size="sm"
+            icon={<CalendarDays />}
+            onTouchStart={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation()
+              actions.onPickDueDate(card)
+            }}
+            className="sm:hidden shrink-0"
+          />
           <CardMenu card={card} actions={actions} />
         </div>
       </li>
@@ -244,7 +261,7 @@ function StaticCard({
     <>
       <li
         {...longPressHandlers}
-        className="group relative flex items-start gap-1 rounded-card border border-subtle bg-surface-raised py-1.5 ps-2.5 pe-1"
+        className="group relative flex items-center gap-1 rounded-card border border-subtle bg-surface-raised py-1.5 ps-2.5 pe-1"
       >
         <button
           type="button"
@@ -253,6 +270,33 @@ function StaticCard({
         >
           <CardBody card={card} columnName={columnName} />
         </button>
+        <IconButton
+          label={
+            card.due_date
+              ? messages.views.calendarChangeDueDate
+              : messages.views.calendarSetDueDate
+          }
+          size="sm"
+          icon={<CalendarDays />}
+          onClick={(e) => {
+            e.stopPropagation()
+            actions.onPickDueDate(card)
+          }}
+          className="sm:hidden shrink-0"
+        />
+        {card.due_date && (
+          <IconButton
+            label={messages.views.calendarRemoveDueDate}
+            size="sm"
+            variant="danger"
+            icon={<X />}
+            onClick={(e) => {
+              e.stopPropagation()
+              actions.onClearDueDate(card)
+            }}
+            className="sm:hidden shrink-0"
+          />
+        )}
         <CardMenu card={card} actions={actions} />
       </li>
 
@@ -347,7 +391,7 @@ function UnscheduledRail({
   return (
     <section
       aria-label={messages.views.calendarUnscheduled}
-      className="flex w-full shrink-0 flex-col rounded-panel border border-subtle bg-surface p-2 md:w-column"
+      className="order-2 flex w-full min-w-0 shrink-0 flex-col rounded-panel border border-subtle bg-surface p-2 md:order-1 md:w-column"
     >
       <header className="flex items-center gap-2 px-1 pb-2">
         <h3 className="min-w-0 flex-1 truncate text-xs font-medium uppercase tracking-wide text-muted">
@@ -361,7 +405,7 @@ function UnscheduledRail({
           {locale === 'ar' ? 'كل البطاقات لها تاريخ استحقاق.' : 'Every card has a due date.'}
         </p>
       ) : (
-        <ul className="flex max-h-[60vh] flex-col gap-2 overflow-y-auto scrollbar-thin">
+        <ul className="flex flex-col gap-2 md:max-h-[60vh] md:overflow-y-auto md:scrollbar-thin">
           {cards.map((card) => (
             <DraggableCard
               key={card.id}
@@ -391,6 +435,7 @@ export default function CalendarView({
 }: CalendarViewProps) {
   const { locale, messages, dateLocale } = useI18n()
   const [month, setMonth] = useState(() => startOfMonth(new Date()))
+  const [selectedDay, setSelectedDay] = useState(() => startOfDay(new Date()))
   const [expandedDay, setExpandedDay] = useState<Date | null>(null)
   const [pickingFor, setPickingFor] = useState<Card | null>(null)
   const [draggingId, setDraggingId] = useState<string | null>(null)
@@ -401,8 +446,14 @@ export default function CalendarView({
   )
 
   const columnNames = useMemo(
-    () => new Map(columns.map((column) => [column.id, column.name])),
-    [columns]
+    () =>
+      new Map(
+        columns.map((column) => [
+          column.id,
+          column.name === BACKLOG_NAME ? messages.board.backlog : column.name,
+        ])
+      ),
+    [columns, messages.board.backlog]
   )
 
   const unscheduled = useMemo(() => cards.filter((card) => !card.due_date), [cards])
@@ -446,10 +497,27 @@ export default function CalendarView({
   }
 
   const weeks = useMemo(() => weeksOfMonth(month), [month])
+  const allDays = useMemo(() => weeks.flat(), [weeks])
+  const scheduledDaysInMonth = useMemo(
+    () => allDays.filter((day) => (cardsByDay.get(dayKey(day))?.length ?? 0) > 0),
+    [allDays, cardsByDay]
+  )
   const monthLabel = format(month, 'MMMM yyyy', { locale: dateLocale })
-  const monthIsEmpty = weeks.every((week) => week.every((day) => !cardsByDay.get(dayKey(day))))
+  const monthIsEmpty = scheduledDaysInMonth.length === 0
+  const selectedDayCards = cardsByDay.get(dayKey(selectedDay)) ?? []
   const draggingCard = cards.find((card) => card.id === draggingId)
   const expandedCards = expandedDay ? cardsByDay.get(dayKey(expandedDay)) ?? [] : []
+  const todayStart = startOfDay(new Date())
+
+  const goToMonth = (nextMonth: Date) => {
+    const start = startOfMonth(nextMonth)
+    setMonth(start)
+    if (isSameMonth(new Date(), start)) {
+      setSelectedDay(startOfDay(new Date()))
+    } else {
+      setSelectedDay(start)
+    }
+  }
 
   return (
     <DndContext
@@ -459,73 +527,212 @@ export default function CalendarView({
       onDragEnd={handleDragEnd}
       onDragCancel={() => setDraggingId(null)}
     >
-      <div className="mx-auto flex max-w-[1240px] flex-col gap-3 md:flex-row">
+      <div className="mx-auto flex max-w-[1240px] min-w-0 flex-col gap-3 md:flex-row">
         <UnscheduledRail cards={unscheduled} columnNames={columnNames} actions={actions} />
 
-        <div className="min-w-0 flex-1">
-          <div className="mb-3 flex items-center gap-2">
+        <div className="order-1 min-w-0 flex-1 md:order-2">
+          <div className="mb-3 flex flex-wrap items-center gap-2">
             <h2 className="min-w-0 flex-1 truncate text-md font-semibold text-fg">{monthLabel}</h2>
-            <Button size="sm" onClick={() => setMonth(startOfMonth(new Date()))}>
-              {messages.views.calendarToday}
-            </Button>
-            <IconButton
-              label={messages.views.calendarPrevMonth}
-              size="sm"
-              icon={<ChevronLeft className="rtl:rotate-180" />}
-              onClick={() => setMonth((prev) => addMonths(prev, -1))}
-            />
-            <IconButton
-              label={messages.views.calendarNextMonth}
-              size="sm"
-              icon={<ChevronRight className="rtl:rotate-180" />}
-              onClick={() => setMonth((prev) => addMonths(prev, 1))}
-            />
+            <div className="flex items-center gap-1">
+              <Button size="sm" onClick={() => goToMonth(new Date())}>
+                {messages.views.calendarToday}
+              </Button>
+              <IconButton
+                label={messages.views.calendarPrevMonth}
+                size="sm"
+                icon={<ChevronLeft className="rtl:rotate-180" />}
+                onClick={() => goToMonth(addMonths(month, -1))}
+              />
+              <IconButton
+                label={messages.views.calendarNextMonth}
+                size="sm"
+                icon={<ChevronRight className="rtl:rotate-180" />}
+                onClick={() => goToMonth(addMonths(month, 1))}
+              />
+            </div>
           </div>
 
-          <table className="w-full table-fixed border-collapse">
-            <caption className="sr-only">
-              {locale === 'ar'
-                ? `البطاقات حسب تاريخ الاستحقاق، ${monthLabel}.`
-                : `Cards by due date, ${monthLabel}. Drag a card onto a day to schedule it, or use the card menu to set a due date.`}
-            </caption>
-            <thead>
-              <tr>
+          {/* Mobile compact month picker + selected day cards + month agenda */}
+          <div className="space-y-3 sm:hidden">
+            <div className="rounded-panel border border-subtle bg-surface p-2">
+              <div className="mb-1 grid grid-cols-7 gap-1 text-center">
                 {messages.dates.weekdaysShortMon.map((weekday) => (
-                  <th
+                  <span
                     key={weekday}
-                    scope="col"
-                    className="px-1 pb-1.5 text-xs font-medium uppercase tracking-wide text-muted"
+                    className="truncate text-2xs font-medium uppercase tracking-wide text-muted"
                   >
                     {weekday}
-                  </th>
+                  </span>
                 ))}
-              </tr>
-            </thead>
-            <tbody>
-              {weeks.map((week) => (
-                <tr key={dayKey(week[0])}>
-                  {week.map((day) => (
-                    <DayCell
-                      key={dayKey(day)}
-                      day={day}
-                      month={month}
-                      cards={cardsByDay.get(dayKey(day)) ?? []}
+              </div>
+              <div className="grid grid-cols-7 gap-1">
+                {allDays.map((day) => {
+                  const key = dayKey(day)
+                  const dayCards = cardsByDay.get(key) ?? []
+                  const inMonth = isSameMonth(day, month)
+                  const today = isToday(day)
+                  const selected = isSameDay(day, selectedDay)
+                  const overdue = dayCards.length > 0 && isBefore(day, todayStart)
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-current={today ? 'date' : undefined}
+                      aria-pressed={selected}
+                      onClick={() => setSelectedDay(day)}
+                      className={cn(
+                        'focus-ring flex min-h-11 flex-col items-center justify-center gap-1 rounded-control border p-1 transition-colors duration-fast',
+                        selected
+                          ? 'border-accent bg-accent-soft text-accent'
+                          : today
+                            ? 'border-strong bg-surface-raised text-accent'
+                            : inMonth
+                              ? 'border-transparent bg-surface-raised/50 text-fg hover:bg-surface-hover'
+                              : 'border-transparent bg-transparent text-subtle'
+                      )}
+                    >
+                      <span className="font-mono text-xs font-medium tabular-nums">
+                        {format(day, 'd')}
+                      </span>
+                      <span className="flex h-1.5 items-center gap-0.5" aria-hidden>
+                        {dayCards.slice(0, 3).map((card) => (
+                          <span
+                            key={card.id}
+                            className="size-1.5 rounded-full"
+                            style={{
+                              backgroundColor: overdue
+                                ? 'var(--danger)'
+                                : card.color || 'var(--accent)',
+                            }}
+                          />
+                        ))}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            <section
+              aria-label={format(selectedDay, 'EEEE, MMMM d', { locale: dateLocale })}
+              className="rounded-panel border border-subtle bg-surface p-3"
+            >
+              <header className="mb-2 flex items-center justify-between gap-2">
+                <h3 className="min-w-0 truncate text-xs font-semibold text-fg">
+                  {format(selectedDay, 'EEEE, MMMM d', { locale: dateLocale })}
+                </h3>
+                <Badge variant="neutral" className="shrink-0 font-mono tabular-nums">
+                  {selectedDayCards.length}
+                </Badge>
+              </header>
+              {selectedDayCards.length === 0 ? (
+                <p className="rounded-card border border-dashed border-subtle py-4 text-center text-xs text-subtle">
+                  {locale === 'ar' ? 'لا توجد بطاقات مستحقة في هذا اليوم.' : 'No cards due on this day.'}
+                </p>
+              ) : (
+                <ul className="flex flex-col gap-2">
+                  {selectedDayCards.map((card) => (
+                    <StaticCard
+                      key={card.id}
+                      card={card}
+                      columnName={columnNames.get(card.column_id)}
                       actions={actions}
-                      onExpand={() => setExpandedDay(day)}
                     />
                   ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                </ul>
+              )}
+            </section>
 
-          {monthIsEmpty && (
-            <p className="mt-3 rounded-card border border-dashed border-subtle py-6 text-center text-xs text-subtle">
-              {locale === 'ar'
-                ? `لا توجد مواعيد استحقاق في ${monthLabel}.`
-                : `Nothing is due in ${monthLabel}.`}
-            </p>
-          )}
+            {scheduledDaysInMonth.length > 0 && (
+              <section
+                aria-label={monthLabel}
+                className="rounded-panel border border-subtle bg-surface p-3"
+              >
+                <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">
+                  {locale === 'ar' ? `المجدولة في ${monthLabel}` : `Scheduled in ${monthLabel}`}
+                </h3>
+                <div className="space-y-3">
+                  {scheduledDaysInMonth.map((day) => {
+                    const key = dayKey(day)
+                    const dayCards = cardsByDay.get(key) ?? []
+                    const overdue = isBefore(day, todayStart)
+                    return (
+                      <div key={key} className="space-y-1.5">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-medium text-fg">
+                            {format(day, 'EEE, MMM d', { locale: dateLocale })}
+                          </span>
+                          {overdue && (
+                            <Badge variant="danger">
+                              {locale === 'ar' ? 'متأخرة' : 'Overdue'}
+                            </Badge>
+                          )}
+                        </div>
+                        <ul className="flex flex-col gap-1.5">
+                          {dayCards.map((card) => (
+                            <StaticCard
+                              key={card.id}
+                              card={card}
+                              columnName={columnNames.get(card.column_id)}
+                              actions={actions}
+                            />
+                          ))}
+                        </ul>
+                      </div>
+                    )
+                  })}
+                </div>
+              </section>
+            )}
+          </div>
+
+          {/* Desktop / Tablet 7-column month grid */}
+          <div className="hidden sm:block">
+            <table className="w-full table-fixed border-collapse">
+              <caption className="sr-only">
+                {locale === 'ar'
+                  ? `البطاقات حسب تاريخ الاستحقاق، ${monthLabel}.`
+                  : `Cards by due date, ${monthLabel}. Drag a card onto a day to schedule it, or use the card menu to set a due date.`}
+              </caption>
+              <thead>
+                <tr>
+                  {messages.dates.weekdaysShortMon.map((weekday) => (
+                    <th
+                      key={weekday}
+                      scope="col"
+                      className="px-1 pb-1.5 text-xs font-medium uppercase tracking-wide text-muted"
+                    >
+                      {weekday}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {weeks.map((week) => (
+                  <tr key={dayKey(week[0])}>
+                    {week.map((day) => (
+                      <DayCell
+                        key={dayKey(day)}
+                        day={day}
+                        month={month}
+                        cards={cardsByDay.get(dayKey(day)) ?? []}
+                        actions={actions}
+                        onExpand={() => setExpandedDay(day)}
+                      />
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            {monthIsEmpty && (
+              <p className="mt-3 rounded-card border border-dashed border-subtle py-6 text-center text-xs text-subtle">
+                {locale === 'ar'
+                  ? `لا توجد مواعيد استحقاق في ${monthLabel}.`
+                  : `Nothing is due in ${monthLabel}.`}
+              </p>
+            )}
+          </div>
         </div>
       </div>
 

@@ -187,4 +187,43 @@ describe('CardEditor', () => {
     expect(payload.links[2]).toMatchObject({ label: 'Phone', url: 'tel:+218910646554' })
     expect(payload.links[3]).toMatchObject({ label: 'Email', url: 'mailto:client@wing.ly' })
   })
+
+  it('allows moving a card to another column and avoids forced LTR on empty custom colour', async () => {
+    const onSave = renderEditor(vi.fn(), {
+      isEditing: true,
+      columnId: 'col-backlog',
+      moveTargets: [
+        { id: 'col-backlog', name: 'Backlog' },
+        { id: 'col-doing', name: 'In Progress' },
+        { id: 'col-done', name: 'Done' },
+      ],
+      initialData: {
+        title: 'Mobile card',
+        description: '',
+        color: null,
+        due_date: null,
+        column_id: 'col-backlog',
+      },
+    })
+
+    const colorInput = screen.getByPlaceholderText(
+      'Custom colour, e.g. #30a46c. Leave empty for none'
+    )
+    expect(colorInput.getAttribute('dir')).toBeNull()
+    fireEvent.change(colorInput, { target: { value: '#30a46c' } })
+    expect(colorInput.getAttribute('dir')).toBe('ltr')
+
+    const columnSelect = screen.getByLabelText('Column') as HTMLSelectElement
+    expect(columnSelect.value).toBe('col-backlog')
+    fireEvent.change(columnSelect, { target: { value: 'col-doing' } })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
+    expect(onSave.mock.calls[0][0]).toMatchObject({
+      title: 'Mobile card',
+      color: '#30a46c',
+      column_id: 'col-doing',
+    })
+  })
 })

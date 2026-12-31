@@ -16,22 +16,22 @@ export default function BoardsPage() {
   )
 
   return (
-    <div className="flex min-h-screen flex-col bg-canvas">
+    <div className="flex min-h-screen min-w-0 flex-col overflow-x-hidden bg-canvas">
       <header className="border-b border-subtle">
-        <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3 px-6 py-4">
-          <Link to="/" className="focus-ring rounded text-sm font-semibold text-fg">
+        <div className="mx-auto flex w-full min-w-0 max-w-5xl flex-wrap items-center justify-between gap-2 px-3 py-3 sm:flex-nowrap sm:gap-3 sm:px-6 sm:py-4">
+          <Link to="/" className="focus-ring shrink-0 rounded text-sm font-semibold text-fg">
             <BrandLogo />
           </Link>
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5 sm:flex-nowrap sm:gap-2">
             <LanguageToggle />
             <AccountMenu />
-            <Button asChild variant="primary" size="sm">
+            <Button asChild variant="primary" size="sm" className="px-2.5 sm:px-2.5">
               <Link to="/onboarding">{messages.home.createBoard}</Link>
             </Button>
           </div>
         </div>
       </header>
-      <main className="flex-1">
+      <main className="min-w-0 flex-1">
         <BoardLibrary />
       </main>
     </div>

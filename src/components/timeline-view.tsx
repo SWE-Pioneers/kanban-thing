@@ -6,6 +6,7 @@ import { ArrowRight, GitCommit, Pencil, StickyNote, Trash2, User } from 'lucide-
 
 import { useI18n } from '@/contexts/locale-context'
 import { createClient } from '@/lib/api-client'
+import { BACKLOG_NAME } from '@/lib/backlog'
 import { readBoard } from '@/lib/board-writes'
 import { DEFAULT_CARD_FILTERS, filterCards, type CardFilters } from '@/lib/card-filters'
 import { formatDueDate, isDueSoon } from '@/lib/date-utils'
@@ -187,7 +188,7 @@ function CardTimeline({ card }: { card: TimelineCard }) {
   const creatorName = card.created_by_name?.trim() || null
 
   return (
-    <li className="relative rounded-card border border-subtle bg-surface-raised px-2.5 py-2 ps-3">
+    <li className="relative min-w-0 overflow-hidden rounded-card border border-subtle bg-surface-raised px-2.5 py-2 ps-3">
       {card.color && (
         <span
           aria-hidden
@@ -197,16 +198,24 @@ function CardTimeline({ card }: { card: TimelineCard }) {
       )}
 
       <div className="flex items-start gap-2">
-        <p className="min-w-0 flex-1 text-sm font-medium text-fg">{card.title}</p>
+        <p dir="auto" className="min-w-0 flex-1 break-words text-sm font-medium text-fg">
+          {card.title}
+        </p>
         <time className="shrink-0 font-mono text-2xs tabular-nums text-subtle">
           {format(lastActivityOf(card), 'MMM d', { locale: dateLocale })}
         </time>
       </div>
 
-      {card.description && <p className="mt-1 line-clamp-2 text-xs text-muted">{card.description}</p>}
+      {card.description && (
+        <p dir="auto" className="mt-1 line-clamp-2 text-xs text-muted">
+          {card.description}
+        </p>
+      )}
 
       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-        <Badge>{card.column_name}</Badge>
+        <Badge>
+          {card.column_name === BACKLOG_NAME ? messages.board.backlog : card.column_name}
+        </Badge>
         {card.due_date && (
           <Badge variant={isDueSoon(card.due_date) ? 'danger' : 'neutral'}>
             {formatDueDate(card.due_date)}
@@ -374,27 +383,31 @@ export default function TimelineView({
   }
 
   return (
-    <div>
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <Select
-          aria-label={isAr ? 'النطاق الزمني' : 'Time range'}
-          value={range}
-          onChange={(event) => setRange(event.target.value as Range)}
-        >
-          <option value="7">{messages.views.timelineRange7}</option>
-          <option value="30">{messages.views.timelineRange30}</option>
-          <option value="90">{messages.views.timelineRange90}</option>
-          <option value="all">{messages.views.timelineRangeAll}</option>
-        </Select>
-        <Select
-          aria-label={isAr ? 'الترتيب حسب' : 'Sort by'}
-          value={sortBy}
-          onChange={(event) => setSortBy(event.target.value as SortBy)}
-        >
-          <option value="updated">{messages.views.timelineSortUpdated}</option>
-          <option value="created">{messages.views.timelineSortCreated}</option>
-        </Select>
-        <span className="ms-auto font-mono text-2xs tabular-nums text-subtle">
+    <div className="min-w-0">
+      <div className="mb-3 grid grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:items-center">
+        <div className="min-w-0 sm:w-auto">
+          <Select
+            aria-label={isAr ? 'النطاق الزمني' : 'Time range'}
+            value={range}
+            onChange={(event) => setRange(event.target.value as Range)}
+          >
+            <option value="7">{messages.views.timelineRange7}</option>
+            <option value="30">{messages.views.timelineRange30}</option>
+            <option value="90">{messages.views.timelineRange90}</option>
+            <option value="all">{messages.views.timelineRangeAll}</option>
+          </Select>
+        </div>
+        <div className="min-w-0 sm:w-auto">
+          <Select
+            aria-label={isAr ? 'الترتيب حسب' : 'Sort by'}
+            value={sortBy}
+            onChange={(event) => setSortBy(event.target.value as SortBy)}
+          >
+            <option value="updated">{messages.views.timelineSortUpdated}</option>
+            <option value="created">{messages.views.timelineSortCreated}</option>
+          </Select>
+        </div>
+        <span className="justify-self-end font-mono text-2xs tabular-nums text-subtle sm:ms-auto">
           {visible.length}
         </span>
       </div>

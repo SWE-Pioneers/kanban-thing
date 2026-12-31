@@ -611,18 +611,39 @@ function EditableBoard() {
 
     if (editor.card) {
       const cardId = editor.card.id
+      const previousColumnId = editor.card.column_id
+      const targetColumnId =
+        data.column_id &&
+        data.column_id !== previousColumnId &&
+        perms.canMoveCard(editor.card)
+          ? data.column_id
+          : null
       setCardEditor(null)
-      await updateCardFields(cardId, fields)
+      if (targetColumnId) {
+        const previous = cards
+        const withFields = previous.map((c) => (c.id === cardId ? { ...c, ...fields } : c))
+        const next = moveCard(
+          withFields,
+          cardId,
+          targetColumnId,
+          cardsIn(withFields, targetColumnId).length
+        )
+        setCards(next)
+        await persistCards(next, previous)
+      } else {
+        await updateCardFields(cardId, fields)
+      }
       return
     }
 
     setCardEditor(null)
 
+    const targetColumnId = data.column_id || editor.columnId
     const created: Card = {
       ...fields,
       id: crypto.randomUUID(),
-      column_id: editor.columnId,
-      position: cardsIn(cards, editor.columnId).length,
+      column_id: targetColumnId,
+      position: cardsIn(cards, targetColumnId).length,
       created_at: new Date().toISOString(),
     }
     setCards((current) => [...current, created])
@@ -860,7 +881,7 @@ function EditableBoard() {
   }
 
   return (
-    <div className="flex h-full flex-col overflow-hidden bg-canvas">
+    <div className="flex h-full h-dvh min-h-0 w-full max-w-full min-w-0 flex-col overflow-hidden bg-canvas">
       <p data-board-status role="status" aria-live="polite" aria-atomic="true" className="sr-only">
         {liveMessage}
       </p>
@@ -898,7 +919,7 @@ function EditableBoard() {
         onError={setErrorMessage}
       />
 
-      <div className="px-3 py-2">
+      <div className="min-w-0 max-w-full overflow-x-auto px-3 py-1.5 scrollbar-none sm:py-2">
         <ViewSwitcher currentView={currentView} onViewChange={setCurrentView} boardId={boardId} />
       </div>
 
@@ -1049,7 +1070,11 @@ function EditableBoard() {
           card={detailCard}
           columnName={nameOfColumn(detailCard.column_id)}
           boardTags={boardTags}
-          readOnly={isViewer || (!perms.canEditCard(detailCard) && !perms.canDeleteCard(detailCard))}
+          moveTargets={moveTargets}
+          readOnly={isViewer}
+          canEdit={perms.canEditCard(detailCard)}
+          canDelete={perms.canDeleteCard(detailCard)}
+          canMove={perms.canMoveCard(detailCard)}
           onClose={() => setDetailCardId(null)}
           onEdit={(card) => {
             setDetailCardId(null)
@@ -1059,6 +1084,7 @@ function EditableBoard() {
             setDetailCardId(null)
             setDeletingCard(card)
           }}
+          onMoveCard={moveCardToColumn}
           onSaveDescription={saveCardDescription}
         />
       )}
@@ -1070,7 +1096,10 @@ function EditableBoard() {
           onSave={saveCard}
           isEditing={!!cardEditor.card}
           taskNumber={cardEditor.card?.task_number}
+          columnId={cardEditor.columnId}
           columnName={nameOfColumn(cardEditor.columnId)}
+          moveTargets={moveTargets}
+          canMove={cardEditor.card ? perms.canMoveCard(cardEditor.card) : true}
           teamMembers={teamMembers}
           boardTags={boardTags}
           onCreateBoardTag={handleCreateBoardTag}
@@ -1081,6 +1110,7 @@ function EditableBoard() {
               description: cardEditor.card.description ?? '',
               color: cardEditor.card.color,
               due_date: cardEditor.card.due_date,
+              column_id: cardEditor.card.column_id,
               assignees: cardEditor.card.assignees,
               links: cardEditor.card.links,
               images: cardEditor.card.images,

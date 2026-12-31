@@ -106,28 +106,28 @@ export function AdminOtpModal({ open, onClose }: AdminOtpModalProps) {
       <li
         key={item.id}
         className={cn(
-          'rounded-card border border-subtle bg-surface p-3',
+          'min-w-0 rounded-card border border-subtle bg-surface p-3',
           !active && 'opacity-70'
         )}
       >
-        <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="truncate text-sm font-medium text-fg">{item.name}</span>
+              <span className="min-w-0 break-words text-sm font-medium text-fg">{item.name}</span>
               <Badge variant={active ? 'accent' : 'neutral'}>{statusLabel}</Badge>
               <Badge variant="neutral">{item.purpose}</Badge>
             </div>
-            <p className="text-xs text-muted">
-              <span dir="ltr" className="inline-block font-mono text-fg">
+            <div className="flex flex-col gap-0.5 text-xs text-muted sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-1.5">
+              <span dir="ltr" className="w-fit font-mono text-fg">
                 {item.phone}
               </span>
-              <span aria-hidden className="mx-1.5 text-subtle">
+              <span aria-hidden className="hidden text-subtle sm:inline">
                 &middot;
               </span>
-              <span dir="ltr" className="inline-block break-all">
+              <span dir="ltr" title={item.email} className="min-w-0 truncate">
                 {item.email}
               </span>
-            </p>
+            </div>
             <p className="text-2xs text-subtle">
               {item.consumed_at
                 ? new Date(item.consumed_at).toLocaleTimeString(
@@ -138,7 +138,7 @@ export function AdminOtpModal({ open, onClose }: AdminOtpModalProps) {
             </p>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-subtle pt-2.5 sm:justify-end sm:border-t-0 sm:pt-0">
             <span
               dir="ltr"
               data-testid={`admin-otp-code-${item.id}`}

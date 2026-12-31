@@ -116,7 +116,7 @@ function BoardThumbnail({
 
   if (coverImage) {
     return (
-      <div className="relative flex h-28 items-center justify-center overflow-hidden rounded-card border border-subtle bg-canvas p-2">
+      <div className="relative flex h-28 w-full min-w-0 max-w-full items-center justify-center overflow-hidden rounded-card border border-subtle bg-canvas p-2">
         <img
           src={coverImage}
           alt={boardName ? `${boardName} logo` : 'Board cover'}
@@ -129,7 +129,7 @@ function BoardThumbnail({
 
   if (preview.length === 0) {
     return (
-      <div className="flex h-28 items-center justify-center rounded-card border border-dashed border-strong bg-canvas">
+      <div className="flex h-28 w-full min-w-0 max-w-full items-center justify-center overflow-hidden rounded-card border border-dashed border-strong bg-canvas">
         <span className="text-2xs text-subtle">
           {isAr ? 'لا توجد معاينة بعد' : 'No preview yet'}
         </span>
@@ -138,7 +138,7 @@ function BoardThumbnail({
   }
 
   return (
-    <div className="flex h-28 gap-1 overflow-hidden rounded-card border border-subtle bg-canvas p-1.5">
+    <div className="flex h-28 w-full min-w-0 max-w-full gap-1 overflow-hidden rounded-card border border-subtle bg-canvas p-1.5">
       {preview.map((column, columnIndex) => (
         <div
           key={columnIndex}
@@ -184,9 +184,9 @@ function AccountBoardCard({
         : messages.access.roleViewer
 
   return (
-    <li className="group rounded-panel border border-subtle bg-surface-raised p-3 transition-colors duration-fast ease-out hover:border-strong">
-      <div className="relative">
-        <Link to={to} aria-hidden tabIndex={-1} className="block rounded-card">
+    <li className="group min-w-0 w-full max-w-full overflow-hidden rounded-panel border border-subtle bg-surface-raised p-3 transition-colors duration-fast ease-out hover:border-strong">
+      <div className="relative min-w-0 overflow-hidden">
+        <Link to={to} aria-hidden tabIndex={-1} className="block min-w-0 overflow-hidden rounded-card">
           <BoardThumbnail
             preview={board.preview}
             coverImage={board.cover_image}
@@ -257,18 +257,18 @@ function BoardCard({
   })
 
   return (
-    <li className="rounded-panel border border-subtle bg-surface-raised p-3 transition-colors duration-fast ease-out hover:border-strong">
+    <li className="min-w-0 w-full max-w-full overflow-hidden rounded-panel border border-subtle bg-surface-raised p-3 transition-colors duration-fast ease-out hover:border-strong">
       {isGone ? (
-        <div aria-hidden>
+        <div aria-hidden className="min-w-0 overflow-hidden">
           <BoardThumbnail preview={entry.preview} />
         </div>
       ) : (
-        <Link to={to} aria-hidden tabIndex={-1} className="block rounded-card">
+        <Link to={to} aria-hidden tabIndex={-1} className="block min-w-0 overflow-hidden rounded-card">
           <BoardThumbnail preview={entry.preview} />
         </Link>
       )}
 
-      <div className="mt-3 flex items-start gap-2">
+      <div className="mt-3 flex min-w-0 items-start gap-2">
         <div className="min-w-0 flex-1">
           {isGone ? (
             <p className="truncate text-sm font-medium text-muted">{entry.name}</p>
@@ -277,34 +277,36 @@ function BoardCard({
               {entry.name}
             </Link>
           )}
-          <p className="mt-0.5 text-2xs text-subtle">
+          <p className="mt-0.5 truncate text-2xs text-subtle">
             {isAr ? `فُتحت ${openedRelative}` : `Opened ${openedRelative}`}
           </p>
         </div>
 
-        {isGone ? (
-          <Badge variant="danger" className="shrink-0">
-            <AlertTriangle aria-hidden className="size-3" />
-            {messages.library.gone}
-          </Badge>
-        ) : (
-          <Badge variant={urgent ? 'danger' : 'neutral'} className="shrink-0">
-            {entry.expiresAt === null ? (
-              <InfinityIcon aria-hidden className="size-3" />
-            ) : urgent ? (
+        <div className="flex shrink-0 items-center gap-1.5">
+          {isGone ? (
+            <Badge variant="danger" className="shrink-0">
               <AlertTriangle aria-hidden className="size-3" />
-            ) : null}
-            <span className="font-mono tabular-nums">{label}</span>
-          </Badge>
-        )}
+              {messages.library.gone}
+            </Badge>
+          ) : (
+            <Badge variant={urgent ? 'danger' : 'neutral'} className="shrink-0">
+              {entry.expiresAt === null ? (
+                <InfinityIcon aria-hidden className="size-3" />
+              ) : urgent ? (
+                <AlertTriangle aria-hidden className="size-3" />
+              ) : null}
+              <span className="font-mono tabular-nums">{label}</span>
+            </Badge>
+          )}
 
-        <IconButton
-          label={isAr ? `إزالة ${entry.name}` : `Forget ${entry.name}`}
-          variant="danger"
-          size="sm"
-          icon={<X />}
-          onClick={onForget}
-        />
+          <IconButton
+            label={isAr ? `إزالة ${entry.name}` : `Forget ${entry.name}`}
+            variant="danger"
+            size="sm"
+            icon={<X />}
+            onClick={onForget}
+          />
+        </div>
       </div>
 
       {canClaim && !isGone && (
@@ -513,14 +515,14 @@ export function BoardLibrary() {
   const accountBoardIds = new Set(accountBoards.map((board) => board.id))
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-6 py-10">
+    <div className="mx-auto w-full min-w-0 max-w-5xl overflow-x-hidden px-4 py-6 sm:px-6 sm:py-10">
       <h1 className="text-2xl font-semibold text-fg md:text-3xl">{messages.library.title}</h1>
       <p className="mt-3 max-w-[62ch] text-md text-muted">
         {messages.library.subtitle}
       </p>
 
       {!authLoading && !user && (
-        <section className="mt-8 rounded-panel border border-accent bg-surface p-4">
+        <section className="mt-8 min-w-0 overflow-hidden rounded-panel border border-accent bg-surface p-4">
           <div className="flex flex-wrap items-center gap-3">
             <Cloud aria-hidden className="size-4 shrink-0 text-accent" />
             <div className="min-w-0 flex-1">
@@ -531,7 +533,7 @@ export function BoardLibrary() {
                 {messages.library.signInPrompt}
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button size="sm" variant="primary" onClick={() => openAuthModal('login')}>
                 <LogIn />
                 {messages.auth.signIn}
@@ -545,11 +547,11 @@ export function BoardLibrary() {
       )}
 
       {user && (
-        <section aria-labelledby="account-boards-heading" className="mt-8">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <Cloud aria-hidden className="size-4 text-accent" />
-              <h2 id="account-boards-heading" className="text-base font-semibold text-fg">
+        <section aria-labelledby="account-boards-heading" className="mt-8 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <Cloud aria-hidden className="size-4 shrink-0 text-accent" />
+              <h2 id="account-boards-heading" className="truncate text-base font-semibold text-fg">
                 {messages.library.accountBoards}
               </h2>
               <Badge variant="neutral">{accountBoards.length}</Badge>
@@ -560,11 +562,11 @@ export function BoardLibrary() {
           </div>
 
           {loadingAccountBoards ? (
-            <ul className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <ul className="mt-4 grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {[0, 1, 2].map((placeholder) => (
                 <li
                   key={placeholder}
-                  className="rounded-panel border border-subtle bg-surface-raised p-3"
+                  className="min-w-0 w-full max-w-full overflow-hidden rounded-panel border border-subtle bg-surface-raised p-3"
                 >
                   <Skeleton className="h-28 w-full rounded-card" />
                   <Skeleton className="mt-3 h-4 w-32" />
@@ -581,7 +583,7 @@ export function BoardLibrary() {
               </p>
             </div>
           ) : (
-            <ul className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <ul className="mt-4 grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {accountBoards.map((board) => (
                 <AccountBoardCard
                   key={board.id}
@@ -601,7 +603,7 @@ export function BoardLibrary() {
         </section>
       )}
 
-      <section aria-labelledby="browser-library-heading" className="mt-10">
+      <section aria-labelledby="browser-library-heading" className="mt-10 min-w-0">
         <div className="flex items-center gap-2">
           <HardDrive aria-hidden className="size-4 text-muted" />
           <h2 id="browser-library-heading" className="text-base font-semibold text-fg">
@@ -711,11 +713,11 @@ export function BoardLibrary() {
         )}
 
         {library === null && (
-          <ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <ul className="mt-6 grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {[0, 1, 2].map((placeholder) => (
               <li
                 key={placeholder}
-                className="rounded-panel border border-subtle bg-surface-raised p-3"
+                className="min-w-0 w-full max-w-full overflow-hidden rounded-panel border border-subtle bg-surface-raised p-3"
               >
                 <Skeleton className="h-28 w-full rounded-card" />
                 <Skeleton className="mt-3 h-4 w-32" />
@@ -745,7 +747,7 @@ export function BoardLibrary() {
         )}
 
         {entries.length > 0 && (
-          <ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <ul className="mt-6 grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {entries.map((entry) => (
               <BoardCard
                 key={entry.id}

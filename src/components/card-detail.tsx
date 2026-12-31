@@ -4,9 +4,10 @@ import { useState } from 'react'
 import { format } from 'date-fns'
 import { Check, Copy, ExternalLink, Link2, Mail, Pencil, Phone, Trash2, User, Users } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
-import { Badge, Button, Modal, ModalFooter } from '@/components/ui'
+import { Badge, Button, Modal, ModalFooter, Select } from '@/components/ui'
 import { LinkCopyButton } from '@/components/link-copy-button'
 import { useI18n } from '@/contexts/locale-context'
+import { BACKLOG_NAME } from '@/lib/backlog'
 import { formatDueDate, isDueSoon } from '@/lib/date-utils'
 import { parseChecklist, toggleChecklistItem, withoutChecklist } from '@/lib/checklist'
 import {
@@ -37,10 +38,15 @@ interface CardDetailProps {
   card: Card
   columnName: string
   boardTags?: BoardTag[]
+  moveTargets?: { id: string; name: string }[]
   readOnly?: boolean
+  canEdit?: boolean
+  canDelete?: boolean
+  canMove?: boolean
   onClose: () => void
   onEdit: (card: Card) => void
   onDelete: (card: Card) => void
+  onMoveCard?: (card: Card, toColumnId: string) => void | Promise<void>
   onSaveDescription: (card: Card, description: string) => Promise<void>
 }
 
@@ -48,14 +54,29 @@ export default function CardDetail({
   card,
   columnName,
   boardTags = [],
+  moveTargets,
   readOnly = false,
+  canEdit,
+  canDelete,
+  canMove,
   onClose,
   onEdit,
   onDelete,
+  onMoveCard,
   onSaveDescription,
 }: CardDetailProps) {
   const { messages, format: formatMsg, dateLocale } = useI18n()
   const [copiedId, setCopiedId] = useState(false)
+  const allowEdit = !readOnly && (canEdit ?? true)
+  const allowDelete = !readOnly && (canDelete ?? true)
+  const allowMove =
+    !readOnly &&
+    Boolean(canMove) &&
+    Boolean(moveTargets && moveTargets.length > 1) &&
+    Boolean(onMoveCard)
+  const localizeColumnName = (name: string) =>
+    name === BACKLOG_NAME ? messages.board.backlog : name
+  const displayColumnName = localizeColumnName(columnName)
   const description = card.description ?? ''
   const checklist = parseChecklist(description)
   const done = checklist.filter((item) => item.checked).length
@@ -78,7 +99,9 @@ export default function CardDetail({
     <Modal open onClose={onClose} title={card.title} size="lg">
       <div className="space-y-4">
         <div className="flex flex-wrap items-center gap-1.5">
-          <Badge dot={card.color ?? undefined}>{columnName}</Badge>
+          <Badge dot={card.color ?? undefined}>
+            <bdi>{displayColumnName}</bdi>
+          </Badge>
           {card.due_date && (
             <Badge variant={isDueSoon(card.due_date) ? 'danger' : 'neutral'}>
               {formatDueDate(card.due_date)}
@@ -98,7 +121,7 @@ export default function CardDetail({
               setCopiedId(true)
               setTimeout(() => setCopiedId(false), 1800)
             }}
-            className="focus-ring ms-auto inline-flex items-center gap-1 rounded-tag border border-subtle bg-surface px-1.5 py-0.5 font-mono text-2xs tabular-nums text-subtle hover:border-strong hover:text-fg"
+            className="focus-ring ms-auto inline-flex min-h-8 items-center gap-1 rounded-tag border border-subtle bg-surface px-2 py-1 font-mono text-2xs tabular-nums text-subtle hover:border-strong hover:text-fg sm:min-h-0 sm:px-1.5 sm:py-0.5"
           >
             <span>#{taskNumber}</span>
             {copiedId ? (
@@ -108,6 +131,35 @@ export default function CardDetail({
             )}
           </button>
         </div>
+
+        {allowMove && moveTargets && onMoveCard && (
+          <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-2">
+            <label
+              htmlFor="card-detail-column"
+              className="shrink-0 text-xs font-medium text-muted"
+            >
+              {messages.board.columnLabel}
+            </label>
+            <div className="min-w-0 flex-1 sm:max-w-xs">
+              <Select
+                id="card-detail-column"
+                value={card.column_id}
+                onChange={(e) => {
+                  const nextColumnId = e.target.value
+                  if (nextColumnId && nextColumnId !== card.column_id) {
+                    void onMoveCard(card, nextColumnId)
+                  }
+                }}
+              >
+                {moveTargets.map((target) => (
+                  <option key={target.id} value={target.id}>
+                    {localizeColumnName(target.name)}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </div>
+        )}
 
         {(creatorName || createdAtLabel) && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
@@ -213,19 +265,19 @@ export default function CardDetail({
             <ul aria-label={messages.board.checklist} className="space-y-0.5">
               {checklist.map((item) => (
                 <li key={item.index}>
-                  <label className="flex cursor-pointer items-start gap-2 rounded-control px-1.5 py-1 text-sm text-fg hover:bg-surface-hover">
+                  <label className="flex cursor-pointer items-start gap-2 rounded-control px-1.5 py-1.5 text-sm text-fg hover:bg-surface-hover sm:py-1">
                     <input
                       type="checkbox"
                       checked={item.checked}
-                      disabled={readOnly}
+                      disabled={!allowEdit}
                       onChange={() => {
-                        if (!readOnly) {
+                        if (allowEdit) {
                           void onSaveDescription(card, toggleChecklistItem(description, item.index))
                         }
                       }}
-                      className="focus-ring mt-0.5 size-3.5 shrink-0 accent-accent"
+                      className="focus-ring mt-0.5 size-4 shrink-0 accent-accent sm:size-3.5"
                     />
-                    <span className={item.checked ? 'text-subtle line-through' : undefined}>
+                    <span dir="auto" className={item.checked ? 'text-subtle line-through' : undefined}>
                       {item.text}
                     </span>
                   </label>
@@ -236,7 +288,7 @@ export default function CardDetail({
         )}
 
         {prose ? (
-          <div className="prose max-w-none text-sm">
+          <div dir="auto" className="prose max-w-none text-sm">
             <ReactMarkdown>{prose}</ReactMarkdown>
           </div>
         ) : (
@@ -246,8 +298,8 @@ export default function CardDetail({
         )}
       </div>
 
-      <ModalFooter>
-        {!readOnly && (
+      <ModalFooter className="flex-wrap">
+        {allowDelete && (
           <Button variant="danger" onClick={() => onDelete(card)} className="me-auto">
             <Trash2 />
             {messages.board.deleteCard}
@@ -256,7 +308,7 @@ export default function CardDetail({
         <Button variant="ghost" onClick={onClose}>
           {messages.common.close}
         </Button>
-        {!readOnly && (
+        {allowEdit && (
           <Button variant="primary" onClick={() => onEdit(card)}>
             <Pencil />
             {messages.common.edit}

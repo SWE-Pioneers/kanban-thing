@@ -34,10 +34,10 @@ const EASE_OUT: [number, number, number, number] = [0.16, 1, 0.3, 1]
 
 export default function HomeContent() {
   return (
-    <div className="flex min-h-screen flex-col bg-canvas">
+    <div className="flex min-h-screen min-w-0 flex-col overflow-x-hidden bg-canvas">
       <SiteHeader />
       <CliBanner />
-      <main className="flex-1">
+      <main className="min-w-0 flex-1">
         <Hero />
         <HowItWorks />
         <Appearances />
@@ -81,17 +81,20 @@ function SiteHeader() {
 
   return (
     <header className="border-b border-subtle">
-      <div className="mx-auto flex w-full max-w-4xl items-center justify-between px-6 py-4">
+      <div className="mx-auto flex w-full min-w-0 max-w-4xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-3 sm:flex-nowrap sm:gap-4 sm:px-6 sm:py-4">
         <Link
           to="/"
-          className="focus-ring rounded text-sm font-semibold text-fg"
+          className="focus-ring shrink-0 rounded text-sm font-semibold text-fg"
         >
           <BrandLogo />
         </Link>
-        <nav aria-label="Main" className="flex items-center gap-3 sm:gap-4">
+        <nav
+          aria-label="Main"
+          className="flex min-w-0 flex-wrap items-center justify-end gap-2 sm:flex-nowrap sm:gap-4"
+        >
           <Link
             to="/boards"
-            className="focus-ring whitespace-nowrap rounded text-sm text-muted transition-colors duration-fast hover:text-fg"
+            className="focus-ring inline-flex min-h-9 items-center whitespace-nowrap rounded px-1 text-sm text-muted transition-colors duration-fast hover:text-fg sm:min-h-0 sm:px-0"
           >
             {messages.home.openBoards}
             {savedBoards > 0 && (
@@ -172,9 +175,9 @@ function Hero() {
   const isAr = locale === 'ar'
 
   return (
-    <section className="pb-16 pt-14 md:pt-20">
-      <div className="mx-auto w-full max-w-4xl px-6">
-        <h1 className="text-4xl font-semibold text-fg md:text-5xl">
+    <section className="pb-16 pt-12 sm:pt-14 md:pt-20">
+      <div className="mx-auto w-full min-w-0 max-w-4xl px-4 sm:px-6">
+        <h1 className="text-3xl font-semibold text-fg sm:text-4xl md:text-5xl">
           {isAr ? (
             messages.home.heroTitle
           ) : (
@@ -575,7 +578,7 @@ function SiteFooter() {
   const { messages } = useI18n()
   return (
     <footer className="border-t border-subtle">
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 px-6 py-8 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mx-auto flex w-full min-w-0 max-w-4xl flex-col gap-4 px-4 py-8 sm:flex-row sm:items-center sm:justify-between sm:px-6">
         <p className="text-xs text-subtle">
           Built by{" "}
           <a
@@ -587,7 +590,7 @@ function SiteFooter() {
             Tron Schell
           </a>
         </p>
-        <nav aria-label="Footer" className="flex items-center gap-5">
+        <nav aria-label="Footer" className="flex flex-wrap items-center gap-x-4 gap-y-1 sm:gap-5">
           <FooterLink href="/guides">{messages.home.guides}</FooterLink>
           <FooterLink href="/about">{messages.home.about}</FooterLink>
           <FooterLink href="/cli">{messages.home.cli}</FooterLink>
@@ -614,7 +617,7 @@ function FooterLink({ href, children }: { href: string; children: ReactNode }) {
   return (
     <Link
       to={href}
-      className="focus-ring rounded text-xs text-muted transition-colors duration-fast hover:text-fg"
+      className="focus-ring inline-flex min-h-[44px] items-center rounded px-1 text-xs text-muted transition-colors duration-fast hover:text-fg sm:min-h-0 sm:px-0"
     >
       {children}
     </Link>
@@ -636,7 +639,7 @@ function SocialLink({
       target="_blank"
       rel="noopener noreferrer"
       aria-label={label}
-      className="focus-ring rounded text-muted transition-colors duration-fast hover:text-fg"
+      className="focus-ring inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded text-muted transition-colors duration-fast hover:text-fg sm:min-h-0 sm:min-w-0"
     >
       <svg aria-hidden viewBox="0 0 24 24" className="size-4 fill-current">
         <path d={path} />

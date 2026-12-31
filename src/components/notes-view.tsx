@@ -295,12 +295,12 @@ export default function NotesView({
   return (
     <div className="mx-auto max-w-5xl space-y-4">
       <div className="flex flex-wrap items-center gap-2 rounded-panel border border-subtle bg-surface p-2.5">
-        <div className="min-w-[12rem] flex-1 sm:max-w-xs">
+        <div className="min-w-0 w-full flex-1 sm:min-w-[12rem] sm:max-w-xs">
           <Select
             aria-label={isAr ? 'تصفية الملاحظات حسب المهمة' : 'Filter notes by linked task'}
             value={taskFilter}
             onChange={(e) => setTaskFilter(e.target.value)}
-            className="h-8 text-xs"
+            className="sm:h-8 sm:text-xs"
           >
             <option value="all">
               {messages.views.notesFilterCardAll} ({notes.length})

@@ -3,10 +3,11 @@
 import { useState, useEffect, useRef } from 'react'
 import { Ban, Image as ImageIcon, Link2, Mail, Phone, Plus, Tag, Users, X } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
-import { Badge, Button, IconButton, Input, Modal, ModalFooter, Textarea } from '@/components/ui'
+import { Badge, Button, IconButton, Input, Modal, ModalFooter, Select, Textarea } from '@/components/ui'
 import { LinkCopyButton } from '@/components/link-copy-button'
 import DueDatePicker from '@/components/due-date-picker'
 import { useI18n } from '@/contexts/locale-context'
+import { BACKLOG_NAME } from '@/lib/backlog'
 import { dayToDueDate, dueDateToDay } from '@/lib/date-utils'
 import { LABEL_COLORS, LABEL_COLOR_NAMES } from '@/lib/colors'
 import { cn } from '@/lib/utils'
@@ -30,6 +31,7 @@ export interface CardEditorData {
   description: string
   color: string | null
   due_date: string | null
+  column_id?: string
   assignees?: CardAssignee[]
   links?: CardLink[]
   images?: CardImage[]
@@ -41,7 +43,10 @@ interface CardEditorProps {
   onClose: () => void
   onSave: (data: CardEditorData) => void | Promise<void>
   taskNumber?: number | null
+  columnId?: string
   columnName?: string
+  moveTargets?: { id: string; name: string }[]
+  canMove?: boolean
   initialData?: CardEditorData
   isEditing?: boolean
   teamMembers?: DirectoryUser[]
@@ -55,7 +60,10 @@ export default function CardEditor({
   onClose,
   onSave,
   taskNumber,
+  columnId,
   columnName,
+  moveTargets,
+  canMove = true,
   initialData,
   isEditing,
   teamMembers = [],
@@ -68,6 +76,7 @@ export default function CardEditor({
   const [description, setDescription] = useState('')
   const [color, setColor] = useState('')
   const [dueDate, setDueDate] = useState('')
+  const [selectedColumnId, setSelectedColumnId] = useState('')
   const [assignees, setAssignees] = useState<CardAssignee[]>([])
   const [links, setLinks] = useState<CardLink[]>([])
   const [images, setImages] = useState<CardImage[]>([])
@@ -95,6 +104,7 @@ export default function CardEditor({
     setDescription(initialData?.description || '')
     setColor(initialData?.color || '')
     setDueDate(initialData?.due_date ? dueDateToDay(initialData.due_date) : '')
+    setSelectedColumnId(initialData?.column_id || columnId || '')
     setAssignees(initialData?.assignees ?? [])
     setLinks(initialData?.links ?? [])
     setImages(initialData?.images ?? [])
@@ -205,6 +215,9 @@ export default function CardEditor({
         description,
         color: normalizedColor || null,
         due_date: dueDate ? dayToDueDate(dueDate) : null,
+        ...(moveTargets && moveTargets.length > 0 && selectedColumnId
+          ? { column_id: selectedColumnId }
+          : {}),
         assignees,
         links,
         images,
@@ -225,10 +238,16 @@ export default function CardEditor({
       .map((a) => ({ user_id: a.user_id, name: a.name, email: a.email ?? '', phone: null })),
   ]
 
+  const localizeColumnName = (name: string) =>
+    name === BACKLOG_NAME ? messages.board.backlog : name
+  const displayColumnName = columnName ? localizeColumnName(columnName) : undefined
+  const showColumnPicker =
+    canMove && Boolean(moveTargets && moveTargets.length > 1) && Boolean(selectedColumnId)
+
   const modalTitle = isEditing
     ? messages.board.editCard
-    : columnName
-      ? format(messages.board.addCardTo, { column: columnName })
+    : displayColumnName
+      ? format(messages.board.addCardTo, { column: displayColumnName })
       : messages.board.addCard
 
   return (
@@ -263,6 +282,25 @@ export default function CardEditor({
             </p>
           </div>
 
+          {showColumnPicker && moveTargets && (
+            <div>
+              <label htmlFor="card-column" className="mb-1.5 block text-xs font-medium text-muted">
+                {messages.board.columnLabel}
+              </label>
+              <Select
+                id="card-column"
+                value={selectedColumnId}
+                onChange={(e) => setSelectedColumnId(e.target.value)}
+              >
+                {moveTargets.map((target) => (
+                  <option key={target.id} value={target.id}>
+                    {localizeColumnName(target.name)}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          )}
+
           <div>
             <div className="mb-1.5 flex items-center justify-between">
               <label htmlFor="card-description" className="block text-xs font-medium text-muted">
@@ -278,7 +316,10 @@ export default function CardEditor({
               </Button>
             </div>
             {isPreview ? (
-              <div className="prose min-h-24 max-w-none rounded-control border border-subtle bg-surface px-2.5 py-2 text-sm">
+              <div
+                dir="auto"
+                className="prose min-h-24 max-w-none rounded-control border border-subtle bg-surface px-2.5 py-2 text-sm"
+              >
                 <ReactMarkdown>{description}</ReactMarkdown>
               </div>
             ) : (
@@ -295,7 +336,7 @@ export default function CardEditor({
             <label htmlFor="card-color" className="block text-xs font-medium text-muted mb-1.5">
               {messages.board.colour}
             </label>
-            <div role="radiogroup" aria-label={messages.board.colour} className="flex items-center gap-1">
+            <div role="radiogroup" aria-label={messages.board.colour} className="flex flex-wrap items-center gap-1.5">
               <IconButton
                 role="radio"
                 aria-checked={color === ''}
@@ -331,7 +372,7 @@ export default function CardEditor({
             </div>
             <Input
               id="card-color"
-              dir="ltr"
+              dir={color ? 'ltr' : undefined}
               ref={colorRef}
               value={color}
               onChange={(e) => {
@@ -371,7 +412,7 @@ export default function CardEditor({
                       aria-pressed={selected}
                       onClick={() => toggleAssignee(member)}
                       className={cn(
-                        'focus-ring inline-flex items-center gap-1.5 rounded-control border px-2 py-1 text-xs transition-colors duration-fast',
+                        'focus-ring inline-flex min-h-9 items-center gap-1.5 rounded-control border px-2.5 py-1.5 text-xs transition-colors duration-fast sm:min-h-0 sm:px-2 sm:py-1',
                         selected
                           ? 'border-accent bg-accent-soft text-accent'
                           : 'border-subtle bg-surface text-muted hover:border-strong hover:text-fg'
@@ -422,7 +463,7 @@ export default function CardEditor({
                         type="button"
                         aria-pressed={selected}
                         onClick={() => toggleTag(tag.id)}
-                        className="focus-ring inline-flex items-center gap-1.5 rounded-control px-2 py-1"
+                        className="focus-ring inline-flex min-h-9 items-center gap-1.5 rounded-control px-2.5 py-1.5 sm:min-h-0 sm:px-2 sm:py-1"
                       >
                         <span
                           aria-hidden
@@ -439,7 +480,7 @@ export default function CardEditor({
                             setSelectedTagIds((current) => current.filter((id) => id !== tag.id))
                             void onDeleteBoardTag(tag.id)
                           }}
-                          className="focus-ring rounded-control pe-1.5 ps-0.5 py-1 text-subtle hover:text-danger"
+                          className="focus-ring inline-flex min-h-9 min-w-8 items-center justify-center rounded-control pe-1.5 ps-0.5 py-1 text-subtle hover:text-danger sm:min-h-0 sm:min-w-0"
                         >
                           <X className="size-3" />
                         </button>
@@ -453,8 +494,8 @@ export default function CardEditor({
             )}
 
             {onCreateBoardTag && (
-              <div className="space-y-1.5">
-                <div className="flex flex-wrap items-center gap-1.5">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Input
                     aria-label={messages.board.newLabelPlaceholder}
                     value={newTagName}
@@ -469,9 +510,9 @@ export default function CardEditor({
                       }
                     }}
                     placeholder={messages.board.newLabelPlaceholder}
-                    className="min-w-[12rem] flex-1"
+                    className="min-w-0 w-full flex-1 sm:w-auto sm:min-w-[12rem]"
                   />
-                  <div className="flex items-center gap-1" role="radiogroup" aria-label={messages.board.colour}>
+                  <div className="flex flex-wrap items-center gap-1" role="radiogroup" aria-label={messages.board.colour}>
                     {LABEL_COLORS.map((swatch) => (
                       <button
                         key={swatch}
@@ -481,7 +522,7 @@ export default function CardEditor({
                         aria-label={LABEL_COLOR_NAMES[swatch]}
                         onClick={() => setNewTagColor(swatch)}
                         className={cn(
-                          'focus-ring flex size-6 items-center justify-center rounded-full border transition-transform',
+                          'focus-ring flex size-8 items-center justify-center rounded-full border transition-transform sm:size-6',
                           newTagColor === swatch
                             ? 'scale-110 border-fg'
                             : 'border-transparent hover:border-strong'
@@ -549,7 +590,7 @@ export default function CardEditor({
               </ul>
             )}
 
-            <div className="mb-2 flex flex-wrap items-center gap-1" role="group" aria-label={messages.board.linkPresetsLabel}>
+            <div className="mb-2 flex flex-wrap items-center gap-1.5" role="group" aria-label={messages.board.linkPresetsLabel}>
               {messages.board.linkPresets.map((preset) => {
                 const active = linkLabel.trim().toLowerCase() === preset.toLowerCase()
                 return (
@@ -559,7 +600,7 @@ export default function CardEditor({
                     aria-pressed={active}
                     onClick={() => setLinkLabel(preset)}
                     className={cn(
-                      'focus-ring rounded-tag border px-2 py-0.5 text-2xs font-medium transition-colors duration-fast',
+                      'focus-ring min-h-9 rounded-tag border px-2.5 py-1.5 text-xs font-medium transition-colors duration-fast sm:min-h-0 sm:px-2 sm:py-0.5 sm:text-2xs',
                       active
                         ? 'border-accent bg-accent-soft text-accent'
                         : 'border-subtle bg-surface text-muted hover:border-strong hover:text-fg'
@@ -575,7 +616,7 @@ export default function CardEditor({
                   setLinkLabel('')
                   linkLabelRef.current?.focus()
                 }}
-                className="focus-ring rounded-tag border border-dashed border-subtle px-2 py-0.5 text-2xs font-medium text-subtle hover:border-strong hover:text-fg"
+                className="focus-ring min-h-9 rounded-tag border border-dashed border-subtle px-2.5 py-1.5 text-xs font-medium text-subtle hover:border-strong hover:text-fg sm:min-h-0 sm:px-2 sm:py-0.5 sm:text-2xs"
               >
                 {messages.board.customLinkLabel}
               </button>
@@ -591,7 +632,7 @@ export default function CardEditor({
               />
               <Input
                 aria-label={messages.board.linkUrlPlaceholder}
-                dir="ltr"
+                dir={linkUrl ? 'ltr' : undefined}
                 value={linkUrl}
                 onChange={(e) => {
                   const nextUrl = e.target.value
@@ -612,7 +653,7 @@ export default function CardEditor({
                 aria-invalid={Boolean(linkError)}
                 aria-describedby="card-link-error"
               />
-              <Button type="button" size="sm" onClick={handleAddLink} className="h-9 sm:h-auto">
+              <Button type="button" size="sm" onClick={handleAddLink} className="h-10 sm:h-auto">
                 <Plus />
                 {messages.board.addLink}
               </Button>
@@ -642,7 +683,7 @@ export default function CardEditor({
           </div>
         </div>
 
-        <ModalFooter>
+        <ModalFooter className="flex-wrap">
           <Button variant="ghost" onClick={onClose} disabled={isSaving}>
             {messages.common.cancel}
           </Button>
