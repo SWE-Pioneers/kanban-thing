@@ -31,11 +31,15 @@ async function measureDatabaseBytes(driver: SqlDriver): Promise<number> {
     return Number(row?.bytes ?? 0)
   }
 
-  const pageCountRow = await driver.queryOne<{ page_count: number | string }>('PRAGMA page_count')
-  const pageSizeRow = await driver.queryOne<{ page_size: number | string }>('PRAGMA page_size')
-  const pageCount = Number(pageCountRow?.page_count ?? 0)
-  const pageSize = Number(pageSizeRow?.page_size ?? 4096)
-  return pageCount * pageSize
+  try {
+    const pageCountRow = await driver.queryOne<{ page_count: number | string }>('PRAGMA page_count')
+    const pageSizeRow = await driver.queryOne<{ page_size: number | string }>('PRAGMA page_size')
+    const pageCount = Number(pageCountRow?.page_count ?? 0)
+    const pageSize = Number(pageSizeRow?.page_size ?? 4096)
+    return pageCount * pageSize
+  } catch {
+    return 0
+  }
 }
 
 export async function getUsageSnapshot(

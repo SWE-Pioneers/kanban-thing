@@ -28,6 +28,7 @@ import {
   buildSessionCookie,
   parseSessionCookie,
 } from './services/auth'
+import { AdminService } from './services/admin'
 import { KanbanService } from './services/kanban'
 import { getUsageSnapshot } from './services/usage'
 
@@ -310,6 +311,31 @@ export function createApp(options: CreateAppOptions): Hono {
     })
   })
 
+  const profilePatchSchema = z.object({
+    name: z.string().trim().min(1).max(120).optional(),
+    email: z.string().trim().email().max(254).optional(),
+    phone: z.string().trim().max(32).nullable().optional(),
+    current_password: z.string().max(128).optional(),
+    new_password: z.string().min(8).max(128).optional(),
+  })
+
+  app.patch('/api/auth/me', async (c) => {
+    const auth = new AuthService(options.getDriver(c))
+    const actor = await resolveActor(c, auth)
+    if (!actor) return c.json({ error: 'Authentication required' }, 401)
+
+    const json = await readJsonBody(c)
+    if (!json.ok) return c.json({ error: 'Invalid JSON body' }, 400)
+
+    const parsed = profilePatchSchema.safeParse(json.body)
+    if (!parsed.success) {
+      return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
+    }
+
+    const user = await auth.updateProfile(actor, parsed.data)
+    return c.json({ user })
+  })
+
   app.get('/api/admin/otps', async (c) => {
     const auth = new AuthService(options.getDriver(c))
     const actor = await resolveActor(c, auth)
@@ -330,6 +356,94 @@ export function createApp(options: CreateAppOptions): Hono {
     const limitBytes = Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : undefined
     const usage = await getUsageSnapshot(driver, limitBytes)
     return c.json({ usage })
+  })
+
+  const adminBoardPatchSchema = z.object({
+    visibility: z.enum(['private', 'link', 'public']).optional(),
+    new_password: z.string().max(128).nullable().optional(),
+    view_token_action: z.enum(['generate', 'revoke']).optional(),
+  })
+
+  const adminUserPatchSchema = z.object({
+    role: z.enum(['user', 'admin']),
+  })
+
+  app.get('/api/admin/boards', async (c) => {
+    const driver = options.getDriver(c)
+    const actor = await resolveActor(c, new AuthService(driver))
+    if (!actor) return c.json({ error: 'Authentication required' }, 401)
+    if (actor.role !== 'admin') return c.json({ error: 'Admin access required' }, 403)
+
+    const admin = new AdminService(driver)
+    const boards = await admin.listBoards()
+    return c.json({ boards })
+  })
+
+  app.patch('/api/admin/boards/:id', async (c) => {
+    const boardIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('id'))
+    if (!boardIdParsed.success) return c.json({ error: 'Invalid board id' }, 400)
+
+    const driver = options.getDriver(c)
+    const actor = await resolveActor(c, new AuthService(driver))
+    if (!actor) return c.json({ error: 'Authentication required' }, 401)
+    if (actor.role !== 'admin') return c.json({ error: 'Admin access required' }, 403)
+
+    const json = await readJsonBody(c)
+    if (!json.ok) return c.json({ error: 'Invalid JSON body' }, 400)
+    const parsed = adminBoardPatchSchema.safeParse(json.body)
+    if (!parsed.success) {
+      return c.json({ error: 'Invalid request payload' }, 400)
+    }
+
+    const admin = new AdminService(driver)
+    const board = await admin.updateBoard(boardIdParsed.data, parsed.data)
+    if (!board) return c.json({ error: 'Board not found' }, 404)
+
+    await options.onBoardMutated?.({
+      boardId: board.id,
+      actorId: actor.id,
+      reason: 'admin_board_updated',
+    })
+
+    return c.json({ board })
+  })
+
+  app.get('/api/admin/users', async (c) => {
+    const driver = options.getDriver(c)
+    const actor = await resolveActor(c, new AuthService(driver))
+    if (!actor) return c.json({ error: 'Authentication required' }, 401)
+    if (actor.role !== 'admin') return c.json({ error: 'Admin access required' }, 403)
+
+    const admin = new AdminService(driver)
+    const users = await admin.listUsers()
+    return c.json({ users })
+  })
+
+  app.patch('/api/admin/users/:id', async (c) => {
+    const userIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('id'))
+    if (!userIdParsed.success) return c.json({ error: 'Invalid user id' }, 400)
+
+    const driver = options.getDriver(c)
+    const actor = await resolveActor(c, new AuthService(driver))
+    if (!actor) return c.json({ error: 'Authentication required' }, 401)
+    if (actor.role !== 'admin') return c.json({ error: 'Admin access required' }, 403)
+
+    const json = await readJsonBody(c)
+    if (!json.ok) return c.json({ error: 'Invalid JSON body' }, 400)
+    const parsed = adminUserPatchSchema.safeParse(json.body)
+    if (!parsed.success) {
+      return c.json({ error: 'Invalid request payload' }, 400)
+    }
+
+    if (userIdParsed.data === actor.id && parsed.data.role !== 'admin') {
+      return c.json({ error: 'You cannot remove your own admin role' }, 400)
+    }
+
+    const admin = new AdminService(driver)
+    const user = await admin.updateUserRole(userIdParsed.data, parsed.data.role)
+    if (!user) return c.json({ error: 'User not found' }, 404)
+
+    return c.json({ user })
   })
 
   // -------------------------------------------------------------------------

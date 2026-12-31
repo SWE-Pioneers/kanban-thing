@@ -1,5 +1,8 @@
 import type {
+  AdminBoardItem,
   AdminOtpItem,
+  AdminUsageSnapshot,
+  AdminUserItem,
   BoardEvent,
   BoardInfoResult,
   BoardMember,
@@ -197,9 +200,66 @@ export async function authLogout(): Promise<void> {
   })
 }
 
+export async function updateProfile(input: {
+  name?: string
+  email?: string
+  phone?: string | null
+  current_password?: string
+  new_password?: string
+}): Promise<{ user: User }> {
+  return requestJson<{ user: User }>('/api/auth/me', {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  })
+}
+
 export async function fetchAdminOtps(): Promise<{ otps: AdminOtpItem[] }> {
   const data = await requestJson<{ otps?: AdminOtpItem[] }>('/api/admin/otps')
   return { otps: data?.otps ?? [] }
+}
+
+export async function fetchAdminBoards(): Promise<{ boards: AdminBoardItem[] }> {
+  const data = await requestJson<{ boards?: AdminBoardItem[] }>('/api/admin/boards')
+  return { boards: data?.boards ?? [] }
+}
+
+export async function updateAdminBoard(
+  boardId: string,
+  patch: {
+    visibility?: BoardVisibility
+    new_password?: string | null
+    view_token_action?: 'generate' | 'revoke'
+  }
+): Promise<{ board: AdminBoardItem }> {
+  return requestJson<{ board: AdminBoardItem }>(
+    `/api/admin/boards/${encodeURIComponent(boardId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }
+  )
+}
+
+export async function fetchAdminUsers(): Promise<{ users: AdminUserItem[] }> {
+  const data = await requestJson<{ users?: AdminUserItem[] }>('/api/admin/users')
+  return { users: data?.users ?? [] }
+}
+
+export async function updateAdminUserRole(
+  userId: string,
+  role: 'user' | 'admin'
+): Promise<{ user: AdminUserItem }> {
+  return requestJson<{ user: AdminUserItem }>(
+    `/api/admin/users/${encodeURIComponent(userId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
+    }
+  )
+}
+
+export async function fetchAdminUsage(): Promise<{ usage: AdminUsageSnapshot }> {
+  return requestJson<{ usage: AdminUsageSnapshot }>('/api/admin/usage')
 }
 
 export async function fetchMyBoards(): Promise<{ boards: MyBoardSummary[] }> {

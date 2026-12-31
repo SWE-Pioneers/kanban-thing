@@ -1,5 +1,5 @@
 import type { AdminOtpItem, User, UserRole } from '../../shared/contracts'
-import type { SqlDriver } from '../db/sql-driver'
+import type { SqlDriver, SqlParam } from '../db/sql-driver'
 import {
   generateToken,
   hashPassword,
@@ -22,6 +22,8 @@ export type AuthErrorCode =
   | 'EMAIL_EXISTS'
   | 'PHONE_EXISTS'
   | 'INVALID_CREDENTIALS'
+  | 'INVALID_INPUT'
+  | 'NOT_FOUND'
   | 'UNAUTHORIZED'
   | 'FORBIDDEN'
   | 'INVALID_OTP'
@@ -575,6 +577,114 @@ export class AuthService {
         )
       }
     }
+  }
+
+  async updateProfile(
+    actor: User,
+    input: {
+      name?: string
+      email?: string
+      phone?: string | null
+      current_password?: string
+      new_password?: string
+    }
+  ): Promise<User> {
+    const existing = await this.db.queryOne<UserRow>(
+      `SELECT id, email, name, phone, phone_verified, password_hash, role, created_at
+       FROM users WHERE id = ?`,
+      [actor.id]
+    )
+    if (!existing) {
+      throw new AuthError('NOT_FOUND', 'User not found.', 404)
+    }
+
+    const sets: string[] = []
+    const params: SqlParam[] = []
+
+    if (input.name !== undefined) {
+      const trimmed = input.name.trim()
+      if (!trimmed) {
+        throw new AuthError('INVALID_INPUT', 'Full name is required.', 400)
+      }
+      sets.push('name = ?')
+      params.push(trimmed)
+    }
+
+    if (input.email !== undefined) {
+      const normalizedEmail = input.email.trim().toLowerCase()
+      if (!normalizedEmail) {
+        throw new AuthError('INVALID_INPUT', 'Email is required.', 400)
+      }
+      if (normalizedEmail !== existing.email) {
+        const dup = await this.db.queryOne<{ id: string }>(
+          'SELECT id FROM users WHERE email = ? AND id <> ?',
+          [normalizedEmail, actor.id]
+        )
+        if (dup) {
+          throw new AuthError('EMAIL_EXISTS', 'An account with this email already exists.', 409)
+        }
+        sets.push('email = ?')
+        params.push(normalizedEmail)
+      }
+    }
+
+    if (input.phone !== undefined) {
+      const normalizedPhone = normalizePhone(input.phone)
+      if (normalizedPhone !== existing.phone) {
+        if (normalizedPhone) {
+          const dupPhone = await this.db.queryOne<{ id: string }>(
+            'SELECT id FROM users WHERE phone = ? AND id <> ?',
+            [normalizedPhone, actor.id]
+          )
+          if (dupPhone) {
+            throw new AuthError(
+              'PHONE_EXISTS',
+              'An account with this phone number already exists.',
+              409
+            )
+          }
+        }
+        sets.push('phone = ?')
+        params.push(normalizedPhone)
+      }
+    }
+
+    if (input.new_password !== undefined && input.new_password.length > 0) {
+      if (input.new_password.length < 8) {
+        throw new AuthError('INVALID_INPUT', 'Password must be at least 8 characters.', 400)
+      }
+      if (!input.current_password) {
+        throw new AuthError('INVALID_INPUT', 'Current password is required.', 400)
+      }
+      const valid = await verifyPassword(input.current_password, existing.password_hash)
+      if (!valid) {
+        throw new AuthError('INVALID_CREDENTIALS', 'Current password is incorrect.', 401)
+      }
+      const nextHash = await hashPassword(input.new_password)
+      sets.push('password_hash = ?')
+      params.push(nextHash)
+    }
+
+    if (sets.length > 0) {
+      params.push(actor.id)
+      try {
+        await this.db.execute(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`, params)
+      } catch (err) {
+        const conflict = mapUniqueConflict(err)
+        if (conflict) throw conflict
+        throw err
+      }
+    }
+
+    const updated = await this.db.queryOne<UserRow>(
+      `SELECT id, email, name, phone, phone_verified, password_hash, role, created_at
+       FROM users WHERE id = ?`,
+      [actor.id]
+    )
+    if (!updated) {
+      throw new AuthError('NOT_FOUND', 'User not found.', 404)
+    }
+    return mapUser(updated)
   }
 
   private async createSession(userId: string, nowIso: string): Promise<string> {

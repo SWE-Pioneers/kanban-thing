@@ -17,7 +17,9 @@ import {
   type RequestOtpResponse,
 } from '@/lib/api-client'
 import { AdminOtpModal } from '@/components/admin-otp-modal'
+import { AdminSettingsModal } from '@/components/admin-settings-modal'
 import { AuthModal } from '@/components/auth-modal'
+import { ProfileSettingsModal } from '@/components/profile-settings-modal'
 import { setPublicBaseUrl } from '@/lib/metadata'
 import type { User } from '@/types'
 
@@ -50,6 +52,12 @@ interface AuthContextValue {
   adminOtpModalOpen: boolean
   openAdminOtpModal: () => void
   closeAdminOtpModal: () => void
+  adminSettingsModalOpen: boolean
+  openAdminSettingsModal: () => void
+  closeAdminSettingsModal: () => void
+  profileSettingsModalOpen: boolean
+  openProfileSettingsModal: () => void
+  closeProfileSettingsModal: () => void
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -61,6 +69,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [authModalOpen, setAuthModalOpen] = useState(false)
   const [authModalMode, setAuthModalMode] = useState<AuthModalMode>('login')
   const [adminOtpModalOpen, setAdminOtpModalOpen] = useState(false)
+  const [adminSettingsModalOpen, setAdminSettingsModalOpen] = useState(false)
+  const [profileSettingsModalOpen, setProfileSettingsModalOpen] = useState(false)
 
   const refreshUser = useCallback(async () => {
     try {
@@ -125,6 +135,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await authLogout()
     setUser(null)
     setAdminOtpModalOpen(false)
+    setAdminSettingsModalOpen(false)
+    setProfileSettingsModalOpen(false)
   }, [])
 
   const openAuthModal = useCallback((mode: AuthModalMode = 'login') => {
@@ -142,6 +154,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const closeAdminOtpModal = useCallback(() => {
     setAdminOtpModalOpen(false)
+  }, [])
+
+  const openAdminSettingsModal = useCallback(() => {
+    setAdminSettingsModalOpen(true)
+  }, [])
+
+  const closeAdminSettingsModal = useCallback(() => {
+    setAdminSettingsModalOpen(false)
+  }, [])
+
+  const openProfileSettingsModal = useCallback(() => {
+    setProfileSettingsModalOpen(true)
+  }, [])
+
+  const closeProfileSettingsModal = useCallback(() => {
+    setProfileSettingsModalOpen(false)
   }, [])
 
   const value = useMemo<AuthContextValue>(
@@ -162,6 +190,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       adminOtpModalOpen,
       openAdminOtpModal,
       closeAdminOtpModal,
+      adminSettingsModalOpen,
+      openAdminSettingsModal,
+      closeAdminSettingsModal,
+      profileSettingsModalOpen,
+      openProfileSettingsModal,
+      closeProfileSettingsModal,
     }),
     [
       user,
@@ -180,6 +214,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       adminOtpModalOpen,
       openAdminOtpModal,
       closeAdminOtpModal,
+      adminSettingsModalOpen,
+      openAdminSettingsModal,
+      closeAdminSettingsModal,
+      profileSettingsModalOpen,
+      openProfileSettingsModal,
+      closeProfileSettingsModal,
     ]
   )
 
@@ -192,8 +232,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         onModeChange={setAuthModalMode}
         onClose={closeAuthModal}
       />
+      {user && (
+        <ProfileSettingsModal
+          open={profileSettingsModalOpen}
+          onClose={closeProfileSettingsModal}
+        />
+      )}
       {user?.role === 'admin' && (
-        <AdminOtpModal open={adminOtpModalOpen} onClose={closeAdminOtpModal} />
+        <>
+          <AdminOtpModal open={adminOtpModalOpen} onClose={closeAdminOtpModal} />
+          <AdminSettingsModal open={adminSettingsModalOpen} onClose={closeAdminSettingsModal} />
+        </>
       )}
     </AuthContext.Provider>
   )
@@ -227,6 +276,12 @@ export function useAuth(): AuthContextValue {
       adminOtpModalOpen: false,
       openAdminOtpModal: () => {},
       closeAdminOtpModal: () => {},
+      adminSettingsModalOpen: false,
+      openAdminSettingsModal: () => {},
+      closeAdminSettingsModal: () => {},
+      profileSettingsModalOpen: false,
+      openProfileSettingsModal: () => {},
+      closeProfileSettingsModal: () => {},
     }
   }
   return ctx

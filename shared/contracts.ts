@@ -226,6 +226,46 @@ export interface AdminOtpItem {
   created_at: string
 }
 
+export interface AdminBoardItem {
+  id: string
+  name: string
+  visibility: BoardVisibility
+  requires_password: boolean
+  view_token: string | null
+  owner_id: string | null
+  owner_name: string | null
+  owner_email: string | null
+  expires_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface AdminUserItem {
+  id: string
+  email: string
+  name: string
+  phone: string | null
+  phone_verified: boolean
+  role: UserRole
+  created_at: string
+}
+
+export interface AdminUsageSnapshot {
+  dialect: 'sqlite' | 'postgres'
+  dbBytes: number
+  dbLimitBytes: number
+  dbUsagePct: number
+  counts: {
+    users: number
+    boards: number
+    cards: number
+    board_events: number
+    board_notes: number
+  }
+  warnings: string[]
+  checkedAt: string
+}
+
 export interface MyBoardSummary {
   id: string
   name: string

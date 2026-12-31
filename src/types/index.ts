@@ -1,7 +1,10 @@
 export { BOARD_ACTIONS } from '@shared/contracts'
 
 export type {
+  AdminBoardItem,
   AdminOtpItem,
+  AdminUsageSnapshot,
+  AdminUserItem,
   Board,
   BoardAction,
   BoardBriefResult,
