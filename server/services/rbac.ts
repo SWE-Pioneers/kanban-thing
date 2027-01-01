@@ -4,6 +4,7 @@ import {
   type BoardRole,
   type EffectiveBoardPermissions,
   type RoleActionPolicy,
+  type UserActionPolicy,
 } from '../../shared/contracts'
 
 export type PermissionRule = EffectiveBoardPermissions[BoardAction]
@@ -99,6 +100,23 @@ export function buildEffectivePermissions(
 
   // role === null on an owned link/public board: all actions except board:manage
   return buildDefaultMap((action) => action !== 'board:manage')
+}
+
+export function applyUserPolicyOverrides(
+  base: EffectiveBoardPermissions,
+  userRows: readonly UserActionPolicy[]
+): EffectiveBoardPermissions {
+  if (userRows.length === 0) return base
+  const next = { ...base }
+  for (const row of userRows) {
+    next[row.action] = {
+      allowed: row.allowed,
+      own_only: row.own_only,
+      assigned_only: row.assigned_only,
+      allowed_columns: [...row.allowed_columns],
+    }
+  }
+  return next
 }
 
 export function evaluateAbac(

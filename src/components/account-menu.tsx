@@ -41,7 +41,7 @@ function isolateBidiAcronyms(text: string): string {
   return text.replace(/\b(OTP)\b/g, '\u2066$1\u2069')
 }
 
-export function AccountMenu({ showAdminGear = true }: { showAdminGear?: boolean } = {}) {
+export function AccountMenu() {
   const {
     user,
     loading,
@@ -151,19 +151,6 @@ export function AccountMenu({ showAdminGear = true }: { showAdminGear?: boolean 
     <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
       {isAdmin && (
         <>
-          {showAdminGear && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={openAdminSettingsModal}
-              aria-label={messages.adminSettings.title}
-              title={messages.adminSettings.title}
-              data-testid="admin-settings-button"
-              className="touch-target-icon min-h-11 min-w-11 px-0 sm:min-h-0 sm:min-w-0 sm:px-2.5"
-            >
-              <Settings />
-            </Button>
-          )}
           <Button
             variant="ghost"
             size="sm"

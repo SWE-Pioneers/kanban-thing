@@ -13,6 +13,7 @@ import {
   updateBoardInfoSchema,
   updateNoteSchema,
   updateRolePoliciesSchema,
+  updateUserPoliciesSchema,
   verifyOtpSchema,
   visibilityUpdateSchema,
   type AdminUserItem,
@@ -1303,6 +1304,69 @@ export function createApp(options: CreateAppOptions): Hono {
         boardId: boardIdParsed.data,
         actorId: user.id,
         reason: 'policies_updated',
+      })
+    }
+    return c.json(
+      status === 'ok'
+        ? { status, ok: true }
+        : { status, ok: false, error: errorMessageForWriteResult(status) },
+      statusCodeForWriteResult(status)
+    )
+  })
+
+  app.get('/api/boards/:id/user-policies/:userId', async (c) => {
+    const boardIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('id'))
+    const userIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('userId'))
+    if (!boardIdParsed.success || !userIdParsed.success) {
+      return c.json({ error: 'Invalid board or user id' }, 400)
+    }
+
+    const driver = options.getDriver(c)
+    const user = await resolveActor(c, new AuthService(driver))
+    if (!user) return c.json({ error: 'Authentication required' }, 401)
+
+    const kanban = new KanbanService(driver)
+    const res = await kanban.getBoardUserPolicies(boardIdParsed.data, user, userIdParsed.data)
+    if (res.status !== 'ok') {
+      return c.json(
+        { status: res.status, error: errorMessageForWriteResult(res.status) },
+        res.status === 'not_found' ? 404 : 403
+      )
+    }
+    return c.json(res)
+  })
+
+  app.put('/api/boards/:id/user-policies/:userId', async (c) => {
+    const boardIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('id'))
+    const userIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('userId'))
+    if (!boardIdParsed.success || !userIdParsed.success) {
+      return c.json({ error: 'Invalid board or user id' }, 400)
+    }
+
+    const driver = options.getDriver(c)
+    const user = await resolveActor(c, new AuthService(driver))
+    if (!user) return c.json({ error: 'Authentication required' }, 401)
+
+    const json = await readJsonBody(c)
+    if (!json.ok) return c.json({ error: 'Invalid JSON body' }, 400)
+
+    const parsed = updateUserPoliciesSchema.safeParse(json.body)
+    if (!parsed.success) {
+      return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
+    }
+
+    const kanban = new KanbanService(driver)
+    const status = await kanban.updateBoardUserPolicies(
+      boardIdParsed.data,
+      user,
+      userIdParsed.data,
+      parsed.data.policies
+    )
+    if (status === 'ok') {
+      emitBoardMutated(c, {
+        boardId: boardIdParsed.data,
+        actorId: user.id,
+        reason: 'user_policies_updated',
       })
     }
     return c.json(

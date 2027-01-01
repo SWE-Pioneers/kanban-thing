@@ -19,6 +19,8 @@ import type {
   MyBoardSummary,
   RoleActionPolicy,
   User,
+  UserActionPolicy,
+  UserActionPolicyInput,
   UserApiToken,
 } from '@shared/contracts'
 
@@ -383,11 +385,13 @@ export async function updateBoardVisibility(
   )
 }
 
-export async function fetchBoardMembers(boardId: string): Promise<{ members: BoardMember[] }> {
-  const data = await requestJson<{ members?: BoardMember[] }>(
+export async function fetchBoardMembers(
+  boardId: string
+): Promise<{ members: BoardMember[]; visibility?: BoardVisibility }> {
+  const data = await requestJson<{ members?: BoardMember[]; visibility?: BoardVisibility }>(
     `/api/boards/${encodeURIComponent(boardId)}/members`
   )
-  return { members: data?.members ?? [] }
+  return { members: data?.members ?? [], visibility: data?.visibility }
 }
 
 export async function addBoardMember(
@@ -656,4 +660,29 @@ export async function updateBoardPolicies(
     }
   )
   return { policies: data?.policies ?? policies }
+}
+
+export async function fetchBoardUserPolicies(
+  boardId: string,
+  userId: string
+): Promise<{ policies: UserActionPolicy[]; role: BoardRole | null }> {
+  const data = await requestJson<{ policies?: UserActionPolicy[]; role?: BoardRole | null }>(
+    `/api/boards/${encodeURIComponent(boardId)}/user-policies/${encodeURIComponent(userId)}`
+  )
+  return { policies: data?.policies ?? [], role: data?.role ?? null }
+}
+
+export async function updateBoardUserPolicies(
+  boardId: string,
+  userId: string,
+  policies: UserActionPolicyInput[]
+): Promise<{ ok: boolean }> {
+  await requestJson<{ ok?: boolean }>(
+    `/api/boards/${encodeURIComponent(boardId)}/user-policies/${encodeURIComponent(userId)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ policies }),
+    }
+  )
+  return { ok: true }
 }

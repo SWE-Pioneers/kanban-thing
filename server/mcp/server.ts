@@ -1,6 +1,14 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import type { Card, Column, User, WriteResult } from '../../shared/contracts'
+import {
+  cardAssigneeSchema,
+  cardLinkSchema,
+  type Card,
+  type CardLink,
+  type Column,
+  type User,
+  type WriteResult,
+} from '../../shared/contracts'
 import type { SqlDriver } from '../db/sql-driver'
 import type { AdminService } from '../services/admin'
 import type { AuthService } from '../services/auth'
@@ -62,6 +70,9 @@ function publicCard(card: Card) {
     due_date: card.due_date ?? null,
     position: card.position,
     created_at: card.created_at,
+    assignees: card.assignees ?? [],
+    links: card.links ?? [],
+    tag_ids: card.tag_ids ?? [],
   }
 }
 
@@ -132,6 +143,33 @@ const dueDateInput = z
 
 const colorInput = z.string().regex(/^#[0-9a-f]{6}$/i, 'color must be a #rrggbb hex colour')
 const limitInput = z.number().int().min(1).max(200)
+const mcpCardLinkInput = z.object({
+  id: z.string().min(1).max(64).optional(),
+  label: z.string().trim().min(1).max(160),
+  url: cardLinkSchema.shape.url,
+})
+const assigneesInput = z
+  .array(cardAssigneeSchema)
+  .max(25)
+  .describe('Assigned users on this card ({ user_id, name, email? }).')
+const linksInput = z
+  .array(mcpCardLinkInput)
+  .max(25)
+  .describe('Attached links ({ label, url, id? }). Supports http/https URLs, tel:, and mailto:.')
+const tagIdsInput = z
+  .array(z.string().regex(UUID_REGEX, 'Each tag_id must be a UUID'))
+  .max(30)
+  .describe('Board tag UUIDs (from list_board_tags / create_board_tag).')
+
+function normalizeMcpLinks(
+  links: Array<{ id?: string; label: string; url: string }>
+): CardLink[] {
+  return links.map((l) => ({
+    id: l.id ?? crypto.randomUUID(),
+    label: l.label,
+    url: l.url,
+  }))
+}
 const agentNameInput = z
   .string()
   .trim()
@@ -391,6 +429,9 @@ export function createMcpServer(
         description: cardDescriptionInput.optional(),
         due_date: dueDateInput.optional().describe('Due day as YYYY-MM-DD.'),
         color: colorInput.optional().describe('Card colour as #rrggbb.'),
+        assignees: assigneesInput.optional(),
+        links: linksInput.optional(),
+        tag_ids: tagIdsInput.optional(),
         agent_name: agentNameInput.optional(),
       },
       annotations: {
@@ -401,36 +442,52 @@ export function createMcpServer(
         openWorldHint: false,
       },
     },
-    safeTool(async ({ title, column, description, due_date, color, agent_name, ...args }) => {
-      const board = await loadBoard(args)
-      const target = columnOrThrow(board.columns, column ?? 'Backlog')
-
-      const card = {
-        id: crypto.randomUUID(),
-        column_id: target.id,
+    safeTool(
+      async ({
         title,
-        description: description ?? null,
-        color: color ?? null,
-        due_date: due_date ? dayToDueDate(due_date) : null,
-        position: nextPosition(board.cards, target.id),
-      }
+        column,
+        description,
+        due_date,
+        color,
+        assignees,
+        links,
+        tag_ids,
+        agent_name,
+        ...args
+      }) => {
+        const board = await loadBoard(args)
+        const target = columnOrThrow(board.columns, column ?? 'Backlog')
 
-      writtenOrThrow(
-        await kanban.boardSaveCards(
-          {
-            board_id_param: board.boardId,
-            password_attempt: args.password ?? '',
-            cards_param: [card],
-            delete_ids: [],
-          },
-          actor,
-          resolveToolAgentContext(agent_name),
-          { adminBypass: isAdmin }
+        const card = {
+          id: crypto.randomUUID(),
+          column_id: target.id,
+          title,
+          description: description ?? null,
+          color: color ?? null,
+          due_date: due_date ? dayToDueDate(due_date) : null,
+          position: nextPosition(board.cards, target.id),
+          ...(assignees !== undefined ? { assignees } : {}),
+          ...(links !== undefined ? { links: normalizeMcpLinks(links) } : {}),
+          ...(tag_ids !== undefined ? { tag_ids } : {}),
+        }
+
+        writtenOrThrow(
+          await kanban.boardSaveCards(
+            {
+              board_id_param: board.boardId,
+              password_attempt: args.password ?? '',
+              cards_param: [card],
+              delete_ids: [],
+            },
+            actor,
+            resolveToolAgentContext(agent_name),
+            { adminBypass: isAdmin }
+          )
         )
-      )
 
-      return result({ card, column: target.name })
-    })
+        return result({ card, column: target.name })
+      }
+    )
   )
 
   server.registerTool(
@@ -489,7 +546,7 @@ export function createMcpServer(
     {
       title: 'Update a card',
       description:
-        'Change a card title, description, due date or colour. Pass null to clear a field. Use move_card to change column.',
+        'Change a card title, description, due date, colour, assignees, links, or tag_ids. Pass null to clear a field. Use move_card to change column.',
       inputSchema: {
         ...boardArgs,
         card_id: cardIdInput.describe('Card id from list_cards.'),
@@ -497,6 +554,9 @@ export function createMcpServer(
         description: cardDescriptionInput.nullable().optional(),
         due_date: dueDateInput.nullable().optional().describe('Due day as YYYY-MM-DD, or null.'),
         color: colorInput.nullable().optional().describe('Card colour as #rrggbb, or null.'),
+        assignees: assigneesInput.nullable().optional(),
+        links: linksInput.nullable().optional(),
+        tag_ids: tagIdsInput.nullable().optional(),
         agent_name: agentNameInput.optional(),
       },
       annotations: {
@@ -507,38 +567,56 @@ export function createMcpServer(
         openWorldHint: false,
       },
     },
-    safeTool(async ({ card_id, title, description, due_date, color, agent_name, ...args }) => {
-      const edits = { title, description, due_date, color }
-      if (Object.values(edits).every((value) => value === undefined)) {
-        throw new McpUserError('Pass at least one of title, description, due_date or color.')
-      }
+    safeTool(
+      async ({
+        card_id,
+        title,
+        description,
+        due_date,
+        color,
+        assignees,
+        links,
+        tag_ids,
+        agent_name,
+        ...args
+      }) => {
+        const edits = { title, description, due_date, color, assignees, links, tag_ids }
+        if (Object.values(edits).every((value) => value === undefined)) {
+          throw new McpUserError(
+            'Pass at least one of title, description, due_date, color, assignees, links, or tag_ids.'
+          )
+        }
 
-      const board = await loadBoard(args)
-      const card = cardOrThrow(board.cards, card_id)
+        const board = await loadBoard(args)
+        const card = cardOrThrow(board.cards, card_id)
 
-      const updated = {
-        ...publicCard(card),
-        title: title ?? card.title,
-        description: description === undefined ? card.description : description,
-        color: color === undefined ? card.color : color,
-        due_date: due_date === undefined ? card.due_date : due_date && dayToDueDate(due_date),
-      }
-      writtenOrThrow(
-        await kanban.boardSaveCards(
-          {
-            board_id_param: board.boardId,
-            password_attempt: args.password ?? '',
-            cards_param: [updated],
-            delete_ids: [],
-          },
-          actor,
-          resolveToolAgentContext(agent_name),
-          { adminBypass: isAdmin }
+        const updated = {
+          ...publicCard(card),
+          title: title ?? card.title,
+          description: description === undefined ? card.description : description,
+          color: color === undefined ? card.color : color,
+          due_date: due_date === undefined ? card.due_date : due_date && dayToDueDate(due_date),
+          assignees: assignees === undefined ? (card.assignees ?? []) : (assignees ?? []),
+          links: links === undefined ? (card.links ?? []) : (links ? normalizeMcpLinks(links) : []),
+          tag_ids: tag_ids === undefined ? (card.tag_ids ?? []) : (tag_ids ?? []),
+        }
+        writtenOrThrow(
+          await kanban.boardSaveCards(
+            {
+              board_id_param: board.boardId,
+              password_attempt: args.password ?? '',
+              cards_param: [updated],
+              delete_ids: [],
+            },
+            actor,
+            resolveToolAgentContext(agent_name),
+            { adminBypass: isAdmin }
+          )
         )
-      )
 
-      return result({ card: updated })
-    })
+        return result({ card: updated })
+      }
+    )
   )
 
   server.registerTool(
@@ -629,7 +707,9 @@ export function createMcpServer(
               description: cardDescriptionInput.optional(),
               due_date: dueDateInput.optional(),
               color: colorInput.optional(),
-              tag_ids: z.array(z.string().regex(UUID_REGEX)).max(20).optional(),
+              assignees: assigneesInput.optional(),
+              links: linksInput.optional(),
+              tag_ids: tagIdsInput.optional(),
             })
           )
           .min(1)
@@ -655,6 +735,8 @@ export function createMcpServer(
         color: string | null
         due_date: string | null
         position: number
+        assignees?: Array<{ user_id: string; name: string; email?: string }>
+        links?: CardLink[]
         tag_ids?: string[]
       }> = []
 
@@ -669,6 +751,8 @@ export function createMcpServer(
           color: item.color ?? null,
           due_date: item.due_date ? dayToDueDate(item.due_date) : null,
           position: pos,
+          ...(item.assignees ? { assignees: item.assignees } : {}),
+          ...(item.links ? { links: normalizeMcpLinks(item.links) } : {}),
           ...(item.tag_ids ? { tag_ids: item.tag_ids } : {}),
         }
         workingCards.push({ ...card, created_at: new Date().toISOString() })

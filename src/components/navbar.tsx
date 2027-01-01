@@ -377,14 +377,8 @@ export default function Navbar({
                 />
               )}
 
-              {boardId && !readOnly && (
+              {boardId && !readOnly && (canManageShare || canEdit) && (
                 <div className="hidden items-center gap-1 md:flex">
-                  <IconButton
-                    label={messages.navbar.access}
-                    size="sm"
-                    icon={<Users />}
-                    onClick={() => setOpenModal('access')}
-                  />
                   {canManageShare && <ShareLink boardId={boardId} />}
                   {canEdit && (
                     <IconButton
@@ -432,7 +426,7 @@ export default function Navbar({
                   />
                 )}
                 <LanguageToggle />
-                <AccountMenu showAdminGear={!boardId || readOnly} />
+                <AccountMenu />
               </div>
 
               <IconButton

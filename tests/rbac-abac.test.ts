@@ -270,5 +270,61 @@ describe('RBAC + ABAC Per-Action Permissions Matrix', () => {
     )
     expect(viewerCardRes.status).toBe(200)
     expect(viewerCardRes.data).toBe('forbidden')
+
+    // Per-user override: grant viewer card:create specifically, and verify effective permissions
+    const putUserPolRes = await app.request(
+      `http://localhost/api/boards/${boardId}/user-policies/${viewer.user.id}`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Cookie: owner.cookie },
+        body: JSON.stringify({
+          policies: [
+            {
+              action: 'card:create',
+              allowed: true,
+              own_only: false,
+              assigned_only: false,
+              allowed_columns: [],
+            },
+          ],
+        }),
+      }
+    )
+    expect(putUserPolRes.status).toBe(200)
+
+    const viewerReadAfter = await rpc<BoardRead>(
+      app,
+      'board_read',
+      { board_id_param: boardId },
+      viewer.cookie
+    )
+    expect(viewerReadAfter.data.status).toBe('ok')
+    if (viewerReadAfter.data.status !== 'ok') throw new Error('expected ok')
+    expect((viewerReadAfter.data.permissions as EffectiveBoardPermissions)['card:create'].allowed).toBe(
+      true
+    )
+
+    // Reset per-user overrides back to role defaults
+    const resetUserPolRes = await app.request(
+      `http://localhost/api/boards/${boardId}/user-policies/${viewer.user.id}`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Cookie: owner.cookie },
+        body: JSON.stringify({ policies: [] }),
+      }
+    )
+    expect(resetUserPolRes.status).toBe(200)
+
+    const viewerReadReset = await rpc<BoardRead>(
+      app,
+      'board_read',
+      { board_id_param: boardId },
+      viewer.cookie
+    )
+    expect(viewerReadReset.data.status).toBe('ok')
+    if (viewerReadReset.data.status !== 'ok') throw new Error('expected ok')
+    expect((viewerReadReset.data.permissions as EffectiveBoardPermissions)['card:create'].allowed).toBe(
+      false
+    )
   })
 })

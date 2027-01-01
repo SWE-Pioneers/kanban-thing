@@ -147,9 +147,26 @@ describe('MCP Streamable HTTP JSON-RPC Contract (/mcp)', () => {
     expect(cols.isError).toBe(false)
     expect(cols.data!.columns).toHaveLength(4)
 
-    // 4. create_card
+    // 4. create_card (with tag, assignee, and link)
+    const createdTag = await callTool<{ tag: { id: string; name: string } }>(
+      app,
+      'create_board_tag',
+      { board_id: boardId, password, name: 'auth', color: '#10b981' }
+    )
+    expect(createdTag.isError).toBe(false)
+    const tagId = createdTag.data!.tag.id
+    const assigneeId = crypto.randomUUID()
+
     const createdCard = await callTool<{
-      card: { id: string; title: string; color: string | null; due_date: string | null }
+      card: {
+        id: string
+        title: string
+        color: string | null
+        due_date: string | null
+        assignees?: Array<{ user_id: string; name: string }>
+        links?: Array<{ id: string; label: string; url: string }>
+        tag_ids?: string[]
+      }
       column: string
     }>(app, 'create_card', {
       board_id: boardId,
@@ -159,13 +176,28 @@ describe('MCP Streamable HTTP JSON-RPC Contract (/mcp)', () => {
       description: 'Use PKCE',
       due_date: '2026-12-31',
       color: '#3b82f6',
+      assignees: [{ user_id: assigneeId, name: 'Alice' }],
+      links: [{ label: 'Spec', url: 'https://example.com/oauth' }],
+      tag_ids: [tagId],
     })
     expect(createdCard.isError).toBe(false)
     expect(createdCard.data!.column).toBe('To Do')
+    expect(createdCard.data!.card.assignees).toEqual([{ user_id: assigneeId, name: 'Alice' }])
+    expect(createdCard.data!.card.links?.[0]?.url).toBe('https://example.com/oauth')
+    expect(createdCard.data!.card.tag_ids).toEqual([tagId])
     const cardId = createdCard.data!.card.id
 
     // 5. list_cards (filtered by column)
-    const listed = await callTool<{ total: number; cards: { id: string; title: string }[] }>(
+    const listed = await callTool<{
+      total: number
+      cards: {
+        id: string
+        title: string
+        assignees: Array<{ user_id: string; name: string }>
+        links: Array<{ label: string; url: string }>
+        tag_ids: string[]
+      }[]
+    }>(
       app,
       'list_cards',
       { board_id: boardId, password, column: 'To Do' }
@@ -173,6 +205,9 @@ describe('MCP Streamable HTTP JSON-RPC Contract (/mcp)', () => {
     expect(listed.isError).toBe(false)
     expect(listed.data!.total).toBe(1)
     expect(listed.data!.cards[0].id).toBe(cardId)
+    expect(listed.data!.cards[0].assignees).toEqual([{ user_id: assigneeId, name: 'Alice' }])
+    expect(listed.data!.cards[0].links[0].label).toBe('Spec')
+    expect(listed.data!.cards[0].tag_ids).toEqual([tagId])
 
     // 6. move_card
     const moved = await callTool<{ column: string; moved: boolean }>(app, 'move_card', {
@@ -185,19 +220,32 @@ describe('MCP Streamable HTTP JSON-RPC Contract (/mcp)', () => {
     expect(moved.data!.column).toBe('Done')
     expect(moved.data!.moved).toBe(true)
 
-    // 7. update_card (update title & clear color with null)
+    // 7. update_card (update title, clear color/assignees/tag_ids, update links)
     const updated = await callTool<{
-      card: { title: string; color: string | null; description: string | null }
+      card: {
+        title: string
+        color: string | null
+        description: string | null
+        assignees: Array<{ user_id: string; name: string }>
+        links: Array<{ label: string; url: string }>
+        tag_ids: string[]
+      }
     }>(app, 'update_card', {
       board_id: boardId,
       password,
       card_id: cardId,
       title: 'Implement OAuth 2.1',
       color: null,
+      assignees: null,
+      tag_ids: [],
+      links: [{ label: 'RFC', url: 'https://example.com/rfc' }],
     })
     expect(updated.isError).toBe(false)
     expect(updated.data!.card.title).toBe('Implement OAuth 2.1')
     expect(updated.data!.card.color).toBeNull()
+    expect(updated.data!.card.assignees).toEqual([])
+    expect(updated.data!.card.tag_ids).toEqual([])
+    expect(updated.data!.card.links[0].label).toBe('RFC')
 
     // 8. get_board_history
     const history = await callTool<{

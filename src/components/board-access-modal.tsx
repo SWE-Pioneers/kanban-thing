@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Check, Copy, Globe, Link2, Lock, Mail, Shield, ShieldCheck, Trash2, UserPlus, Users } from 'lucide-react'
+import { UserActionMatrix } from '@/components/user-action-matrix'
 import { Badge, Button, IconButton, Input, Modal, ModalFooter, Select } from '@/components/ui'
 import { useAuth } from '@/contexts/auth-context'
 import { useI18n } from '@/contexts/locale-context'
@@ -7,9 +8,13 @@ import {
   ApiError,
   addBoardMember,
   claimBoard,
+  fetchAdminBoards,
+  fetchBoardDirectory,
   fetchBoardMembers,
   fetchBoardPolicies,
+  fetchMyBoards,
   removeBoardMember,
+  setAdminUserBoardRole,
   updateBoardPolicies,
   updateBoardVisibility,
 } from '@/lib/api-client'
@@ -21,6 +26,7 @@ import {
   type BoardMember,
   type BoardRole,
   type BoardVisibility,
+  type DirectoryUser,
   type RoleActionPolicy,
 } from '@/types'
 
@@ -114,49 +120,108 @@ export function BoardAccessModal({
   const [pendingInviteEmail, setPendingInviteEmail] = useState<string | null>(null)
   const [copiedInvite, setCopiedInvite] = useState(false)
 
-  const isOwner = role === 'owner'
+  const isOwner = role === 'owner' || user?.role === 'admin'
+  const isAdmin = user?.role === 'admin'
+
+  const [targetBoardId, setTargetBoardId] = useState(boardId)
+  const [targetVisibility, setTargetVisibility] = useState<BoardVisibility>(visibility)
+  const [boardOptions, setBoardOptions] = useState<Array<{ id: string; name: string; visibility: BoardVisibility }>>([])
+  const [boardQuery, setBoardQuery] = useState('')
+  const [orgUsers, setOrgUsers] = useState<DirectoryUser[]>([])
+  const [memberQuery, setMemberQuery] = useState('')
+  const [selectedUserId, setSelectedUserId] = useState('')
+  const [permScope, setPermScope] = useState<'roles' | 'user'>('roles')
+
+  const loadBoardsAndDirectory = useCallback(async () => {
+    if (!isOwner) return
+    try {
+      const [boardsList, dirRes] = await Promise.all([
+        isAdmin
+          ? fetchAdminBoards().then((r) =>
+              r.boards.map((b) => ({ id: b.id, name: b.name, visibility: b.visibility }))
+            )
+          : fetchMyBoards().then((r) =>
+              r.boards
+                .filter((b) => b.role === 'owner')
+                .map((b) => ({ id: b.id, name: b.name, visibility: b.visibility }))
+            ),
+        fetchBoardDirectory(boardId, boardPassword(boardId)).catch(() => ({ users: [] })),
+      ])
+      setBoardOptions((prev) => {
+        const hasCurrent = boardsList.some((b) => b.id === boardId)
+        if (hasCurrent) return boardsList
+        const fallback = prev.find((b) => b.id === boardId) ?? {
+          id: boardId,
+          name: boardId.slice(0, 8),
+          visibility,
+        }
+        return [fallback, ...boardsList]
+      })
+      setOrgUsers(dirRes.users)
+      setSelectedUserId((prev) =>
+        prev && dirRes.users.some((u) => u.user_id === prev)
+          ? prev
+          : (dirRes.users[0]?.user_id ?? '')
+      )
+    } catch {
+      // Non-fatal: current board remains selectable
+    }
+  }, [isOwner, isAdmin, boardId, visibility])
 
   const loadMembers = useCallback(async () => {
     if (!isOwner) return
     setLoadingMembers(true)
     try {
-      const res = await fetchBoardMembers(boardId)
+      const res = await fetchBoardMembers(targetBoardId)
       setMembers(res.members)
+      if (res.visibility) setTargetVisibility(res.visibility)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load board members.')
     } finally {
       setLoadingMembers(false)
     }
-  }, [boardId, isOwner])
+  }, [targetBoardId, isOwner])
 
   const loadPolicies = useCallback(async () => {
     if (!isOwner) return
     setLoadingPolicies(true)
     try {
-      const res = await fetchBoardPolicies(boardId)
+      const res = await fetchBoardPolicies(targetBoardId)
       setPolicies(buildInitialPolicies(res.policies))
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load permissions matrix.')
     } finally {
       setLoadingPolicies(false)
     }
-  }, [boardId, isOwner])
+  }, [targetBoardId, isOwner])
 
   useEffect(() => {
     if (!open) return
     setActiveTab('members')
+    setPermScope('roles')
+    setTargetBoardId(boardId)
+    setTargetVisibility(visibility)
+    setBoardQuery('')
+    setMemberQuery('')
     setError('')
     setNotice('')
     setInviteEmail('')
-    if (isOwner) void loadMembers()
-  }, [open, isOwner, loadMembers])
+    if (isOwner) {
+      void loadBoardsAndDirectory()
+    }
+  }, [open, isOwner, boardId, visibility, loadBoardsAndDirectory])
+
+  useEffect(() => {
+    if (!open || !isOwner) return
+    void loadMembers()
+  }, [open, isOwner, targetBoardId, loadMembers])
 
   useEffect(() => {
     if (!open || !isOwner || activeTab !== 'permissions') return
     setError('')
     setNotice('')
     void loadPolicies()
-  }, [open, isOwner, activeTab, loadPolicies])
+  }, [open, isOwner, activeTab, targetBoardId, loadPolicies])
 
   const handleClaim = async () => {
     if (!user) {
@@ -178,14 +243,18 @@ export function BoardAccessModal({
   }
 
   const handleVisibilityChange = async (next: BoardVisibility) => {
-    if (next === visibility) return
+    if (next === targetVisibility) return
     setBusy(true)
     setError('')
     setNotice('')
     try {
-      const res = await updateBoardVisibility(boardId, next)
-      onUpdated({ visibility: res.visibility ?? next })
-      setNotice(`Visibility updated to ${next}.`)
+      const res = await updateBoardVisibility(targetBoardId, next)
+      const applied = res.visibility ?? next
+      setTargetVisibility(applied)
+      if (targetBoardId === boardId) {
+        onUpdated({ visibility: applied })
+      }
+      setNotice(`Visibility updated to ${applied}.`)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not update board visibility.')
     } finally {
@@ -204,7 +273,7 @@ export function BoardAccessModal({
     setPendingInviteEmail(null)
     setCopiedInvite(false)
     try {
-      const res = await addBoardMember(boardId, trimmed, inviteRole)
+      const res = await addBoardMember(targetBoardId, trimmed, inviteRole)
       setMembers((prev) => {
         const filtered = prev.filter((m) => m.user_id !== res.member.user_id)
         return [...filtered, res.member]
@@ -227,11 +296,34 @@ export function BoardAccessModal({
     setError('')
     setNotice('')
     try {
-      await removeBoardMember(boardId, member.user_id)
+      await removeBoardMember(targetBoardId, member.user_id)
       setMembers((prev) => prev.filter((m) => m.user_id !== member.user_id))
       setNotice(`Removed ${member.email}.`)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not remove member.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleTargetUserRoleChange = async (userId: string, nextRole: 'none' | BoardRole) => {
+    const targetUser = orgUsers.find((u) => u.user_id === userId)
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      if (isAdmin) {
+        await setAdminUserBoardRole(userId, targetBoardId, nextRole === 'none' ? null : nextRole)
+      } else if (nextRole === 'none') {
+        await removeBoardMember(targetBoardId, userId)
+      } else if (nextRole === 'editor' || nextRole === 'viewer') {
+        if (!targetUser) throw new Error('User not found in directory.')
+        await addBoardMember(targetBoardId, targetUser.email, nextRole)
+      }
+      await loadMembers()
+      setNotice(messages.access.matrixSaved)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update member role.')
     } finally {
       setBusy(false)
     }
@@ -268,7 +360,7 @@ export function BoardAccessModal({
     setError('')
     setNotice('')
     try {
-      const res = await updateBoardPolicies(boardId, policies)
+      const res = await updateBoardPolicies(targetBoardId, policies)
       setPolicies(buildInitialPolicies(res.policies))
       setNotice(messages.access.matrixSaved)
     } catch (err) {
@@ -277,6 +369,31 @@ export function BoardAccessModal({
       setSavingPolicies(false)
     }
   }
+
+  const filteredBoardOptions = useMemo(() => {
+    const q = boardQuery.trim().toLowerCase()
+    if (!q) return boardOptions
+    return boardOptions.filter((b) => b.name.toLowerCase().includes(q))
+  }, [boardOptions, boardQuery])
+
+  const filteredOrgUsers = useMemo(() => {
+    const q = memberQuery.trim().toLowerCase()
+    if (!q) return orgUsers
+    return orgUsers.filter(
+      (u) =>
+        u.name.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q) ||
+        (u.phone ?? '').toLowerCase().includes(q)
+    )
+  }, [orgUsers, memberQuery])
+
+  const filteredMembers = useMemo(() => {
+    const q = memberQuery.trim().toLowerCase()
+    if (!q) return members
+    return members.filter(
+      (m) => m.name.toLowerCase().includes(q) || m.email.toLowerCase().includes(q)
+    )
+  }, [members, memberQuery])
 
   const visibilityOptions = [
     {
@@ -353,6 +470,41 @@ export function BoardAccessModal({
 
       {isOwner && (
         <div className="space-y-5">
+          {boardOptions.length > 1 && (
+            <div className="space-y-2 rounded-control border border-subtle bg-surface p-3">
+              <p className="text-2xs font-medium uppercase tracking-wide text-muted">
+                {messages.access.targetBoardLabel}
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <Input
+                  type="search"
+                  value={boardQuery}
+                  onChange={(e) => setBoardQuery(e.target.value)}
+                  placeholder={messages.access.filterBoardsPlaceholder}
+                  aria-label={messages.access.filterBoardsPlaceholder}
+                  className="min-w-[10rem] flex-1"
+                />
+                <Select
+                  aria-label={messages.access.targetBoardLabel}
+                  value={targetBoardId}
+                  onChange={(e) => {
+                    setTargetBoardId(e.target.value)
+                    setNotice('')
+                    setError('')
+                  }}
+                  className="min-w-[12rem] flex-1"
+                >
+                  {filteredBoardOptions.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                      {b.id === boardId ? ` (${messages.access.currentBoardBadge})` : ''}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            </div>
+          )}
+
           <div
             role="tablist"
             aria-label={messages.access.title}
@@ -397,7 +549,7 @@ export function BoardAccessModal({
                 <div className="grid gap-2">
                   {visibilityOptions.map((option) => {
                     const Icon = option.icon
-                    const selected = visibility === option.value
+                    const selected = targetVisibility === option.value
                     return (
                       <button
                         key={option.value}
@@ -519,15 +671,23 @@ export function BoardAccessModal({
 
               <div className="border-t border-subtle pt-4">
                 <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">
-                  {messages.access.membersLabel} ({members.length})
+                  {messages.access.membersLabel} ({filteredMembers.length})
                 </p>
+                <Input
+                  type="search"
+                  value={memberQuery}
+                  onChange={(e) => setMemberQuery(e.target.value)}
+                  placeholder={messages.access.filterMembersPlaceholder}
+                  aria-label={messages.access.filterMembersPlaceholder}
+                  className="mb-2"
+                />
                 {loadingMembers ? (
                   <p className="text-xs text-subtle">{messages.common.loading}</p>
-                ) : members.length === 0 ? (
+                ) : filteredMembers.length === 0 ? (
                   <p className="text-xs text-subtle">{messages.access.noMembers}</p>
                 ) : (
                   <ul className="divide-y divide-subtle rounded-card border border-subtle bg-surface">
-                    {members.map((member) => (
+                    {filteredMembers.map((member) => (
                       <li key={member.user_id} className="flex items-center gap-2 px-3 py-2">
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-sm font-medium text-fg">{member.name}</p>
@@ -558,7 +718,117 @@ export function BoardAccessModal({
 
           {activeTab === 'permissions' && (
             <div className="space-y-4">
-              {loadingPolicies ? (
+              <div className="flex flex-wrap items-center gap-1 rounded-panel border border-subtle bg-surface p-1">
+                <button
+                  type="button"
+                  onClick={() => setPermScope('roles')}
+                  className={`focus-ring flex-1 rounded-control px-3 py-1.5 text-xs font-medium transition-colors duration-fast ${
+                    permScope === 'roles'
+                      ? 'bg-surface-raised text-fg shadow-sm'
+                      : 'text-muted hover:text-fg'
+                  }`}
+                >
+                  {messages.access.scopeRoles}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPermScope('user')}
+                  className={`focus-ring flex-1 rounded-control px-3 py-1.5 text-xs font-medium transition-colors duration-fast ${
+                    permScope === 'user'
+                      ? 'bg-surface-raised text-fg shadow-sm'
+                      : 'text-muted hover:text-fg'
+                  }`}
+                >
+                  {messages.access.scopeUser}
+                </button>
+              </div>
+
+              {permScope === 'user' ? (
+                <div className="space-y-3">
+                  <div className="space-y-2 rounded-control border border-subtle bg-surface p-3">
+                    <p className="text-2xs font-medium uppercase tracking-wide text-muted">
+                      {messages.access.pickOrgMemberLabel}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Input
+                        type="search"
+                        value={memberQuery}
+                        onChange={(e) => {
+                          const val = e.target.value
+                          setMemberQuery(val)
+                          const q = val.trim().toLowerCase()
+                          const first = orgUsers.find(
+                            (u) =>
+                              !q ||
+                              u.name.toLowerCase().includes(q) ||
+                              u.email.toLowerCase().includes(q)
+                          )
+                          if (first) setSelectedUserId(first.user_id)
+                        }}
+                        placeholder={messages.access.filterMembersPlaceholder}
+                        aria-label={messages.access.filterMembersPlaceholder}
+                        className="min-w-[10rem] flex-1"
+                      />
+                      <Select
+                        aria-label={messages.access.pickOrgMemberLabel}
+                        value={selectedUserId}
+                        onChange={(e) => setSelectedUserId(e.target.value)}
+                        className="min-w-[12rem] flex-1"
+                      >
+                        {filteredOrgUsers.length === 0 ? (
+                          <option value="">{messages.access.selectMemberPlaceholder}</option>
+                        ) : (
+                          filteredOrgUsers.map((u) => (
+                            <option key={u.user_id} value={u.user_id}>
+                              {u.name} ({u.email})
+                            </option>
+                          ))
+                        )}
+                      </Select>
+                    </div>
+
+                    {selectedUserId && (() => {
+                      const currentMember = members.find((m) => m.user_id === selectedUserId)
+                      const currentRole: 'none' | BoardRole = currentMember?.role ?? 'none'
+                      return (
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-subtle pt-2">
+                          <span className="text-xs text-muted">
+                            {messages.access.userBoardRoleLabel}
+                          </span>
+                          <Select
+                            aria-label={messages.access.userBoardRoleLabel}
+                            value={currentRole}
+                            disabled={busy}
+                            onChange={(e) =>
+                              void handleTargetUserRoleChange(
+                                selectedUserId,
+                                e.target.value as 'none' | BoardRole
+                              )
+                            }
+                            className="w-36"
+                          >
+                            <option value="none">{messages.access.roleNone}</option>
+                            <option value="viewer">{messages.access.roleViewer}</option>
+                            <option value="editor">{messages.access.roleEditor}</option>
+                            {isAdmin && <option value="owner">{messages.access.roleOwner}</option>}
+                          </Select>
+                        </div>
+                      )
+                    })()}
+                  </div>
+
+                  {selectedUserId && (
+                    <UserActionMatrix
+                      boardId={targetBoardId}
+                      userId={selectedUserId}
+                      userLabel={
+                        orgUsers.find((u) => u.user_id === selectedUserId)?.name
+                      }
+                      onError={(msg) => setError(msg)}
+                    />
+                  )}
+                </div>
+              ) : loadingPolicies ? (
                 <p className="text-xs text-subtle">{messages.common.loading}</p>
               ) : (
                 <div className="overflow-x-auto rounded-card border border-subtle bg-surface">
@@ -661,17 +931,19 @@ export function BoardAccessModal({
                 </div>
               )}
 
-              <div className="flex justify-end">
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="sm"
-                  disabled={loadingPolicies || savingPolicies}
-                  onClick={() => void handleSavePolicies()}
-                >
-                  {savingPolicies ? messages.common.saving : messages.access.matrixSave}
-                </Button>
-              </div>
+              {permScope === 'roles' && (
+                <div className="flex justify-end">
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    disabled={loadingPolicies || savingPolicies}
+                    onClick={() => void handleSavePolicies()}
+                  >
+                    {savingPolicies ? messages.common.saving : messages.access.matrixSave}
+                  </Button>
+                </div>
+              )}
             </div>
           )}
         </div>

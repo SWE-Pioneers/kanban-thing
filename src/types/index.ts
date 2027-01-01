@@ -38,6 +38,8 @@ export type {
   RelatedBoardRef,
   RoleActionPolicy,
   User,
+  UserActionPolicy,
+  UserActionPolicyInput,
   UserRole,
   WriteResult,
 } from '@shared/contracts'

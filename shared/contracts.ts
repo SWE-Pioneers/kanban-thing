@@ -21,6 +21,17 @@ export interface RoleActionPolicy {
   allowed_columns: string[]
 }
 
+export interface UserActionPolicy {
+  user_id: string
+  action: BoardAction
+  allowed: boolean
+  own_only: boolean
+  assigned_only: boolean
+  allowed_columns: string[]
+}
+
+export type UserActionPolicyInput = Omit<UserActionPolicy, 'user_id'>
+
 export type EffectiveBoardPermissions = Record<
   BoardAction,
   {
@@ -484,6 +495,18 @@ export const roleActionPolicySchema = z.object({
 
 export const updateRolePoliciesSchema = z.object({
   policies: z.array(roleActionPolicySchema).max(100),
+})
+
+export const userActionPolicySchema = z.object({
+  action: z.enum(BOARD_ACTIONS),
+  allowed: z.boolean(),
+  own_only: z.boolean().default(false),
+  assigned_only: z.boolean().default(false),
+  allowed_columns: z.array(uuidSchema).max(100).default([]),
+})
+
+export const updateUserPoliciesSchema = z.object({
+  policies: z.array(userActionPolicySchema).max(100),
 })
 
 export const addMemberSchema = z.object({

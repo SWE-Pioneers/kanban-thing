@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react'
 import { ProfileSettingsForm } from '@/components/profile-settings-modal'
+import { UserActionMatrix } from '@/components/user-action-matrix'
 import { Badge, Button, Input, Modal, ModalFooter, Select } from '@/components/ui'
 import { useAuth } from '@/contexts/auth-context'
 import { useI18n } from '@/contexts/locale-context'
@@ -66,6 +67,9 @@ export function AdminSettingsModal({ open, onClose }: AdminSettingsModalProps) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [boardQuery, setBoardQuery] = useState('')
+  const [userQuery, setUserQuery] = useState('')
+  const [userBoardQuery, setUserBoardQuery] = useState('')
+  const [expandedPermBoardId, setExpandedPermBoardId] = useState<string | null>(null)
   const [selectedBoardId, setSelectedBoardId] = useState<string>('all')
   const [selectedUserId, setSelectedUserId] = useState<string>('')
   const [userPerms, setUserPerms] = useState<AdminUserBoardPermission[]>([])
@@ -123,7 +127,22 @@ export function AdminSettingsModal({ open, onClose }: AdminSettingsModalProps) {
     )
   }, [boards, boardQuery, selectedBoardId])
 
-  if (!isAdmin) return null
+  const filteredUsers = useMemo(() => {
+    const q = userQuery.trim().toLowerCase()
+    if (!q) return users
+    return users.filter(
+      (u) =>
+        u.name.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q) ||
+        (u.phone ?? '').toLowerCase().includes(q)
+    )
+  }, [users, userQuery])
+
+  const filteredUserPerms = useMemo(() => {
+    const q = userBoardQuery.trim().toLowerCase()
+    if (!q) return userPerms
+    return userPerms.filter((p) => p.board_name.toLowerCase().includes(q))
+  }, [userPerms, userBoardQuery])
 
   const flashNotice = (msg: string) => {
     setNotice(msg)
@@ -196,6 +215,8 @@ export function AdminSettingsModal({ open, onClose }: AdminSettingsModalProps) {
     if (!open || !isAdmin || tab !== 'users' || !selectedUserId) return
     void loadUserMatrix(selectedUserId)
   }, [open, isAdmin, tab, selectedUserId, loadUserMatrix])
+
+  if (!isAdmin) return null
 
   const handleUserRoleChange = async (targetUser: AdminUserItem, nextRole: UserRole) => {
     setBusyKey(`user-${targetUser.id}`)
@@ -617,22 +638,46 @@ export function AdminSettingsModal({ open, onClose }: AdminSettingsModalProps) {
               </p>
             ) : (
               <>
-                <div className="flex flex-wrap items-center gap-2 rounded-control border border-subtle bg-surface p-3">
-                  <label htmlFor="admin-user-picker" className="text-xs font-medium text-muted">
-                    Select User:
-                  </label>
-                  <Select
-                    id="admin-user-picker"
-                    value={selectedUserId}
-                    onChange={(e) => setSelectedUserId(e.target.value)}
-                    className="min-w-[220px] flex-1"
-                  >
-                    {users.map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {u.name} ({u.email}){u.locked_at ? ' [LOCKED]' : ''}
-                      </option>
-                    ))}
-                  </Select>
+                <div className="space-y-2 rounded-control border border-subtle bg-surface p-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Input
+                      type="search"
+                      value={userQuery}
+                      onChange={(e) => {
+                        const val = e.target.value
+                        setUserQuery(val)
+                        const q = val.trim().toLowerCase()
+                        const firstMatch = users.find(
+                          (u) =>
+                            !q ||
+                            u.name.toLowerCase().includes(q) ||
+                            u.email.toLowerCase().includes(q) ||
+                            (u.phone ?? '').toLowerCase().includes(q)
+                        )
+                        if (firstMatch && (!selectedUserId || !users.some((u) => u.id === selectedUserId && (!q || u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q))))) {
+                          setSelectedUserId(firstMatch.id)
+                        }
+                      }}
+                      placeholder={messages.access.filterMembersPlaceholder}
+                      aria-label={messages.access.filterMembersPlaceholder}
+                      className="min-w-[180px] flex-1"
+                    />
+                    <Select
+                      id="admin-user-picker"
+                      value={selectedUserId}
+                      onChange={(e) => {
+                        setSelectedUserId(e.target.value)
+                        setExpandedPermBoardId(null)
+                      }}
+                      className="min-w-[220px] flex-1"
+                    >
+                      {filteredUsers.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.name} ({u.email}){u.locked_at ? ' [LOCKED]' : ''}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
                 </div>
 
                 {(() => {
@@ -690,45 +735,85 @@ export function AdminSettingsModal({ open, onClose }: AdminSettingsModalProps) {
                       </div>
 
                       <div className="space-y-2 rounded-control border border-subtle bg-surface p-3">
-                        <p className="text-xs font-medium text-fg">Board Permissions Matrix</p>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-xs font-medium text-fg">
+                            {messages.access.tabPermissions} ({filteredUserPerms.length})
+                          </p>
+                          <Input
+                            type="search"
+                            value={userBoardQuery}
+                            onChange={(e) => setUserBoardQuery(e.target.value)}
+                            placeholder={messages.access.filterBoardsPlaceholder}
+                            aria-label={messages.access.filterBoardsPlaceholder}
+                            className="w-full sm:w-56"
+                          />
+                        </div>
                         {loadingUserMatrix ? (
                           <p className="text-xs text-muted">{messages.common.loading}</p>
-                        ) : userPerms.length === 0 ? (
+                        ) : filteredUserPerms.length === 0 ? (
                           <p className="text-xs text-muted">No boards found.</p>
                         ) : (
                           <div className="space-y-1.5">
-                            {userPerms.map((perm) => (
-                              <div
-                                key={perm.board_id}
-                                className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-subtle bg-bg px-2.5 py-2 text-xs"
-                              >
-                                <div className="min-w-0 flex-1">
-                                  <p className="truncate font-medium text-fg">{perm.board_name}</p>
-                                  <p className="text-[11px] text-muted">
-                                    Visibility: {perm.visibility} · Effective: {perm.effective_access}
-                                  </p>
-                                </div>
-                                <Select
-                                  aria-label={`Role for ${perm.board_name}`}
-                                  value={perm.member_role ?? (perm.is_owner ? 'owner' : 'none')}
-                                  disabled={busyKey === `perm-${selected.id}-${perm.board_id}`}
-                                  onChange={(e) => {
-                                    const val = e.target.value
-                                    void handleUserBoardRoleChange(
-                                      selected.id,
-                                      perm.board_id,
-                                      val === 'none' ? null : (val as BoardRole)
-                                    )
-                                  }}
-                                  className="w-28"
+                            {filteredUserPerms.map((perm) => {
+                              const isExpanded = expandedPermBoardId === perm.board_id
+                              return (
+                                <div
+                                  key={perm.board_id}
+                                  className="space-y-2 rounded-control border border-subtle bg-bg px-2.5 py-2 text-xs"
                                 >
-                                  <option value="none">None</option>
-                                  <option value="viewer">Viewer</option>
-                                  <option value="editor">Editor</option>
-                                  <option value="owner">Owner</option>
-                                </Select>
-                              </div>
-                            ))}
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="min-w-0 flex-1">
+                                      <p className="truncate font-medium text-fg">{perm.board_name}</p>
+                                      <p className="text-[11px] text-muted">
+                                        Visibility: {perm.visibility} · Effective: {perm.effective_access}
+                                      </p>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <Select
+                                        aria-label={`Role for ${perm.board_name}`}
+                                        value={perm.member_role ?? (perm.is_owner ? 'owner' : 'none')}
+                                        disabled={busyKey === `perm-${selected.id}-${perm.board_id}`}
+                                        onChange={(e) => {
+                                          const val = e.target.value
+                                          void handleUserBoardRoleChange(
+                                            selected.id,
+                                            perm.board_id,
+                                            val === 'none' ? null : (val as BoardRole)
+                                          )
+                                        }}
+                                        className="w-28"
+                                      >
+                                        <option value="none">None</option>
+                                        <option value="viewer">Viewer</option>
+                                        <option value="editor">Editor</option>
+                                        <option value="owner">Owner</option>
+                                      </Select>
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant={isExpanded ? 'primary' : 'secondary'}
+                                        onClick={() =>
+                                          setExpandedPermBoardId(isExpanded ? null : perm.board_id)
+                                        }
+                                      >
+                                        <Shield className="size-3.5" />
+                                        {messages.access.scopeUser}
+                                      </Button>
+                                    </div>
+                                  </div>
+                                  {isExpanded && (
+                                    <div className="border-t border-subtle pt-2">
+                                      <UserActionMatrix
+                                        boardId={perm.board_id}
+                                        userId={selected.id}
+                                        userLabel={`${selected.name} → ${perm.board_name}`}
+                                        onError={(msg) => setError(msg)}
+                                      />
+                                    </div>
+                                  )}
+                                </div>
+                              )
+                            })}
                           </div>
                         )}
                       </div>

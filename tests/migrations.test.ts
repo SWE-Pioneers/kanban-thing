@@ -35,6 +35,7 @@ const EXPECTED_ALL_TABLES = [
   'board_notes',
   'board_notifications',
   'board_role_policies',
+  'board_user_policies',
   'boards',
   'card_history',
   'card_tags',
@@ -45,6 +46,7 @@ const EXPECTED_ALL_TABLES = [
   'otp_requests',
   'sessions',
   'tags',
+  'user_api_tokens',
   'users',
 ] as const
 
@@ -83,7 +85,7 @@ function extractSchemaFromMigrations(sqls: string[]): {
       }
 
       const addColMatch = statement.match(
-        /^ALTER\s+TABLE\s+([a-z_]+)\s+ADD\s+COLUMN\s+([a-z_]+)\b/i
+        /^ALTER\s+TABLE\s+([a-z_]+)\s+ADD\s+COLUMN\s+(?:IF\s+NOT\s+EXISTS\s+)?([a-z_]+)\b/i
       )
       if (addColMatch) {
         const tableName = addColMatch[1].toLowerCase()
@@ -191,6 +193,8 @@ describe('Database migrations & dual-dialect SQL parity', () => {
       '0004_rbac_abac.sql',
       '0005_task_numbers.sql',
       '0006_board_hub_and_covers.sql',
+      '0007_api_tokens_and_user_lock.sql',
+      '0008_user_board_policies.sql',
     ])
     expect(second).toEqual([])
 
