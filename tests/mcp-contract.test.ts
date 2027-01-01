@@ -85,14 +85,24 @@ describe('MCP Streamable HTTP JSON-RPC Contract (/mcp)', () => {
     expect(list.status).toBe(200)
     const names = (list.payload.result?.tools ?? []).map((t) => t.name).sort()
     expect(names).toEqual([
+      'bulk_create_cards',
+      'bulk_update_or_move_cards',
       'create_board',
+      'create_board_note',
+      'create_board_tag',
       'create_card',
+      'delete_board_tag',
       'delete_card',
       'get_board',
       'get_board_history',
+      'get_board_summary',
+      'get_card',
+      'list_board_notes',
+      'list_board_tags',
       'list_cards',
       'list_columns',
       'move_card',
+      'update_board_note',
       'update_card',
     ])
   })
@@ -373,5 +383,184 @@ describe('MCP Streamable HTTP JSON-RPC Contract (/mcp)', () => {
     expect(usage.isError).toBe(false)
     expect(usage.data!.usage.counts.boards).toBe(1)
     expect(usage.data!.usage.counts.cards).toBe(1)
+  })
+
+  it('enforces per-user 30d API tokens, employee+agent attribution, user lock/delete, and bulk task tools', async () => {
+    const teamApp = createApp({
+      getDriver: () => db,
+      getEnv: () => ({
+        APP_BASE_URL: 'https://kanban.test',
+        MCP_ADMIN_TOKEN: 'super-secret-mcp-admin-token',
+      }),
+    })
+
+    // Register employee directly
+    const empId = crypto.randomUUID()
+    const { hashPassword } = await import('@server/security/crypto')
+    await db.execute(
+      `INSERT INTO users (id, email, name, phone, phone_verified, password_hash, role, created_at)
+       VALUES (?, ?, ?, ?, 1, ?, 'user', ?)`,
+      [empId, 'emp@wing.test', 'Ali Employee', '+218910000002', await hashPassword('Password123!'), new Date().toISOString()]
+    )
+
+    // Login employee to get session cookie and generate 30-day API token via REST
+    const loginRes = await teamApp.request('http://localhost/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier: 'emp@wing.test', password: 'Password123!' }),
+    })
+    expect(loginRes.status).toBe(200)
+    const setCookie = loginRes.headers.get('set-cookie') ?? ''
+    const empCookie = setCookie.split(';')[0]
+
+    const tokRes = await teamApp.request('http://localhost/api/auth/tokens', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: empCookie },
+      body: JSON.stringify({ agent_name: 'Antigravity' }),
+    })
+    expect(tokRes.status).toBe(201)
+    const tokJson = (await tokRes.json()) as {
+      token: { id: string; agent_name: string; expires_at: string }
+      raw_token: string
+    }
+    expect(tokJson.raw_token.startsWith('kt_u_')).toBe(true)
+    const daysUntilExpiry =
+      (Date.parse(tokJson.token.expires_at) - Date.now()) / 86_400_000
+    expect(daysUntilExpiry).toBeGreaterThan(29)
+    expect(daysUntilExpiry).toBeLessThanOrEqual(30.1)
+
+    const empHeaders = { Authorization: `Bearer ${tokJson.raw_token}` }
+
+    // Employee sees list_my_boards, NOT admin_* tools
+    const empList = await mcpRequest(teamApp, 'tools/list', {}, 10, empHeaders)
+    expect(empList.status).toBe(200)
+    const empTools = (empList.payload.result?.tools ?? []).map((t) => t.name)
+    expect(empTools).toContain('list_my_boards')
+    expect(empTools).toContain('bulk_create_cards')
+    expect(empTools).not.toContain('admin_list_boards')
+
+    // Employee creates board + bulk cards and verifies employee + agent attribution in history
+    const createdBoard = await callTool<{ board: { id: string }; password: string }>(
+      teamApp,
+      'create_board',
+      { name: 'Employee Sprint Board' },
+      empHeaders
+    )
+    const boardId = createdBoard.data!.board.id
+
+    const bulkCreated = await callTool<{ created_count: number; cards: { id: string }[] }>(
+      teamApp,
+      'bulk_create_cards',
+      {
+        board_id: boardId,
+        cards: [
+          { title: 'Task 1', column: 'To Do' },
+          { title: 'Task 2', column: 'In Progress' },
+        ],
+      },
+      empHeaders
+    )
+    expect(bulkCreated.isError).toBe(false)
+    expect(bulkCreated.data!.created_count).toBe(2)
+
+    const history = await callTool<{ events: { actor_id: string | null; actor_name: string }[] }>(
+      teamApp,
+      'get_board_history',
+      { board_id: boardId },
+      empHeaders
+    )
+    expect(history.isError).toBe(false)
+    expect(history.data!.events[0].actor_id).toBe(empId)
+    expect(history.data!.events[0].actor_name).toContain('Antigravity')
+    expect(history.data!.events[0].actor_name).toContain('Ali Employee')
+
+    // Admin extends employee token to 180 days via MCP
+    const adminHeaders = { Authorization: 'Bearer super-secret-mcp-admin-token' }
+    const extended = await callTool<{ token: { expires_at: string } }>(
+      teamApp,
+      'admin_update_token',
+      { token_id: tokJson.token.id, expires_in_days: 180 },
+      adminHeaders
+    )
+    expect(extended.isError).toBe(false)
+    const extendedDays =
+      (Date.parse(extended.data!.token.expires_at) - Date.now()) / 86_400_000
+    expect(extendedDays).toBeGreaterThan(179)
+
+    // Admin inspects user board permissions matrix and grants/revokes access on a private board
+    const privBoard = await callTool<{ board: { id: string } }>(
+      teamApp,
+      'create_board',
+      { name: 'Private Admin Board' },
+      adminHeaders
+    )
+    const privBoardId = privBoard.data!.board.id
+    await callTool(
+      teamApp,
+      'admin_update_board',
+      { board_id: privBoardId, visibility: 'private' },
+      adminHeaders
+    )
+
+    const grantRes = await callTool<{ permission: { effective_access: string } }>(
+      teamApp,
+      'admin_set_user_board_role',
+      { user_id: empId, board_id: privBoardId, role: 'editor' },
+      adminHeaders
+    )
+    expect(grantRes.isError).toBe(false)
+    expect(grantRes.data!.permission.effective_access).toBe('editor')
+
+    const permsRes = await callTool<{
+      boards: { board_id: string; effective_access: string }[]
+      tokens: { id: string }[]
+    }>(
+      teamApp,
+      'admin_get_user_permissions',
+      { user_id: empId },
+      adminHeaders
+    )
+    expect(permsRes.isError).toBe(false)
+    expect(permsRes.data!.tokens.length).toBe(1)
+    expect(
+      permsRes.data!.boards.find((b) => b.board_id === privBoardId)?.effective_access
+    ).toBe('editor')
+
+    const empReadPriv = await callTool(
+      teamApp,
+      'get_board',
+      { board_id: privBoardId },
+      empHeaders
+    )
+    expect(empReadPriv.isError).toBe(false)
+
+    // Locking user immediately blocks BOTH /mcp and /api/* (session cookie and Bearer token)
+    const lockRes = await callTool(
+      teamApp,
+      'admin_lock_user',
+      { user_id: empId, locked: true, reason: 'Offboarded' },
+      adminHeaders
+    )
+    expect(lockRes.isError).toBe(false)
+
+    const lockedMcp = await mcpRequest(teamApp, 'tools/list', {}, 11, empHeaders)
+    expect(lockedMcp.status).toBe(403)
+
+    const lockedApi = await teamApp.request('http://localhost/api/auth/tokens', {
+      headers: empHeaders,
+    })
+    expect(lockedApi.status).toBe(403)
+
+    // Deleting user cascades and rejects token with 401
+    const delRes = await callTool(
+      teamApp,
+      'admin_delete_user',
+      { user_id: empId },
+      adminHeaders
+    )
+    expect(delRes.isError).toBe(false)
+
+    const deletedMcp = await mcpRequest(teamApp, 'tools/list', {}, 12, empHeaders)
+    expect(deletedMcp.status).toBe(401)
   })
 })

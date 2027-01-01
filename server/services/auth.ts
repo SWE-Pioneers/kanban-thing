@@ -1,4 +1,4 @@
-import type { AdminOtpItem, User, UserRole } from '../../shared/contracts'
+import type { AdminOtpItem, User, UserApiToken, UserRole } from '../../shared/contracts'
 import type { SqlDriver, SqlParam } from '../db/sql-driver'
 import {
   generateToken,
@@ -11,6 +11,8 @@ import {
 
 export const SESSION_COOKIE_NAME = 'kt_session'
 export const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30 // 30 days
+const API_TOKEN_DEFAULT_DAYS = 30
+const API_TOKEN_PREFIX = 'kt_u_'
 const OTP_TTL_MS = 15 * 60 * 1000 // 15 minutes
 const OTP_MAX_ATTEMPTS = 5
 
@@ -23,6 +25,8 @@ export type AuthErrorCode =
   | 'PHONE_EXISTS'
   | 'INVALID_CREDENTIALS'
   | 'INVALID_INPUT'
+  | 'ACCOUNT_LOCKED'
+  | 'NOT_FOUND'
   | 'NOT_FOUND'
   | 'UNAUTHORIZED'
   | 'FORBIDDEN'
@@ -81,6 +85,7 @@ interface UserRow {
   phone_verified: number | boolean | null
   password_hash: string
   role: UserRole
+  locked_at: string | null
   created_at: string
 }
 
@@ -93,6 +98,22 @@ interface SessionUserRow {
   phone: string | null
   phone_verified: number | boolean | null
   role: UserRole
+  locked_at: string | null
+  created_at: string
+}
+
+interface ApiTokenUserRow {
+  token_id: string
+  agent_name: string
+  expires_at: string
+  revoked_at: string | null
+  user_id: string
+  email: string
+  name: string
+  phone: string | null
+  phone_verified: number | boolean | null
+  role: UserRole
+  locked_at: string | null
   created_at: string
 }
 
@@ -124,6 +145,7 @@ function mapUser(row: {
   phone: string | null
   phone_verified: number | boolean | null
   role: UserRole
+  locked_at?: string | null
   created_at: string
 }): User {
   return {
@@ -133,6 +155,7 @@ function mapUser(row: {
     phone: row.phone ?? null,
     phone_verified: Boolean(Number(row.phone_verified ?? 0)),
     role: row.role,
+    locked_at: row.locked_at ?? null,
     created_at: row.created_at,
   }
 }
@@ -444,7 +467,7 @@ export class AuthService {
     const normalizedPhone = normalizePhone(rawIdentifier) ?? ''
 
     const row = await this.db.queryOne<UserRow>(
-      `SELECT id, email, name, phone, phone_verified, password_hash, role, created_at
+      `SELECT id, email, name, phone, phone_verified, password_hash, role, locked_at, created_at
        FROM users
        WHERE LOWER(email) = ? OR (phone IS NOT NULL AND phone = ?)`,
       [normalizedEmail, normalizedPhone]
@@ -459,6 +482,10 @@ export class AuthService {
     const valid = await verifyPassword(input.password, row.password_hash)
     if (!valid) {
       throw new AuthError('INVALID_CREDENTIALS', 'Invalid email/phone or password.', 401)
+    }
+
+    if (row.locked_at) {
+      throw new AuthError('ACCOUNT_LOCKED', 'This account has been locked by an administrator.', 403)
     }
 
     const now = new Date().toISOString()
@@ -501,9 +528,11 @@ export class AuthService {
     }))
   }
 
-  async getSessionUser(rawToken: string | null | undefined): Promise<User | null> {
+  async getSessionAuthState(
+    rawToken: string | null | undefined
+  ): Promise<{ status: 'ok'; user: User } | { status: 'locked' } | { status: 'unauthenticated' }> {
     if (!rawToken || rawToken.trim().length === 0) {
-      return null
+      return { status: 'unauthenticated' }
     }
 
     const tokenHash = await sha256Hex(rawToken)
@@ -517,6 +546,7 @@ export class AuthService {
         u.phone AS phone,
         u.phone_verified AS phone_verified,
         u.role AS role,
+        u.locked_at AS locked_at,
         u.created_at AS created_at
       FROM sessions s
       JOIN users u ON u.id = s.user_id
@@ -525,23 +555,190 @@ export class AuthService {
     )
 
     if (!row) {
-      return null
+      return { status: 'unauthenticated' }
     }
 
     if (Date.parse(row.expires_at) <= Date.now()) {
       await this.db.execute('DELETE FROM sessions WHERE id = ?', [row.session_id])
-      return null
+      return { status: 'unauthenticated' }
     }
 
-    return mapUser({
-      id: row.user_id,
-      email: row.email,
-      name: row.name,
-      phone: row.phone,
-      phone_verified: row.phone_verified,
-      role: row.role,
-      created_at: row.created_at,
-    })
+    if (row.locked_at) {
+      return { status: 'locked' }
+    }
+
+    return {
+      status: 'ok',
+      user: mapUser({
+        id: row.user_id,
+        email: row.email,
+        name: row.name,
+        phone: row.phone,
+        phone_verified: row.phone_verified,
+        role: row.role,
+        locked_at: row.locked_at,
+        created_at: row.created_at,
+      }),
+    }
+  }
+
+  async getSessionUser(rawToken: string | null | undefined): Promise<User | null> {
+    const state = await this.getSessionAuthState(rawToken)
+    return state.status === 'ok' ? state.user : null
+  }
+
+  async createUserApiToken(
+    userId: string,
+    input: { agent_name: string; label?: string; expires_in_days?: number }
+  ): Promise<{ token: UserApiToken; rawToken: string }> {
+    const userRow = await this.db.queryOne<{ id: string; locked_at: string | null }>(
+      'SELECT id, locked_at FROM users WHERE id = ?',
+      [userId]
+    )
+    if (!userRow) {
+      throw new AuthError('NOT_FOUND', 'User not found.', 404)
+    }
+    if (userRow.locked_at) {
+      throw new AuthError('ACCOUNT_LOCKED', 'This account has been locked by an administrator.', 403)
+    }
+
+    const agentName = input.agent_name.trim()
+    const label = (input.label ?? agentName).trim() || agentName
+    const days = Math.max(1, Math.min(30, Math.floor(input.expires_in_days ?? API_TOKEN_DEFAULT_DAYS)))
+    const now = new Date()
+    const createdAt = now.toISOString()
+    const expiresAt = new Date(now.getTime() + days * 86_400_000).toISOString()
+
+    const rawToken = `${API_TOKEN_PREFIX}${generateToken(24)}`
+    const tokenHash = await sha256Hex(rawToken)
+    const tokenPrefix = rawToken.slice(0, 12)
+    const id = crypto.randomUUID()
+
+    await this.db.execute(
+      `INSERT INTO user_api_tokens
+        (id, user_id, agent_name, label, token_hash, token_prefix, expires_at, last_used_at, revoked_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)`,
+      [id, userId, agentName, label, tokenHash, tokenPrefix, expiresAt, createdAt]
+    )
+
+    return {
+      rawToken,
+      token: {
+        id,
+        user_id: userId,
+        agent_name: agentName,
+        label,
+        token_prefix: tokenPrefix,
+        expires_at: expiresAt,
+        last_used_at: null,
+        revoked_at: null,
+        created_at: createdAt,
+      },
+    }
+  }
+
+  async listUserApiTokens(userId: string): Promise<UserApiToken[]> {
+    return this.db.query<UserApiToken>(
+      `SELECT id, user_id, agent_name, label, token_prefix, expires_at, last_used_at, revoked_at, created_at
+       FROM user_api_tokens
+       WHERE user_id = ?
+       ORDER BY created_at DESC`,
+      [userId]
+    )
+  }
+
+  async renewUserApiToken(userId: string, tokenId: string): Promise<UserApiToken | null> {
+    const existing = await this.db.queryOne<UserApiToken>(
+      `SELECT id, user_id, agent_name, label, token_prefix, expires_at, last_used_at, revoked_at, created_at
+       FROM user_api_tokens
+       WHERE id = ? AND user_id = ?`,
+      [tokenId, userId]
+    )
+    if (!existing || existing.revoked_at) return null
+
+    const nextExpiresAt = new Date(Date.now() + API_TOKEN_DEFAULT_DAYS * 86_400_000).toISOString()
+    await this.db.execute(
+      'UPDATE user_api_tokens SET expires_at = ? WHERE id = ? AND user_id = ?',
+      [nextExpiresAt, tokenId, userId]
+    )
+
+    return { ...existing, expires_at: nextExpiresAt }
+  }
+
+  async revokeUserApiToken(userId: string, tokenId: string): Promise<boolean> {
+    const now = new Date().toISOString()
+    const res = await this.db.execute(
+      'UPDATE user_api_tokens SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL',
+      [now, tokenId, userId]
+    )
+    return res.changes > 0
+  }
+
+  async authenticateApiToken(
+    rawToken: string | null | undefined
+  ): Promise<
+    | { status: 'ok'; user: User; agentName: string; tokenId: string }
+    | { status: 'locked' }
+    | { status: 'invalid' }
+  > {
+    if (!rawToken || rawToken.trim().length === 0) {
+      return { status: 'invalid' }
+    }
+
+    const tokenHash = await sha256Hex(rawToken.trim())
+    const row = await this.db.queryOne<ApiTokenUserRow>(
+      `SELECT
+        t.id AS token_id,
+        t.agent_name AS agent_name,
+        t.expires_at AS expires_at,
+        t.revoked_at AS revoked_at,
+        u.id AS user_id,
+        u.email AS email,
+        u.name AS name,
+        u.phone AS phone,
+        u.phone_verified AS phone_verified,
+        u.role AS role,
+        u.locked_at AS locked_at,
+        u.created_at AS created_at
+      FROM user_api_tokens t
+      INNER JOIN users u ON u.id = t.user_id
+      WHERE t.token_hash = ?`,
+      [tokenHash]
+    )
+
+    if (!row || row.revoked_at !== null) {
+      return { status: 'invalid' }
+    }
+
+    if (Date.parse(row.expires_at) <= Date.now()) {
+      return { status: 'invalid' }
+    }
+
+    if (row.locked_at) {
+      return { status: 'locked' }
+    }
+
+    const now = new Date().toISOString()
+    await this.db.execute('UPDATE user_api_tokens SET last_used_at = ? WHERE id = ?', [
+      now,
+      row.token_id,
+    ])
+
+    return {
+      status: 'ok',
+      agentName: row.agent_name,
+      tokenId: row.token_id,
+      user: mapUser({
+        id: row.user_id,
+        email: row.email,
+        name: row.name,
+        phone: row.phone,
+        phone_verified: row.phone_verified,
+        role: row.role,
+        locked_at: row.locked_at,
+        created_at: row.created_at,
+      }),
+    }
   }
 
   async logout(rawToken: string | null | undefined): Promise<void> {

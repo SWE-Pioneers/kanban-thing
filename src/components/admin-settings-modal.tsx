@@ -17,20 +17,28 @@ import { Badge, Button, Input, Modal, ModalFooter, Select } from '@/components/u
 import { useAuth } from '@/contexts/auth-context'
 import { useI18n } from '@/contexts/locale-context'
 import {
+  deleteAdminUser,
   fetchAdminBoards,
   fetchAdminUsage,
+  fetchAdminUserPermissions,
   fetchAdminUsers,
+  setAdminUserBoardRole,
   updateAdminBoard,
+  updateAdminToken,
+  updateAdminUser,
   updateAdminUserRole,
 } from '@/lib/api-client'
 import { cn } from '@/lib/utils'
 import type {
   AdminBoardItem,
   AdminUsageSnapshot,
+  AdminUserApiToken,
+  AdminUserBoardPermission,
   AdminUserItem,
+  BoardRole,
   BoardVisibility,
   UserRole,
-} from '@/types'
+} from '@shared/contracts'
 
 interface AdminSettingsModalProps {
   open: boolean
@@ -59,6 +67,10 @@ export function AdminSettingsModal({ open, onClose }: AdminSettingsModalProps) {
   const [notice, setNotice] = useState('')
   const [boardQuery, setBoardQuery] = useState('')
   const [selectedBoardId, setSelectedBoardId] = useState<string>('all')
+  const [selectedUserId, setSelectedUserId] = useState<string>('')
+  const [userPerms, setUserPerms] = useState<AdminUserBoardPermission[]>([])
+  const [userTokens, setUserTokens] = useState<AdminUserApiToken[]>([])
+  const [loadingUserMatrix, setLoadingUserMatrix] = useState(false)
   const [passwordDrafts, setPasswordDrafts] = useState<Record<string, string>>({})
   const [busyKey, setBusyKey] = useState<string | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
@@ -77,6 +89,9 @@ export function AdminSettingsModal({ open, onClose }: AdminSettingsModalProps) {
         } else if (targetTab === 'users') {
           const res = await fetchAdminUsers()
           setUsers(res.users)
+          setSelectedUserId((prev) =>
+            prev && res.users.some((u) => u.id === prev) ? prev : (res.users[0]?.id ?? '')
+          )
         } else if (targetTab === 'usage') {
           const res = await fetchAdminUsage()
           setUsage(res.usage)
@@ -156,6 +171,32 @@ export function AdminSettingsModal({ open, onClose }: AdminSettingsModalProps) {
     }
   }
 
+  const loadUserMatrix = useCallback(
+    async (userId: string) => {
+      if (!isAdmin || !userId) {
+        setUserPerms([])
+        setUserTokens([])
+        return
+      }
+      setLoadingUserMatrix(true)
+      try {
+        const res = await fetchAdminUserPermissions(userId)
+        setUserPerms(res.boards)
+        setUserTokens(res.tokens)
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Failed to load user permissions.')
+      } finally {
+        setLoadingUserMatrix(false)
+      }
+    },
+    [isAdmin]
+  )
+
+  useEffect(() => {
+    if (!open || !isAdmin || tab !== 'users' || !selectedUserId) return
+    void loadUserMatrix(selectedUserId)
+  }, [open, isAdmin, tab, selectedUserId, loadUserMatrix])
+
   const handleUserRoleChange = async (targetUser: AdminUserItem, nextRole: UserRole) => {
     setBusyKey(`user-${targetUser.id}`)
     setError('')
@@ -165,6 +206,79 @@ export function AdminSettingsModal({ open, onClose }: AdminSettingsModalProps) {
       flashNotice(`${updated.name}: ${t.savedNotice}`)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update user role.')
+    } finally {
+      setBusyKey(null)
+    }
+  }
+
+  const handleUserLockToggle = async (targetUser: AdminUserItem) => {
+    const nextLocked = !targetUser.locked_at
+    setBusyKey(`lock-${targetUser.id}`)
+    setError('')
+    try {
+      const { user: updated } = await updateAdminUser(targetUser.id, {
+        locked: nextLocked,
+        locked_reason: nextLocked ? 'Locked by administrator' : null,
+      })
+      setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)))
+      flashNotice(`${updated.name}: ${nextLocked ? 'Locked' : 'Unlocked'}`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update user lock state.')
+    } finally {
+      setBusyKey(null)
+    }
+  }
+
+  const handleUserDelete = async (targetUser: AdminUserItem) => {
+    setBusyKey(`del-${targetUser.id}`)
+    setError('')
+    try {
+      await deleteAdminUser(targetUser.id)
+      setUsers((prev) => {
+        const next = prev.filter((u) => u.id !== targetUser.id)
+        if (selectedUserId === targetUser.id) {
+          setSelectedUserId(next[0]?.id ?? '')
+        }
+        return next
+      })
+      flashNotice(`${targetUser.name}: Deleted`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete user.')
+    } finally {
+      setBusyKey(null)
+    }
+  }
+
+  const handleUserBoardRoleChange = async (
+    userId: string,
+    boardId: string,
+    role: BoardRole | null
+  ) => {
+    setBusyKey(`perm-${userId}-${boardId}`)
+    setError('')
+    try {
+      const { permission } = await setAdminUserBoardRole(userId, boardId, role)
+      setUserPerms((prev) => prev.map((p) => (p.board_id === boardId ? permission : p)))
+      flashNotice(`${permission.board_name}: Updated`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update board permission.')
+    } finally {
+      setBusyKey(null)
+    }
+  }
+
+  const handleTokenUpdate = async (
+    tokenId: string,
+    patch: { expires_in_days?: number; revoke?: boolean }
+  ) => {
+    setBusyKey(`tok-${tokenId}`)
+    setError('')
+    try {
+      const { token } = await updateAdminToken(tokenId, patch)
+      setUserTokens((prev) => prev.map((tk) => (tk.id === token.id ? token : tk)))
+      flashNotice('Token updated')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update token.')
     } finally {
       setBusyKey(null)
     }
@@ -496,47 +610,192 @@ export function AdminSettingsModal({ open, onClose }: AdminSettingsModalProps) {
         )}
 
         {tab === 'users' && (
-          <div className="space-y-2">
+          <div className="space-y-3">
             {users.length === 0 ? (
               <p className="rounded-control border border-subtle bg-surface p-4 text-center text-xs text-subtle">
                 {loading ? messages.common.loading : t.noUsers}
               </p>
             ) : (
-              users.map((u) => {
-                const isSelf = u.id === user?.id
-                const nextRole: UserRole = u.role === 'admin' ? 'user' : 'admin'
-                return (
-                  <div
-                    key={u.id}
-                    className="flex flex-col gap-2.5 rounded-control border border-subtle bg-surface p-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
+              <>
+                <div className="flex flex-wrap items-center gap-2 rounded-control border border-subtle bg-surface p-3">
+                  <label htmlFor="admin-user-picker" className="text-xs font-medium text-muted">
+                    Select User:
+                  </label>
+                  <Select
+                    id="admin-user-picker"
+                    value={selectedUserId}
+                    onChange={(e) => setSelectedUserId(e.target.value)}
+                    className="min-w-[220px] flex-1"
                   >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="min-w-0 break-words text-sm font-medium text-fg">{u.name}</span>
-                        <Badge variant={u.role === 'admin' ? 'accent' : 'neutral'}>
-                          {u.role === 'admin' ? t.roleAdmin : t.roleUser}
-                        </Badge>
-                        {u.phone_verified && <Badge variant="neutral">{t.verifiedBadge}</Badge>}
+                    {users.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.name} ({u.email}){u.locked_at ? ' [LOCKED]' : ''}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+
+                {(() => {
+                  const selected = users.find((u) => u.id === selectedUserId)
+                  if (!selected) return null
+                  const isSelf = selected.id === user?.id
+                  const nextRole: UserRole = selected.role === 'admin' ? 'user' : 'admin'
+                  return (
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-subtle bg-surface p-3">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-sm font-medium text-fg">{selected.name}</span>
+                            <Badge variant={selected.role === 'admin' ? 'accent' : 'neutral'}>
+                              {selected.role === 'admin' ? t.roleAdmin : t.roleUser}
+                            </Badge>
+                            {selected.locked_at && <Badge variant="danger">Locked</Badge>}
+                          </div>
+                          <p dir="ltr" className="mt-0.5 text-2xs text-subtle">
+                            {selected.email}
+                            {selected.phone ? ` · ${selected.phone}` : ''}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            disabled={isSelf || busyKey === `user-${selected.id}`}
+                            onClick={() => void handleUserRoleChange(selected, nextRole)}
+                          >
+                            <Shield className="size-3.5" />
+                            {selected.role === 'admin' ? t.makeUser : t.makeAdmin}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            disabled={isSelf || busyKey === `lock-${selected.id}`}
+                            onClick={() => void handleUserLockToggle(selected)}
+                          >
+                            {selected.locked_at ? 'Unlock' : 'Lock'}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            disabled={isSelf || busyKey === `del-${selected.id}`}
+                            onClick={() => void handleUserDelete(selected)}
+                          >
+                            <Trash2 className="size-3.5 text-danger" />
+                            Delete
+                          </Button>
+                        </div>
                       </div>
-                      <p dir="ltr" className="mt-0.5 break-all text-2xs text-subtle sm:truncate">
-                        {u.email}
-                        {u.phone ? ` · ${u.phone}` : ''}
-                      </p>
+
+                      <div className="space-y-2 rounded-control border border-subtle bg-surface p-3">
+                        <p className="text-xs font-medium text-fg">Board Permissions Matrix</p>
+                        {loadingUserMatrix ? (
+                          <p className="text-xs text-muted">{messages.common.loading}</p>
+                        ) : userPerms.length === 0 ? (
+                          <p className="text-xs text-muted">No boards found.</p>
+                        ) : (
+                          <div className="space-y-1.5">
+                            {userPerms.map((perm) => (
+                              <div
+                                key={perm.board_id}
+                                className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-subtle bg-bg px-2.5 py-2 text-xs"
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <p className="truncate font-medium text-fg">{perm.board_name}</p>
+                                  <p className="text-[11px] text-muted">
+                                    Visibility: {perm.visibility} · Effective: {perm.effective_access}
+                                  </p>
+                                </div>
+                                <Select
+                                  aria-label={`Role for ${perm.board_name}`}
+                                  value={perm.member_role ?? (perm.is_owner ? 'owner' : 'none')}
+                                  disabled={busyKey === `perm-${selected.id}-${perm.board_id}`}
+                                  onChange={(e) => {
+                                    const val = e.target.value
+                                    void handleUserBoardRoleChange(
+                                      selected.id,
+                                      perm.board_id,
+                                      val === 'none' ? null : (val as BoardRole)
+                                    )
+                                  }}
+                                  className="w-28"
+                                >
+                                  <option value="none">None</option>
+                                  <option value="viewer">Viewer</option>
+                                  <option value="editor">Editor</option>
+                                  <option value="owner">Owner</option>
+                                </Select>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="space-y-2 rounded-control border border-subtle bg-surface p-3">
+                        <p className="text-xs font-medium text-fg">MCP API Tokens</p>
+                        {loadingUserMatrix ? (
+                          <p className="text-xs text-muted">{messages.common.loading}</p>
+                        ) : userTokens.length === 0 ? (
+                          <p className="text-xs text-muted">No API tokens for this user.</p>
+                        ) : (
+                          <div className="space-y-1.5">
+                            {userTokens.map((tk) => (
+                              <div
+                                key={tk.id}
+                                className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-subtle bg-bg px-2.5 py-2 text-xs"
+                              >
+                                <div className="min-w-0">
+                                  <p className="font-medium text-fg">
+                                    {tk.agent_name} · <code className="font-mono text-[11px] text-muted">{tk.token_prefix}…</code>
+                                  </p>
+                                  <p className="text-[11px] text-muted">
+                                    {tk.revoked_at
+                                      ? 'Revoked'
+                                      : `Expires ${tk.expires_at.slice(0, 10)}`}
+                                  </p>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    disabled={busyKey === `tok-${tk.id}`}
+                                    onClick={() => void handleTokenUpdate(tk.id, { expires_in_days: 90, revoke: false })}
+                                  >
+                                    +90d
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    disabled={busyKey === `tok-${tk.id}`}
+                                    onClick={() => void handleTokenUpdate(tk.id, { expires_in_days: 365, revoke: false })}
+                                  >
+                                    +365d
+                                  </Button>
+                                  {!tk.revoked_at && (
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="ghost"
+                                      disabled={busyKey === `tok-${tk.id}`}
+                                      onClick={() => void handleTokenUpdate(tk.id, { revoke: true })}
+                                    >
+                                      Revoke
+                                    </Button>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     </div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      className="self-start sm:self-auto"
-                      disabled={isSelf || busyKey === `user-${u.id}`}
-                      onClick={() => void handleUserRoleChange(u, nextRole)}
-                    >
-                      <Shield className="size-3.5" />
-                      {u.role === 'admin' ? t.makeUser : t.makeAdmin}
-                    </Button>
-                  </div>
-                )
-              })
+                  )
+                })()}
+              </>
             )}
           </div>
         )}

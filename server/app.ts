@@ -15,6 +15,7 @@ import {
   updateRolePoliciesSchema,
   verifyOtpSchema,
   visibilityUpdateSchema,
+  type AdminUserItem,
   type RpcName,
   type User,
   type WriteResult,
@@ -47,6 +48,7 @@ export interface AppRuntimeEnv {
 type McpAuthContext = {
   actor: User | null
   isAdmin: boolean
+  tokenAgentName: string | null
 }
 
 export interface CreateAppOptions {
@@ -144,10 +146,46 @@ async function tokensMatchConstantTime(provided: string, expected: string): Prom
 export function createApp(options: CreateAppOptions): Hono {
   const app = new Hono()
   const mcpAuthByRequest = new WeakMap<Request, McpAuthContext>()
+  const apiAuthByRequest = new WeakMap<Request, User | null>()
 
   const envOf = (c: Context): AppRuntimeEnv => options.getEnv?.(c) ?? {}
 
+  app.use('/api/*', async (c, next) => {
+    const auth = new AuthService(options.getDriver(c))
+    const authHeader = c.req.header('authorization')?.trim()
+
+    if (authHeader && /^bearer\s+/i.test(authHeader)) {
+      const token = authHeader.replace(/^bearer\s+/i, '').trim()
+      const res = await auth.authenticateApiToken(token)
+      if (res.status === 'locked') {
+        return c.json({ error: 'This account has been locked by an administrator.' }, 403)
+      }
+      if (res.status === 'invalid') {
+        return c.json({ error: 'Invalid, expired, or revoked API token.' }, 401)
+      }
+      apiAuthByRequest.set(c.req.raw, res.user)
+      await next()
+      return
+    }
+
+    const sessionToken = parseSessionCookie(c.req.header('cookie'))
+    if (sessionToken) {
+      const state = await auth.getSessionAuthState(sessionToken)
+      if (state.status === 'locked' && c.req.path !== '/api/auth/logout') {
+        return c.json({ error: 'This account has been locked by an administrator.' }, 403)
+      }
+      apiAuthByRequest.set(c.req.raw, state.status === 'ok' ? state.user : null)
+    } else {
+      apiAuthByRequest.set(c.req.raw, null)
+    }
+
+    await next()
+  })
+
   const resolveActor = async (c: Context, auth: AuthService): Promise<User | null> => {
+    if (apiAuthByRequest.has(c.req.raw)) {
+      return apiAuthByRequest.get(c.req.raw) ?? null
+    }
     const token = parseSessionCookie(c.req.header('cookie'))
     return auth.getSessionUser(token)
   }
@@ -391,7 +429,21 @@ export function createApp(options: CreateAppOptions): Hono {
   })
 
   const adminUserPatchSchema = z.object({
-    role: z.enum(['user', 'admin']),
+    role: z.enum(['user', 'admin']).optional(),
+    locked: z.boolean().optional(),
+    locked_reason: z.string().max(240).nullable().optional(),
+  })
+
+  const createApiTokenSchema = z.object({
+    agent_name: z.string().trim().min(1).max(60),
+    label: z.string().trim().max(100).optional(),
+    expires_in_days: z.number().int().min(1).max(30).optional(),
+  })
+
+  const adminTokenPatchSchema = z.object({
+    expires_in_days: z.number().int().min(1).max(3650).optional(),
+    expires_at: z.string().datetime().optional(),
+    revoke: z.boolean().optional(),
   })
 
   app.get('/api/admin/boards', async (c) => {
@@ -464,15 +516,209 @@ export function createApp(options: CreateAppOptions): Hono {
       return c.json({ error: 'Invalid request payload' }, 400)
     }
 
-    if (userIdParsed.data === actor.id && parsed.data.role !== 'admin') {
+    if (parsed.data.role !== undefined && userIdParsed.data === actor.id && parsed.data.role !== 'admin') {
       return c.json({ error: 'You cannot remove your own admin role' }, 400)
+    }
+    if (parsed.data.locked === true && userIdParsed.data === actor.id) {
+      return c.json({ error: 'You cannot lock your own account' }, 400)
     }
 
     const admin = new AdminService(driver)
-    const user = await admin.updateUserRole(userIdParsed.data, parsed.data.role)
-    if (!user) return c.json({ error: 'User not found' }, 404)
+    let user: AdminUserItem | null = null
+
+    if (parsed.data.role !== undefined) {
+      user = await admin.updateUserRole(userIdParsed.data, parsed.data.role)
+      if (!user) return c.json({ error: 'User not found' }, 404)
+    }
+
+    if (parsed.data.locked !== undefined) {
+      user = await admin.setUserLocked(
+        userIdParsed.data,
+        parsed.data.locked,
+        parsed.data.locked_reason
+      )
+      if (!user) return c.json({ error: 'User not found' }, 404)
+    }
+
+    if (!user) {
+      return c.json({ error: 'No updates provided' }, 400)
+    }
 
     return c.json({ user })
+  })
+
+  app.delete('/api/admin/users/:id', async (c) => {
+    const userIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('id'))
+    if (!userIdParsed.success) return c.json({ error: 'Invalid user id' }, 400)
+
+    const driver = options.getDriver(c)
+    const actor = await resolveActor(c, new AuthService(driver))
+    if (!actor) return c.json({ error: 'Authentication required' }, 401)
+    if (actor.role !== 'admin') return c.json({ error: 'Admin access required' }, 403)
+    if (userIdParsed.data === actor.id) {
+      return c.json({ error: 'You cannot delete your own account' }, 400)
+    }
+
+    const admin = new AdminService(driver)
+    const deleted = await admin.deleteUser(userIdParsed.data)
+    if (!deleted) return c.json({ error: 'User not found' }, 404)
+    return c.json({ ok: true })
+  })
+
+  app.get('/api/auth/tokens', async (c) => {
+    const driver = options.getDriver(c)
+    const auth = new AuthService(driver)
+    const actor = await resolveActor(c, auth)
+    if (!actor) return c.json({ error: 'Authentication required' }, 401)
+
+    const tokens = await auth.listUserApiTokens(actor.id)
+    return c.json({ tokens })
+  })
+
+  app.post('/api/auth/tokens', async (c) => {
+    const driver = options.getDriver(c)
+    const auth = new AuthService(driver)
+    const actor = await resolveActor(c, auth)
+    if (!actor) return c.json({ error: 'Authentication required' }, 401)
+
+    const json = await readJsonBody(c)
+    if (!json.ok) return c.json({ error: 'Invalid JSON body' }, 400)
+    const parsed = createApiTokenSchema.safeParse(json.body)
+    if (!parsed.success) {
+      return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
+    }
+
+    const { token, rawToken } = await auth.createUserApiToken(actor.id, parsed.data)
+    return c.json({ token, raw_token: rawToken }, 201)
+  })
+
+  app.post('/api/auth/tokens/:id/renew', async (c) => {
+    const tokenIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('id'))
+    if (!tokenIdParsed.success) return c.json({ error: 'Invalid token id' }, 400)
+
+    const driver = options.getDriver(c)
+    const auth = new AuthService(driver)
+    const actor = await resolveActor(c, auth)
+    if (!actor) return c.json({ error: 'Authentication required' }, 401)
+
+    const token = await auth.renewUserApiToken(actor.id, tokenIdParsed.data)
+    if (!token) return c.json({ error: 'Token not found or already revoked' }, 404)
+    return c.json({ token })
+  })
+
+  app.delete('/api/auth/tokens/:id', async (c) => {
+    const tokenIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('id'))
+    if (!tokenIdParsed.success) return c.json({ error: 'Invalid token id' }, 400)
+
+    const driver = options.getDriver(c)
+    const auth = new AuthService(driver)
+    const actor = await resolveActor(c, auth)
+    if (!actor) return c.json({ error: 'Authentication required' }, 401)
+
+    const revoked = await auth.revokeUserApiToken(actor.id, tokenIdParsed.data)
+    if (!revoked) return c.json({ error: 'Token not found or already revoked' }, 404)
+    return c.json({ ok: true })
+  })
+
+  app.get('/api/admin/tokens', async (c) => {
+    const driver = options.getDriver(c)
+    const actor = await resolveActor(c, new AuthService(driver))
+    if (!actor) return c.json({ error: 'Authentication required' }, 401)
+    if (actor.role !== 'admin') return c.json({ error: 'Admin access required' }, 403)
+
+    const admin = new AdminService(driver)
+    const tokens = await admin.listTokens()
+    return c.json({ tokens })
+  })
+
+  app.patch('/api/admin/tokens/:id', async (c) => {
+    const tokenIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('id'))
+    if (!tokenIdParsed.success) return c.json({ error: 'Invalid token id' }, 400)
+
+    const driver = options.getDriver(c)
+    const actor = await resolveActor(c, new AuthService(driver))
+    if (!actor) return c.json({ error: 'Authentication required' }, 401)
+    if (actor.role !== 'admin') return c.json({ error: 'Admin access required' }, 403)
+
+    const json = await readJsonBody(c)
+    if (!json.ok) return c.json({ error: 'Invalid JSON body' }, 400)
+    const parsed = adminTokenPatchSchema.safeParse(json.body)
+    if (!parsed.success) {
+      return c.json({ error: 'Invalid request payload' }, 400)
+    }
+
+    const admin = new AdminService(driver)
+    const token = await admin.updateToken(tokenIdParsed.data, parsed.data)
+    if (!token) return c.json({ error: 'Token not found' }, 404)
+    return c.json({ token })
+  })
+
+  app.get('/api/admin/users/:id/permissions', async (c) => {
+    const userIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('id'))
+    if (!userIdParsed.success) return c.json({ error: 'Invalid user id' }, 400)
+
+    const driver = options.getDriver(c)
+    const actor = await resolveActor(c, new AuthService(driver))
+    if (!actor) return c.json({ error: 'Authentication required' }, 401)
+    if (actor.role !== 'admin') return c.json({ error: 'Admin access required' }, 403)
+
+    const admin = new AdminService(driver)
+    const [users, boards, allTokens] = await Promise.all([
+      admin.listUsers(),
+      admin.getUserBoardPermissions(userIdParsed.data),
+      admin.listTokens(),
+    ])
+    const targetUser = users.find((u) => u.id === userIdParsed.data) ?? null
+    if (!targetUser || !boards) return c.json({ error: 'User not found' }, 404)
+
+    return c.json({
+      user: targetUser,
+      boards,
+      tokens: allTokens.filter((t) => t.user_id === userIdParsed.data),
+    })
+  })
+
+  const adminUserBoardRoleSchema = z.object({
+    role: z.enum(['owner', 'editor', 'viewer']).nullable(),
+  })
+
+  app.put('/api/admin/users/:id/boards/:boardId', async (c) => {
+    const userIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('id'))
+    const boardIdParsed = UUID_PARAM_SCHEMA.safeParse(c.req.param('boardId'))
+    if (!userIdParsed.success || !boardIdParsed.success) {
+      return c.json({ error: 'Invalid user or board id' }, 400)
+    }
+
+    const driver = options.getDriver(c)
+    const actor = await resolveActor(c, new AuthService(driver))
+    if (!actor) return c.json({ error: 'Authentication required' }, 401)
+    if (actor.role !== 'admin') return c.json({ error: 'Admin access required' }, 403)
+
+    const json = await readJsonBody(c)
+    if (!json.ok) return c.json({ error: 'Invalid JSON body' }, 400)
+    const parsed = adminUserBoardRoleSchema.safeParse(json.body)
+    if (!parsed.success) {
+      return c.json({ error: 'Invalid request payload' }, 400)
+    }
+
+    const admin = new AdminService(driver)
+    const permission = await admin.setUserBoardRole(
+      userIdParsed.data,
+      boardIdParsed.data,
+      parsed.data.role
+    )
+    if (!permission) return c.json({ error: 'User or board not found' }, 404)
+
+    await options.onBoardMutated?.(
+      {
+        boardId: boardIdParsed.data,
+        actorId: actor.id,
+        reason: 'admin_user_board_role_updated',
+      },
+      c
+    )
+
+    return c.json({ permission })
   })
 
   // -------------------------------------------------------------------------
@@ -1302,22 +1548,50 @@ export function createApp(options: CreateAppOptions): Hono {
   // -------------------------------------------------------------------------
 
   app.use('/mcp', async (c, next) => {
+    const driver = options.getDriver(c)
+    const auth = new AuthService(driver)
     const authHeader = c.req.header('authorization')?.trim()
+
     if (authHeader && /^bearer\s+/i.test(authHeader)) {
       const providedToken = authHeader.replace(/^bearer\s+/i, '').trim()
-      const expectedToken = envOf(c).MCP_ADMIN_TOKEN?.trim() ?? ''
-      const valid = await tokensMatchConstantTime(providedToken, expectedToken)
-      if (!valid) {
-        return c.json({ error: 'Invalid MCP admin token' }, 401)
+      const expectedAdminToken = envOf(c).MCP_ADMIN_TOKEN?.trim() ?? ''
+      if (expectedAdminToken && (await tokensMatchConstantTime(providedToken, expectedAdminToken))) {
+        mcpAuthByRequest.set(c.req.raw, { actor: null, isAdmin: true, tokenAgentName: null })
+        await next()
+        return
       }
-      mcpAuthByRequest.set(c.req.raw, { actor: null, isAdmin: true })
+
+      const tokenAuth = await auth.authenticateApiToken(providedToken)
+      if (tokenAuth.status === 'locked') {
+        return c.json({ error: 'This account has been locked by an administrator.' }, 403)
+      }
+      if (tokenAuth.status === 'invalid') {
+        return c.json({ error: 'Invalid, expired, or revoked API token.' }, 401)
+      }
+
+      mcpAuthByRequest.set(c.req.raw, {
+        actor: tokenAuth.user,
+        isAdmin: tokenAuth.user.role === 'admin',
+        tokenAgentName: tokenAuth.agentName,
+      })
       await next()
       return
     }
 
-    const driver = options.getDriver(c)
-    const actor = await resolveActor(c, new AuthService(driver))
-    mcpAuthByRequest.set(c.req.raw, { actor, isAdmin: actor?.role === 'admin' })
+    const sessionToken = parseSessionCookie(c.req.header('cookie'))
+    if (sessionToken) {
+      const state = await auth.getSessionAuthState(sessionToken)
+      if (state.status === 'locked') {
+        return c.json({ error: 'This account has been locked by an administrator.' }, 403)
+      }
+      mcpAuthByRequest.set(c.req.raw, {
+        actor: state.status === 'ok' ? state.user : null,
+        isAdmin: state.status === 'ok' && state.user.role === 'admin',
+        tokenAgentName: null,
+      })
+    } else {
+      mcpAuthByRequest.set(c.req.raw, { actor: null, isAdmin: false, tokenAgentName: null })
+    }
     await next()
   })
 
@@ -1332,8 +1606,8 @@ export function createApp(options: CreateAppOptions): Hono {
     const headerAgentName = c.req.header('x-agent-name')?.trim() || null
     const headerOwnerName = c.req.header('x-agent-owner')?.trim() || null
     const agentContext = {
-      agentName: headerAgentName || 'MCP',
-      ownerName: headerOwnerName,
+      agentName: mcpAuth?.tokenAgentName || headerAgentName || 'MCP',
+      ownerName: actor?.name || headerOwnerName,
     }
     const rawLimit = Number(env.D1_LIMIT_BYTES)
     const d1LimitBytes = Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : undefined

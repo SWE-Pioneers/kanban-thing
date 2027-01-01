@@ -582,6 +582,427 @@ export function createMcpServer(
   )
 
   server.registerTool(
+    'get_card',
+    {
+      title: 'Get a card',
+      description: 'Read full details of a single card on a board, including description, tags, links, and creator.',
+      inputSchema: {
+        ...boardArgs,
+        card_id: cardIdInput.describe('Card id from list_cards.'),
+      },
+      annotations: {
+        title: 'Get a card',
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    safeTool(async ({ card_id, ...args }) => {
+      const board = await loadBoard(args)
+      const card = cardOrThrow(board.cards, card_id)
+      const col = board.columns.find((c) => c.id === card.column_id)
+      return result({
+        card: {
+          ...publicCard(card),
+          column_name: col?.name ?? null,
+          created_by_name: card.created_by_name ?? null,
+          links: card.links ?? [],
+          tag_ids: card.tag_ids ?? [],
+        },
+      })
+    })
+  )
+
+  server.registerTool(
+    'bulk_create_cards',
+    {
+      title: 'Bulk create cards',
+      description: 'Create up to 50 cards on a board in a single operation.',
+      inputSchema: {
+        ...boardArgs,
+        cards: z
+          .array(
+            z.object({
+              title: cardTitleInput,
+              column: columnRefInput.optional().describe('Column name or id. Defaults to Backlog.'),
+              description: cardDescriptionInput.optional(),
+              due_date: dueDateInput.optional(),
+              color: colorInput.optional(),
+              tag_ids: z.array(z.string().regex(UUID_REGEX)).max(20).optional(),
+            })
+          )
+          .min(1)
+          .max(50),
+        agent_name: agentNameInput.optional(),
+      },
+      annotations: {
+        title: 'Bulk create cards',
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    safeTool(async ({ cards: items, agent_name, ...args }) => {
+      const board = await loadBoard(args)
+      const workingCards = [...board.cards]
+      const createdCards: Array<{
+        id: string
+        column_id: string
+        title: string
+        description: string | null
+        color: string | null
+        due_date: string | null
+        position: number
+        tag_ids?: string[]
+      }> = []
+
+      for (const item of items) {
+        const target = columnOrThrow(board.columns, item.column ?? 'Backlog')
+        const pos = nextPosition(workingCards, target.id)
+        const card = {
+          id: crypto.randomUUID(),
+          column_id: target.id,
+          title: item.title,
+          description: item.description ?? null,
+          color: item.color ?? null,
+          due_date: item.due_date ? dayToDueDate(item.due_date) : null,
+          position: pos,
+          ...(item.tag_ids ? { tag_ids: item.tag_ids } : {}),
+        }
+        workingCards.push({ ...card, created_at: new Date().toISOString() })
+        createdCards.push(card)
+      }
+
+      writtenOrThrow(
+        await kanban.boardSaveCards(
+          {
+            board_id_param: board.boardId,
+            password_attempt: args.password ?? '',
+            cards_param: createdCards,
+            delete_ids: [],
+          },
+          actor,
+          resolveToolAgentContext(agent_name),
+          { adminBypass: isAdmin }
+        )
+      )
+
+      return result({ created_count: createdCards.length, cards: createdCards })
+    })
+  )
+
+  server.registerTool(
+    'bulk_update_or_move_cards',
+    {
+      title: 'Bulk update or move cards',
+      description: 'Update fields or move up to 50 existing cards on a board in one call.',
+      inputSchema: {
+        ...boardArgs,
+        updates: z
+          .array(
+            z.object({
+              card_id: cardIdInput,
+              column: columnRefInput.optional().describe('Destination column name or id.'),
+              title: cardTitleInput.optional(),
+              description: cardDescriptionInput.nullable().optional(),
+              due_date: dueDateInput.nullable().optional(),
+              color: colorInput.nullable().optional(),
+              tag_ids: z.array(z.string().regex(UUID_REGEX)).max(20).optional(),
+            })
+          )
+          .min(1)
+          .max(50),
+        agent_name: agentNameInput.optional(),
+      },
+      annotations: {
+        title: 'Bulk update or move cards',
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    safeTool(async ({ updates, agent_name, ...args }) => {
+      const board = await loadBoard(args)
+      const workingCards = [...board.cards]
+      const patchedCards = updates.map((u) => {
+        const card = cardOrThrow(workingCards, u.card_id)
+        const targetColumn = u.column ? columnOrThrow(board.columns, u.column) : null
+        const nextColumnId = targetColumn ? targetColumn.id : card.column_id
+        const nextPos =
+          targetColumn && targetColumn.id !== card.column_id
+            ? nextPosition(workingCards, targetColumn.id)
+            : card.position
+
+        const updated = {
+          ...publicCard(card),
+          column_id: nextColumnId,
+          position: nextPos,
+          title: u.title ?? card.title,
+          description: u.description === undefined ? card.description : u.description,
+          color: u.color === undefined ? card.color : u.color,
+          due_date: u.due_date === undefined ? card.due_date : u.due_date && dayToDueDate(u.due_date),
+          ...(u.tag_ids !== undefined ? { tag_ids: u.tag_ids } : {}),
+        }
+        const idx = workingCards.findIndex((c) => c.id === card.id)
+        if (idx !== -1) {
+          workingCards[idx] = { ...workingCards[idx], ...updated }
+        }
+        return updated
+      })
+
+      writtenOrThrow(
+        await kanban.boardSaveCards(
+          {
+            board_id_param: board.boardId,
+            password_attempt: args.password ?? '',
+            cards_param: patchedCards,
+            delete_ids: [],
+          },
+          actor,
+          resolveToolAgentContext(agent_name),
+          { adminBypass: isAdmin }
+        )
+      )
+
+      return result({ updated_count: patchedCards.length, cards: patchedCards })
+    })
+  )
+
+  server.registerTool(
+    'get_board_summary',
+    {
+      title: 'Get board summary',
+      description: 'Get a quick summary of card counts per column and overdue/upcoming tasks.',
+      inputSchema: boardArgs,
+      annotations: {
+        title: 'Get board summary',
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    safeTool(async ({ board_id, password }) => {
+      const boardId = parseBoardId(board_id)
+      if (!boardId) throw new McpUserError('board_id must be a board UUID or a KanbanThing board URL.')
+      const summary = await kanban.boardSummary(
+        { board_id_param: boardId, password_attempt: password ?? '' },
+        actor
+      )
+      if (summary.status !== 'ok') throw accessError(summary.status)
+      return result({ summary })
+    })
+  )
+
+  server.registerTool(
+    'list_board_tags',
+    {
+      title: 'List board tags',
+      description: 'List all tags defined on a board.',
+      inputSchema: boardArgs,
+      annotations: {
+        title: 'List board tags',
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    safeTool(async ({ board_id, password }) => {
+      const boardId = parseBoardId(board_id)
+      if (!boardId) throw new McpUserError('board_id must be a board UUID or a KanbanThing board URL.')
+      const res = await kanban.listBoardTags(boardId, actor, password ?? '')
+      if (res.status !== 'ok') throw accessError(res.status)
+      return result({ tags: res.tags })
+    })
+  )
+
+  server.registerTool(
+    'create_board_tag',
+    {
+      title: 'Create board tag',
+      description: 'Create a new tag on a board (or return existing tag with same name).',
+      inputSchema: {
+        ...boardArgs,
+        name: z.string().trim().min(1).max(40),
+        color: colorInput.optional(),
+      },
+      annotations: {
+        title: 'Create board tag',
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    safeTool(async ({ board_id, password, name, color }) => {
+      const boardId = parseBoardId(board_id)
+      if (!boardId) throw new McpUserError('board_id must be a board UUID or a KanbanThing board URL.')
+      const res = await kanban.createBoardTag(boardId, actor, password ?? '', { name, color: color ?? null })
+      if (res.status !== 'ok') throw accessError(res.status)
+      return result({ tag: res.tag, created: res.created })
+    })
+  )
+
+  server.registerTool(
+    'delete_board_tag',
+    {
+      title: 'Delete board tag',
+      description: 'Delete a tag from a board.',
+      inputSchema: {
+        ...boardArgs,
+        tag_id: z.string().regex(UUID_REGEX, 'tag_id must be a UUID'),
+      },
+      annotations: {
+        title: 'Delete board tag',
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    safeTool(async ({ board_id, password, tag_id }) => {
+      const boardId = parseBoardId(board_id)
+      if (!boardId) throw new McpUserError('board_id must be a board UUID or a KanbanThing board URL.')
+      writtenOrThrow(await kanban.deleteBoardTag(boardId, tag_id, actor, password ?? ''))
+      return result({ deleted: tag_id })
+    })
+  )
+
+  server.registerTool(
+    'list_board_notes',
+    {
+      title: 'List board notes',
+      description: 'List handoff/feedback notes on a board.',
+      inputSchema: boardArgs,
+      annotations: {
+        title: 'List board notes',
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    safeTool(async ({ board_id, password }) => {
+      const boardId = parseBoardId(board_id)
+      if (!boardId) throw new McpUserError('board_id must be a board UUID or a KanbanThing board URL.')
+      const res = await kanban.listBoardNotes(boardId, actor, password ?? '')
+      if (res.status !== 'ok') throw accessError(res.status)
+      return result({ notes: res.notes })
+    })
+  )
+
+  server.registerTool(
+    'create_board_note',
+    {
+      title: 'Create board note',
+      description: 'Add a handoff or feedback note to a board (optionally linked to a card).',
+      inputSchema: {
+        ...boardArgs,
+        title: z.string().trim().min(1).max(160),
+        body: z.string().trim().min(1).max(8000),
+        card_id: cardIdInput.nullable().optional(),
+      },
+      annotations: {
+        title: 'Create board note',
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    safeTool(async ({ board_id, password, title, body, card_id }) => {
+      const boardId = parseBoardId(board_id)
+      if (!boardId) throw new McpUserError('board_id must be a board UUID or a KanbanThing board URL.')
+      const authorName = actor?.name
+        ? `${agentContext?.agentName ?? 'MCP'} (${actor.name})`
+        : agentContext?.agentName ?? 'MCP'
+      const res = await kanban.createBoardNote(boardId, actor, password ?? '', {
+        title,
+        body,
+        card_id: card_id ?? null,
+        author_name: authorName,
+      })
+      if (res.status === 'invalid_card') {
+        throw new McpUserError('Card not found on this board.')
+      }
+      if (res.status !== 'ok') throw accessError(res.status)
+      return result({ note: res.note })
+    })
+  )
+
+  server.registerTool(
+    'update_board_note',
+    {
+      title: 'Update board note',
+      description: 'Update a board note title, body, or linked card.',
+      inputSchema: {
+        ...boardArgs,
+        note_id: z.string().regex(UUID_REGEX, 'note_id must be a UUID'),
+        title: z.string().trim().min(1).max(160).optional(),
+        body: z.string().trim().min(1).max(8000).optional(),
+        card_id: cardIdInput.nullable().optional(),
+      },
+      annotations: {
+        title: 'Update board note',
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    safeTool(async ({ board_id, password, note_id, title, body, card_id }) => {
+      const boardId = parseBoardId(board_id)
+      if (!boardId) throw new McpUserError('board_id must be a board UUID or a KanbanThing board URL.')
+      const res = await kanban.updateBoardNote(boardId, note_id, actor, password ?? '', {
+        title,
+        body,
+        card_id,
+      })
+      if (res.status === 'invalid_card') {
+        throw new McpUserError('Card not found on this board.')
+      }
+      if (res.status === 'note_not_found') {
+        throw new McpUserError('Note not found.')
+      }
+      if (res.status !== 'ok') throw accessError(res.status)
+      return result({ note: res.note })
+    })
+  )
+
+  if (actor) {
+    server.registerTool(
+      'list_my_boards',
+      {
+        title: 'List my boards',
+        description: 'List boards accessible to the authenticated team member.',
+        inputSchema: {},
+        annotations: {
+          title: 'List my boards',
+          readOnlyHint: true,
+          destructiveHint: false,
+          idempotentHint: true,
+          openWorldHint: false,
+        },
+      },
+      safeTool(async () => {
+        const boards = await kanban.listMyBoards(actor)
+        const normalizedBase = baseUrl.replace(/\/+$/, '')
+        return result({
+          total: boards.length,
+          boards: boards.map((b) => ({
+            ...b,
+            url: `${normalizedBase}/board?id=${b.id}`,
+          })),
+        })
+      })
+    )
+  }
+
+  server.registerTool(
     'get_board_history',
     {
       title: 'Get board history',
@@ -805,6 +1226,175 @@ export function createMcpServer(
         })
       )
     }
+
+    server.registerTool(
+      'admin_list_tokens',
+      {
+        title: 'Admin: List all API tokens',
+        description: 'List all per-user MCP API tokens with expiration, agent name, and lock status.',
+        inputSchema: {},
+        annotations: {
+          title: 'Admin: List all API tokens',
+          readOnlyHint: true,
+          destructiveHint: false,
+          idempotentHint: true,
+          openWorldHint: false,
+        },
+      },
+      safeTool(async () => {
+        requireAdmin()
+        const tokens = await adminService.listTokens()
+        return result({ total: tokens.length, tokens })
+      })
+    )
+
+    server.registerTool(
+      'admin_update_token',
+      {
+        title: 'Admin: Extend or revoke an API token',
+        description: 'Extend an API token expiration beyond 30 days (up to 3650 days) or revoke/unrevoke it.',
+        inputSchema: {
+          token_id: z.string().regex(UUID_REGEX, 'token_id must be a UUID'),
+          expires_in_days: z.number().int().min(1).max(3650).optional(),
+          expires_at: z.string().datetime().optional(),
+          revoke: z.boolean().optional(),
+        },
+        annotations: {
+          title: 'Admin: Extend or revoke an API token',
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: true,
+          openWorldHint: false,
+        },
+      },
+      safeTool(async ({ token_id, expires_in_days, expires_at, revoke }) => {
+        requireAdmin()
+        const token = await adminService.updateToken(token_id, {
+          expires_in_days,
+          expires_at,
+          revoke,
+        })
+        if (!token) throw new McpUserError('Token not found.')
+        return result({ token })
+      })
+    )
+
+    server.registerTool(
+      'admin_lock_user',
+      {
+        title: 'Admin: Lock or unlock a user',
+        description: 'Lock a user account (immediately invalidating sessions and API tokens) or unlock it.',
+        inputSchema: {
+          user_id: z.string().regex(UUID_REGEX, 'user_id must be a UUID'),
+          locked: z.boolean(),
+          reason: z.string().max(240).optional(),
+        },
+        annotations: {
+          title: 'Admin: Lock or unlock a user',
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: true,
+          openWorldHint: false,
+        },
+      },
+      safeTool(async ({ user_id, locked, reason }) => {
+        requireAdmin()
+        if (actor && user_id === actor.id && locked) {
+          throw new McpUserError('You cannot lock your own account.')
+        }
+        const user = await adminService.setUserLocked(user_id, locked, reason)
+        if (!user) throw new McpUserError('User not found.')
+        return result({ user })
+      })
+    )
+
+    server.registerTool(
+      'admin_delete_user',
+      {
+        title: 'Admin: Delete a user',
+        description: 'Permanently delete a user account and cascade-delete all their sessions and API tokens.',
+        inputSchema: {
+          user_id: z.string().regex(UUID_REGEX, 'user_id must be a UUID'),
+        },
+        annotations: {
+          title: 'Admin: Delete a user',
+          readOnlyHint: false,
+          destructiveHint: true,
+          idempotentHint: true,
+          openWorldHint: false,
+        },
+      },
+      safeTool(async ({ user_id }) => {
+        requireAdmin()
+        if (actor && user_id === actor.id) {
+          throw new McpUserError('You cannot delete your own account.')
+        }
+        const deleted = await adminService.deleteUser(user_id)
+        if (!deleted) throw new McpUserError('User not found.')
+        return result({ deleted: user_id })
+      })
+    )
+
+    server.registerTool(
+      'admin_get_user_permissions',
+      {
+        title: 'Admin: Get user board permissions & tokens',
+        description: 'Inspect which boards a specific user has permissions on and their MCP API tokens.',
+        inputSchema: {
+          user_id: z.string().regex(UUID_REGEX, 'user_id must be a UUID'),
+        },
+        annotations: {
+          title: 'Admin: Get user board permissions & tokens',
+          readOnlyHint: true,
+          destructiveHint: false,
+          idempotentHint: true,
+          openWorldHint: false,
+        },
+      },
+      safeTool(async ({ user_id }) => {
+        requireAdmin()
+        const [users, boards, allTokens] = await Promise.all([
+          adminService.listUsers(),
+          adminService.getUserBoardPermissions(user_id),
+          adminService.listTokens(),
+        ])
+        const targetUser = users.find((u) => u.id === user_id) ?? null
+        if (!targetUser || !boards) throw new McpUserError('User not found.')
+        return result({
+          user: targetUser,
+          boards,
+          tokens: allTokens.filter((t) => t.user_id === user_id),
+        })
+      })
+    )
+
+    server.registerTool(
+      'admin_set_user_board_role',
+      {
+        title: 'Admin: Set user role on a board',
+        description: 'Grant, update, or revoke a specific user role (owner, editor, viewer, or null) on a board.',
+        inputSchema: {
+          user_id: z.string().regex(UUID_REGEX, 'user_id must be a UUID'),
+          board_id: boardIdInput,
+          role: z.enum(['owner', 'editor', 'viewer']).nullable(),
+        },
+        annotations: {
+          title: 'Admin: Set user role on a board',
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: true,
+          openWorldHint: false,
+        },
+      },
+      safeTool(async ({ user_id, board_id, role }) => {
+        requireAdmin()
+        const boardId = parseBoardId(board_id)
+        if (!boardId) throw new McpUserError('board_id must be a board UUID or a KanbanThing board URL.')
+        const permission = await adminService.setUserBoardRole(user_id, boardId, role)
+        if (!permission) throw new McpUserError('User or board not found.')
+        return result({ permission })
+      })
+    )
   }
 
   return server

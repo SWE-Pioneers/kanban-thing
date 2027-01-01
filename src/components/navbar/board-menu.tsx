@@ -5,9 +5,9 @@ import {
   Download,
   History,
   Lock,
-  MoreHorizontal,
   Palette,
   Pencil,
+  Settings,
   Trash2,
   Users,
 } from 'lucide-react'
@@ -61,7 +61,7 @@ export function BoardMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <IconButton label={messages.navbar.boardOptions} size="sm" icon={<MoreHorizontal />} />
+        <IconButton label={messages.navbar.boardOptions} size="sm" icon={<Settings />} />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" collisionPadding={8} className="max-w-[calc(100vw-1rem)]">
         <DropdownMenuItem onSelect={onAppearance}>

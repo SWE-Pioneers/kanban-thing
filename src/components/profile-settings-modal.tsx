@@ -1,8 +1,15 @@
 import { useEffect, useState } from 'react'
+import type { UserApiToken } from '@shared/contracts'
 import { Button, Input, Modal, ModalFooter } from '@/components/ui'
 import { useAuth } from '@/contexts/auth-context'
 import { useI18n } from '@/contexts/locale-context'
-import { updateProfile } from '@/lib/api-client'
+import {
+  createUserApiToken,
+  listUserApiTokens,
+  renewUserApiToken,
+  revokeUserApiToken,
+  updateProfile,
+} from '@/lib/api-client'
 
 interface ProfileSettingsFormProps {
   onSaved?: () => void
@@ -219,6 +226,178 @@ interface ProfileSettingsModalProps {
   onClose: () => void
 }
 
+function McpApiTokensSection({ employeeName }: { employeeName: string }) {
+  const [tokens, setTokens] = useState<UserApiToken[]>([])
+  const [agentName, setAgentName] = useState('Antigravity')
+  const [label, setLabel] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [creating, setCreating] = useState(false)
+  const [rawToken, setRawToken] = useState<string | null>(null)
+  const [error, setError] = useState('')
+
+  const loadTokens = async () => {
+    setLoading(true)
+    try {
+      const res = await listUserApiTokens()
+      setTokens(res.tokens)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load API tokens.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    void loadTokens()
+  }, [])
+
+  const handleCreate = async () => {
+    if (!agentName.trim()) {
+      setError('Agent name is required.')
+      return
+    }
+    setError('')
+    setCreating(true)
+    try {
+      const res = await createUserApiToken({
+        agent_name: agentName.trim(),
+        label: label.trim() || `${agentName.trim()} (${employeeName})`,
+      })
+      setRawToken(res.raw_token)
+      setLabel('')
+      await loadTokens()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create API token.')
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  const handleRenew = async (id: string) => {
+    setError('')
+    try {
+      await renewUserApiToken(id)
+      await loadTokens()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to renew token.')
+    }
+  }
+
+  const handleRevoke = async (id: string) => {
+    setError('')
+    try {
+      await revokeUserApiToken(id)
+      await loadTokens()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to revoke token.')
+    }
+  }
+
+  return (
+    <div className="mt-4 space-y-3 rounded-control border border-subtle bg-surface p-3">
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <p className="text-xs font-medium text-fg">MCP API Tokens (30-Day Renewal)</p>
+          <p className="text-[11px] text-muted">
+            Attributed to employee <span className="font-medium text-fg">{employeeName}</span> and your selected agent.
+          </p>
+        </div>
+      </div>
+
+      {error && (
+        <p role="alert" className="rounded-control border border-danger bg-danger-soft px-2.5 py-1.5 text-xs text-danger">
+          {error}
+        </p>
+      )}
+
+      {rawToken && (
+        <div className="space-y-1.5 rounded-control border border-accent bg-accent-soft p-2.5 text-xs">
+          <p className="font-medium text-fg">Copy your new MCP token now (shown once):</p>
+          <code className="block break-all rounded bg-bg px-2 py-1 font-mono text-[11px] text-fg">
+            {rawToken}
+          </code>
+          <p className="text-[11px] text-muted">
+            Use header: <code className="font-mono">Authorization: Bearer {rawToken}</code>
+          </p>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <div>
+          <label htmlFor="mcp-agent-name" className="mb-1 block text-[11px] font-medium text-muted">
+            Agent Name
+          </label>
+          <Input
+            id="mcp-agent-name"
+            value={agentName}
+            onChange={(e) => setAgentName(e.target.value)}
+            placeholder="Antigravity, Claude Code, Cursor"
+          />
+        </div>
+        <div>
+          <label htmlFor="mcp-token-label" className="mb-1 block text-[11px] font-medium text-muted">
+            Label (optional)
+          </label>
+          <Input
+            id="mcp-token-label"
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+            placeholder={`${agentName || 'Agent'} (${employeeName})`}
+          />
+        </div>
+      </div>
+
+      <div className="flex justify-end">
+        <Button type="button" variant="secondary" size="sm" onClick={handleCreate} disabled={creating}>
+          {creating ? 'Generating...' : 'Generate 30-Day Token'}
+        </Button>
+      </div>
+
+      <div className="space-y-1.5">
+        {loading ? (
+          <p className="text-xs text-muted">Loading tokens...</p>
+        ) : tokens.length === 0 ? (
+          <p className="text-xs text-muted">No API tokens generated yet.</p>
+        ) : (
+          tokens.map((tok) => {
+            const isRevoked = Boolean(tok.revoked_at)
+            const isExpired = Date.parse(tok.expires_at) <= Date.now()
+            return (
+              <div
+                key={tok.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-subtle bg-bg px-2.5 py-2 text-xs"
+              >
+                <div className="min-w-0">
+                  <p className="truncate font-medium text-fg">
+                    {tok.agent_name} · <span className="font-mono text-[11px] text-muted">{tok.token_prefix}…</span>
+                  </p>
+                  <p className="text-[11px] text-muted">
+                    {isRevoked
+                      ? 'Revoked'
+                      : isExpired
+                        ? `Expired ${tok.expires_at.slice(0, 10)}`
+                        : `Expires ${tok.expires_at.slice(0, 10)}`}
+                  </p>
+                </div>
+                {!isRevoked && (
+                  <div className="flex items-center gap-1.5">
+                    <Button type="button" variant="ghost" size="sm" onClick={() => void handleRenew(tok.id)}>
+                      Renew 30d
+                    </Button>
+                    <Button type="button" variant="ghost" size="sm" onClick={() => void handleRevoke(tok.id)}>
+                      Revoke
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )
+          })
+        )}
+      </div>
+    </div>
+  )
+}
+
 export function ProfileSettingsModal({ open, onClose }: ProfileSettingsModalProps) {
   const { user } = useAuth()
   const { messages } = useI18n()
@@ -229,6 +408,7 @@ export function ProfileSettingsModal({ open, onClose }: ProfileSettingsModalProp
   return (
     <Modal open={open} onClose={onClose} size="md" title={t.title} description={t.description}>
       <ProfileSettingsForm showCancel onCancel={onClose} />
+      <McpApiTokensSection employeeName={user.name} />
       <ModalFooter>
         <Button type="button" variant="secondary" onClick={onClose}>
           {messages.common.close}

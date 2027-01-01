@@ -54,6 +54,7 @@ export interface User {
   phone: string | null
   phone_verified: boolean
   role: UserRole
+  locked_at?: string | null
   created_at: string
 }
 
@@ -231,7 +232,36 @@ export interface AdminUserItem {
   phone: string | null
   phone_verified: boolean
   role: UserRole
+  locked_at: string | null
+  locked_reason: string | null
   created_at: string
+}
+
+export interface UserApiToken {
+  id: string
+  user_id: string
+  agent_name: string
+  label: string
+  token_prefix: string
+  expires_at: string
+  last_used_at: string | null
+  revoked_at: string | null
+  created_at: string
+}
+
+export interface AdminUserApiToken extends UserApiToken {
+  user_name: string
+  user_email: string
+  user_locked_at: string | null
+}
+
+export interface AdminUserBoardPermission {
+  board_id: string
+  board_name: string
+  visibility: BoardVisibility
+  is_owner: boolean
+  member_role: BoardRole | null
+  effective_access: 'owner' | 'editor' | 'viewer' | 'link_only' | 'none'
 }
 
 export interface AdminUsageSnapshot {

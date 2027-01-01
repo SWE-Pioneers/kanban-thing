@@ -2,6 +2,8 @@ import type {
   AdminBoardItem,
   AdminOtpItem,
   AdminUsageSnapshot,
+  AdminUserApiToken,
+  AdminUserBoardPermission,
   AdminUserItem,
   BoardEvent,
   BoardInfoResult,
@@ -17,6 +19,7 @@ import type {
   MyBoardSummary,
   RoleActionPolicy,
   User,
+  UserApiToken,
 } from '@shared/contracts'
 
 export interface RpcResponse<T = unknown> {
@@ -213,6 +216,35 @@ export async function updateProfile(input: {
   })
 }
 
+export async function listUserApiTokens(): Promise<{ tokens: UserApiToken[] }> {
+  const data = await requestJson<{ tokens?: UserApiToken[] }>('/api/auth/tokens')
+  return { tokens: data?.tokens ?? [] }
+}
+
+export async function createUserApiToken(input: {
+  agent_name: string
+  label?: string
+  expires_in_days?: number
+}): Promise<{ token: UserApiToken; raw_token: string }> {
+  return requestJson<{ token: UserApiToken; raw_token: string }>('/api/auth/tokens', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+export async function renewUserApiToken(tokenId: string): Promise<{ token: UserApiToken }> {
+  return requestJson<{ token: UserApiToken }>(
+    `/api/auth/tokens/${encodeURIComponent(tokenId)}/renew`,
+    { method: 'POST' }
+  )
+}
+
+export async function revokeUserApiToken(tokenId: string): Promise<void> {
+  await requestJson<unknown>(`/api/auth/tokens/${encodeURIComponent(tokenId)}`, {
+    method: 'DELETE',
+  })
+}
+
 export async function fetchAdminOtps(): Promise<{ otps: AdminOtpItem[] }> {
   const data = await requestJson<{ otps?: AdminOtpItem[] }>('/api/admin/otps')
   return { otps: data?.otps ?? [] }
@@ -254,6 +286,64 @@ export async function updateAdminUserRole(
     {
       method: 'PATCH',
       body: JSON.stringify({ role }),
+    }
+  )
+}
+
+export async function updateAdminUser(
+  userId: string,
+  patch: { role?: 'user' | 'admin'; locked?: boolean; locked_reason?: string | null }
+): Promise<{ user: AdminUserItem }> {
+  return requestJson<{ user: AdminUserItem }>(
+    `/api/admin/users/${encodeURIComponent(userId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }
+  )
+}
+
+export async function deleteAdminUser(userId: string): Promise<void> {
+  await requestJson<unknown>(`/api/admin/users/${encodeURIComponent(userId)}`, {
+    method: 'DELETE',
+  })
+}
+
+export async function fetchAdminUserPermissions(userId: string): Promise<{
+  user: AdminUserItem
+  boards: AdminUserBoardPermission[]
+  tokens: AdminUserApiToken[]
+}> {
+  return requestJson<{
+    user: AdminUserItem
+    boards: AdminUserBoardPermission[]
+    tokens: AdminUserApiToken[]
+  }>(`/api/admin/users/${encodeURIComponent(userId)}/permissions`)
+}
+
+export async function setAdminUserBoardRole(
+  userId: string,
+  boardId: string,
+  role: BoardRole | null
+): Promise<{ permission: AdminUserBoardPermission }> {
+  return requestJson<{ permission: AdminUserBoardPermission }>(
+    `/api/admin/users/${encodeURIComponent(userId)}/boards/${encodeURIComponent(boardId)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ role }),
+    }
+  )
+}
+
+export async function updateAdminToken(
+  tokenId: string,
+  patch: { expires_in_days?: number; expires_at?: string; revoke?: boolean }
+): Promise<{ token: AdminUserApiToken }> {
+  return requestJson<{ token: AdminUserApiToken }>(
+    `/api/admin/tokens/${encodeURIComponent(tokenId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
     }
   )
 }
