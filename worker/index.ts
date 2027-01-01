@@ -31,6 +31,9 @@ const workerApp = createApp({
       USAGE_ALERT_WEBHOOK_URL: env.USAGE_ALERT_WEBHOOK_URL,
       D1_LIMIT_BYTES: env.D1_LIMIT_BYTES,
       MCP_ADMIN_TOKEN: env.MCP_ADMIN_TOKEN,
+      VAPID_PUBLIC_KEY: env.VAPID_PUBLIC_KEY,
+      VAPID_PRIVATE_KEY: env.VAPID_PRIVATE_KEY,
+      VAPID_SUBJECT: env.VAPID_SUBJECT,
     }
   },
   onBoardMutated: async (ev, c) => {

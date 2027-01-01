@@ -137,6 +137,8 @@ export const en = {
     savedMessage: 'Profile updated.',
     errPasswordMismatch: 'New passwords do not match.',
     errCurrentPasswordRequired: 'Enter your current password to set a new password.',
+    pushEnable: 'Enable push notifications',
+    pushDisable: 'Disable push notifications',
   },
   navbar: {
     library: 'Library',

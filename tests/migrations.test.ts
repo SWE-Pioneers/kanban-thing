@@ -44,6 +44,7 @@ const EXPECTED_ALL_TABLES = [
   'columns',
   'global_stats',
   'otp_requests',
+  'push_subscriptions',
   'sessions',
   'tags',
   'user_api_tokens',
@@ -195,6 +196,7 @@ describe('Database migrations & dual-dialect SQL parity', () => {
       '0006_board_hub_and_covers.sql',
       '0007_api_tokens_and_user_lock.sql',
       '0008_user_board_policies.sql',
+      '0009_push_subscriptions.sql',
     ])
     expect(second).toEqual([])
 

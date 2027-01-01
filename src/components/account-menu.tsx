@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { LibraryBig, LogIn, LogOut, Settings, ShieldCheck, UserCog } from 'lucide-react'
+import { Bell, BellOff, LibraryBig, LogIn, LogOut, Settings, ShieldCheck, UserCog } from 'lucide-react'
 import {
   Button,
   DropdownMenu,
@@ -13,6 +13,12 @@ import { useAuth } from '@/contexts/auth-context'
 import { useI18n } from '@/contexts/locale-context'
 import { fetchAdminOtps } from '@/lib/api-client'
 import { clearClientCache, dedupeFetch, getCached } from '@/lib/client-cache'
+import {
+  disablePushNotifications,
+  enablePushNotifications,
+  isPushSubscribed,
+  isPushSupported,
+} from '@/lib/push-notifications'
 import type { AdminOtpItem } from '@/types'
 
 const ADMIN_OTPS_CACHE_KEY = 'admin-otps'
@@ -54,6 +60,9 @@ export function AccountMenu() {
   } = useAuth()
   const { messages } = useI18n()
   const isAdmin = user?.role === 'admin'
+  const [pushSubscribed, setPushSubscribed] = useState(false)
+  const [pushBusy, setPushBusy] = useState(false)
+  const pushSupported = isPushSupported()
   const [pendingOtpCount, setPendingOtpCount] = useState(() =>
     isAdmin
       ? countActiveOtps(getCached<AdminOtpItem[]>(ADMIN_OTPS_CACHE_KEY)?.data ?? [])
@@ -177,9 +186,10 @@ export function AccountMenu() {
       )}
 
       <DropdownMenu
-        onOpenChange={(open) =>
-          open && isAdmin && void refreshOtpCount({ ttlMs: ADMIN_OTPS_OPEN_STALE_MS })
-        }
+        onOpenChange={(open) => {
+          if (open && isAdmin) void refreshOtpCount({ ttlMs: ADMIN_OTPS_OPEN_STALE_MS })
+          if (open && pushSupported) void isPushSubscribed().then(setPushSubscribed)
+        }}
       >
         <DropdownMenuTrigger asChild>
           <Button
@@ -238,6 +248,26 @@ export function AccountMenu() {
             <UserCog />
             {messages.profileSettings.title}
           </DropdownMenuItem>
+          {pushSupported && (
+            <DropdownMenuItem
+              disabled={pushBusy}
+              onSelect={(e) => {
+                e.preventDefault()
+                setPushBusy(true)
+                void (pushSubscribed
+                  ? disablePushNotifications().then(() => setPushSubscribed(false))
+                  : enablePushNotifications().then((res) => {
+                      if (res.ok) setPushSubscribed(true)
+                    })
+                ).finally(() => setPushBusy(false))
+              }}
+            >
+              {pushSubscribed ? <BellOff /> : <Bell />}
+              {pushSubscribed
+                ? messages.profileSettings.pushDisable
+                : messages.profileSettings.pushEnable}
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem asChild>
             <Link to="/boards">
               <LibraryBig />

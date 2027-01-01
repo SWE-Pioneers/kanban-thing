@@ -44,6 +44,7 @@ import {
   evaluateAbac,
   mergePolicies,
 } from './rbac'
+import { sendPushToUsers, type WebPushEnv } from './web-push'
 
 interface BoardRow {
   id: string
@@ -180,7 +181,10 @@ function parseDiffJson(diffJson: string | null): Record<string, unknown> | null 
 }
 
 export class KanbanService {
-  constructor(private readonly db: SqlDriver) {}
+  constructor(
+    private readonly db: SqlDriver,
+    private readonly pushEnv?: WebPushEnv
+  ) {}
 
   private async getBoardRow(boardId: string): Promise<BoardRow | null> {
     const row = await this.db.queryOne<BoardRow>(
@@ -2001,9 +2005,11 @@ export class KanbanService {
 
     // Verify recipients exist in users so foreign keys never fail on stale/unknown IDs
     const existingUsers = await this.getDirectoryUsersByIds(uniqueRecipients)
+    const validRecipients: string[] = []
 
     for (const userId of uniqueRecipients) {
       if (!existingUsers.has(userId)) continue
+      validRecipients.push(userId)
       await this.db.execute(
         `INSERT INTO board_notifications
           (id, board_id, user_id, actor_id, actor_name, source_type, source_id, message, read_at, created_at)
@@ -2020,6 +2026,20 @@ export class KanbanService {
           params.createdAt,
         ]
       )
+    }
+
+    if (validRecipients.length > 0) {
+      await sendPushToUsers(this.db, this.pushEnv, validRecipients, {
+        title:
+          params.sourceType === 'note'
+            ? 'WingKanban · Note mention'
+            : 'WingKanban · Task assigned',
+        body: params.message,
+        url: `/board?id=${encodeURIComponent(params.boardId)}`,
+        tag: `kanban-${params.sourceType}-${params.sourceId}`,
+      }).catch(() => {
+        /* non-fatal push error */
+      })
     }
   }
 

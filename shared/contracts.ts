@@ -676,4 +676,16 @@ export const rpcSchemas = {
   }),
 } as const
 
+export const pushSubscriptionSchema = z.object({
+  endpoint: z.string().trim().url().max(2048),
+  keys: z.object({
+    p256dh: z.string().trim().min(10).max(512),
+    auth: z.string().trim().min(10).max(256),
+  }),
+})
+
+export const pushUnsubscribeSchema = z.object({
+  endpoint: z.string().trim().url().max(2048),
+})
+
 export type RpcName = keyof typeof rpcSchemas

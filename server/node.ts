@@ -155,6 +155,9 @@ async function start(): Promise<void> {
       CLI_MESSAGE: process.env.CLI_MESSAGE,
       ADMIN_OTP_WEBHOOK_URL: process.env.ADMIN_OTP_WEBHOOK_URL,
       MCP_ADMIN_TOKEN: process.env.MCP_ADMIN_TOKEN,
+      VAPID_PUBLIC_KEY: process.env.VAPID_PUBLIC_KEY,
+      VAPID_PRIVATE_KEY: process.env.VAPID_PRIVATE_KEY,
+      VAPID_SUBJECT: process.env.VAPID_SUBJECT,
     }),
     onBoardMutated: (ev) => {
       const sockets = boardRooms.get(ev.boardId)

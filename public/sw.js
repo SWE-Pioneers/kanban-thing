@@ -1,5 +1,5 @@
-/* global self, caches, URL, fetch */
-const CACHE_NAME = 'wingkanban-shell-v6'
+/* global self, caches, URL, fetch, clients */
+const CACHE_NAME = 'wingkanban-shell-v7'
 const MAX_ASSET_CACHE_ENTRIES = 60
 const SHELL_ASSETS = [
   '/',
@@ -111,4 +111,46 @@ self.addEventListener('fetch', (event) => {
       })
     )
   }
+})
+
+self.addEventListener('push', (event) => {
+  if (!event.data) return
+  let data = {}
+  try {
+    data = event.data.json()
+  } catch {
+    data = { title: 'WingKanban', body: event.data.text() }
+  }
+  const title = data.title || 'WingKanban'
+  const options = {
+    body: data.body || '',
+    icon: '/icons/icon-192.png',
+    badge: '/icons/icon-192.png',
+    tag: data.tag || 'wingkanban-notification',
+    data: { url: data.url || '/' },
+  }
+  event.waitUntil(self.registration.showNotification(title, options))
+})
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  const targetUrl = (event.notification.data && event.notification.data.url) || '/'
+  event.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+      const targetFull = new URL(targetUrl, self.location.origin).href
+      for (const client of windowClients) {
+        if (client.url === targetFull && 'focus' in client) {
+          return client.focus()
+        }
+      }
+      for (const client of windowClients) {
+        if ('focus' in client && 'navigate' in client) {
+          return client.navigate(targetFull).then((c) => (c ? c.focus() : undefined))
+        }
+      }
+      if (clients.openWindow) {
+        return clients.openWindow(targetFull)
+      }
+    })
+  )
 })

@@ -7,6 +7,8 @@ import {
   createNoteSchema,
   createTagSchema,
   loginSchema,
+  pushSubscriptionSchema,
+  pushUnsubscribeSchema,
   registerSchema,
   requestOtpSchema,
   rpcSchemas,
@@ -44,6 +46,9 @@ export interface AppRuntimeEnv {
   USAGE_ALERT_WEBHOOK_URL?: string
   D1_LIMIT_BYTES?: string
   MCP_ADMIN_TOKEN?: string
+  VAPID_PUBLIC_KEY?: string
+  VAPID_PRIVATE_KEY?: string
+  VAPID_SUBJECT?: string
 }
 
 type McpAuthContext = {
@@ -997,7 +1002,7 @@ export function createApp(options: CreateAppOptions): Hono {
     const actor = await resolveActor(c, new AuthService(driver))
     const passwordAttempt = c.req.header('x-board-password') ?? ''
 
-    const kanban = new KanbanService(driver)
+    const kanban = new KanbanService(driver, envOf(c))
     const res = await kanban.createBoardNote(
       boardIdParsed.data,
       actor,
@@ -1040,7 +1045,7 @@ export function createApp(options: CreateAppOptions): Hono {
     const actor = await resolveActor(c, new AuthService(driver))
     const passwordAttempt = c.req.header('x-board-password') ?? ''
 
-    const kanban = new KanbanService(driver)
+    const kanban = new KanbanService(driver, envOf(c))
     const res = await kanban.updateBoardNote(
       boardIdParsed.data,
       noteIdParsed.data,
@@ -1422,7 +1427,7 @@ export function createApp(options: CreateAppOptions): Hono {
 
     const driver = options.getDriver(c)
     const actor = await resolveActor(c, new AuthService(driver))
-    const kanban = new KanbanService(driver)
+    const kanban = new KanbanService(driver, envOf(c))
     const headerAgentName = c.req.header('x-agent-name')?.trim() || null
     const headerOwnerName = c.req.header('x-agent-owner')?.trim() || null
     const agentContext = headerAgentName
@@ -1564,6 +1569,75 @@ export function createApp(options: CreateAppOptions): Hono {
   })
 
   // -------------------------------------------------------------------------
+  // Web Push Subscription Endpoints
+  // -------------------------------------------------------------------------
+
+  app.get('/api/push/vapid-public-key', (c) => {
+    const publicKey = envOf(c).VAPID_PUBLIC_KEY?.trim() || null
+    return c.json({ publicKey, configured: Boolean(publicKey) })
+  })
+
+  app.post('/api/push/subscribe', async (c) => {
+    const driver = options.getDriver(c)
+    const user = await resolveActor(c, new AuthService(driver))
+    if (!user) return c.json({ error: 'Authentication required' }, 401)
+
+    const json = await readJsonBody(c)
+    if (!json.ok) return c.json({ error: 'Invalid JSON body' }, 400)
+
+    const parsed = pushSubscriptionSchema.safeParse(json.body)
+    if (!parsed.success) {
+      return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
+    }
+
+    const now = new Date().toISOString()
+    const ua = c.req.header('user-agent')?.slice(0, 300) ?? null
+    await driver.execute(
+      `INSERT INTO push_subscriptions
+        (id, user_id, endpoint, p256dh, auth, user_agent, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (endpoint) DO UPDATE SET
+         user_id = excluded.user_id,
+         p256dh = excluded.p256dh,
+         auth = excluded.auth,
+         user_agent = excluded.user_agent,
+         updated_at = excluded.updated_at`,
+      [
+        crypto.randomUUID(),
+        user.id,
+        parsed.data.endpoint,
+        parsed.data.keys.p256dh,
+        parsed.data.keys.auth,
+        ua,
+        now,
+        now,
+      ]
+    )
+
+    return c.json({ ok: true })
+  })
+
+  app.post('/api/push/unsubscribe', async (c) => {
+    const driver = options.getDriver(c)
+    const user = await resolveActor(c, new AuthService(driver))
+    if (!user) return c.json({ error: 'Authentication required' }, 401)
+
+    const json = await readJsonBody(c)
+    if (!json.ok) return c.json({ error: 'Invalid JSON body' }, 400)
+
+    const parsed = pushUnsubscribeSchema.safeParse(json.body)
+    if (!parsed.success) {
+      return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
+    }
+
+    await driver.execute(
+      'DELETE FROM push_subscriptions WHERE user_id = ? AND endpoint = ?',
+      [user.id, parsed.data.endpoint]
+    )
+    return c.json({ ok: true })
+  })
+
+  // -------------------------------------------------------------------------
   // Public Stats & CLI Endpoints
   // -------------------------------------------------------------------------
 
@@ -1664,8 +1738,8 @@ export function createApp(options: CreateAppOptions): Hono {
     const mcpAuth = mcpAuthByRequest.get(c.req.raw)
     const actor = mcpAuth?.actor ?? null
     const isAdmin = mcpAuth?.isAdmin === true
-    const kanban = new KanbanService(driver)
     const env = envOf(c)
+    const kanban = new KanbanService(driver, env)
     const baseUrl = env.APP_BASE_URL || new URL(c.req.url).origin
     const headerAgentName = c.req.header('x-agent-name')?.trim() || null
     const headerOwnerName = c.req.header('x-agent-owner')?.trim() || null

@@ -139,6 +139,8 @@ export const ar: Messages = {
     savedMessage: 'تم تحديث الملف الشخصي.',
     errPasswordMismatch: 'كلمتا المرور الجديدتان غير متطابقتين.',
     errCurrentPasswordRequired: 'أدخل كلمة المرور الحالية لتعيين كلمة مرور جديدة.',
+    pushEnable: 'تفعيل إشعارات الجهاز',
+    pushDisable: 'إيقاف إشعارات الجهاز',
   },
   navbar: {
     library: 'اللوحات',
