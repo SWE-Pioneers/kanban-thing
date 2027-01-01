@@ -51,7 +51,7 @@ export function AuthForm({
   showFooterBorder = false,
   initialEmail = '',
 }: AuthFormProps) {
-  const { bootstrapRequired, login, requestOtp, verifyOtp } = useAuth()
+  const { bootstrapRequired, login, requestOtp, verifyOtp, forgotPassword, resetPassword } = useAuth()
   const { messages, locale, isRtl } = useI18n()
   const [identifier, setIdentifier] = useState(initialEmail)
   const [name, setName] = useState('')
@@ -60,6 +60,12 @@ export function AuthForm({
   const [password, setPassword] = useState('')
   const [otpCode, setOtpCode] = useState('')
   const [pendingOtp, setPendingOtp] = useState<PendingOtp | null>(null)
+  const [resetState, setResetState] = useState<{
+    status: 'otp_sent' | 'email_sent'
+    request_id?: string
+    expires_at: string
+    message: string
+  } | null>(null)
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
@@ -74,6 +80,7 @@ export function AuthForm({
     setPassword('')
     setOtpCode('')
     setPendingOtp(null)
+    setResetState(null)
   }, [mode])
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -98,6 +105,63 @@ export function AuthForm({
       onSuccess?.()
     } catch (err) {
       setError(err instanceof Error ? err.message : messages.auth.errInvalidCreds)
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const handleRequestPasswordReset = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setError('')
+
+    const trimmedIdentifier = identifier.trim()
+    if (trimmedIdentifier.length < 3) {
+      setError(messages.auth.errEmailRequired)
+      return
+    }
+
+    setSubmitting(true)
+    try {
+      const res = await forgotPassword({ identifier: trimmedIdentifier })
+      setResetState(res)
+      setOtpCode('')
+      setPassword('')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : messages.auth.errInvalidCreds)
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const handleResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setError('')
+
+    if (!resetState?.request_id) return
+    const trimmedCode = otpCode.trim()
+    if (!OTP_CODE_PATTERN.test(trimmedCode)) {
+      setError(messages.auth.errEnterOtp)
+      return
+    }
+    if (password.length < 8) {
+      setError(messages.auth.errPasswordMin)
+      return
+    }
+
+    setSubmitting(true)
+    try {
+      await resetPassword({
+        request_id: resetState.request_id,
+        code: trimmedCode,
+        new_password: password,
+      })
+      setResetState(null)
+      setOtpCode('')
+      setPassword('')
+      setIdentifier('')
+      onSuccess?.()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : messages.auth.errEnterOtp)
     } finally {
       setSubmitting(false)
     }
@@ -267,12 +331,21 @@ export function AuthForm({
           </div>
 
           <div>
-            <label
-              htmlFor={`${idPrefix}-login-password`}
-              className="mb-1.5 block text-xs font-medium text-muted"
-            >
-              {messages.auth.password}
-            </label>
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <label
+                htmlFor={`${idPrefix}-login-password`}
+                className="block text-xs font-medium text-muted"
+              >
+                {messages.auth.password}
+              </label>
+              <button
+                type="button"
+                onClick={() => onModeChange('forgot')}
+                className="focus-ring rounded text-2xs font-medium text-accent hover:underline"
+              >
+                {messages.auth.forgotPassword}
+              </button>
+            </div>
             <Input
               id={`${idPrefix}-login-password`}
               type="password"
@@ -458,6 +531,155 @@ export function AuthForm({
               onClick={() => {
                 setPendingOtp(null)
                 setOtpCode('')
+                setError('')
+              }}
+              disabled={submitting}
+              className="me-auto"
+            >
+              <ArrowLeft className="rtl:rotate-180" />
+              {messages.common.back}
+            </Button>
+          )}
+        </form>
+      )}
+
+      {mode === 'forgot' && !resetState && (
+        <form onSubmit={handleRequestPasswordReset} className="space-y-3" noValidate>
+          <div>
+            <label
+              htmlFor={`${idPrefix}-forgot-identifier`}
+              className="mb-1.5 block text-xs font-medium text-muted"
+            >
+              {messages.auth.emailOrPhone}
+            </label>
+            <Input
+              id={`${idPrefix}-forgot-identifier`}
+              type="text"
+              dir={identifier ? 'ltr' : isRtl ? 'rtl' : 'ltr'}
+              autoComplete="username"
+              value={identifier}
+              onChange={(e) => setIdentifier(e.target.value)}
+              placeholder={isolateLtrTokensInPlaceholder(messages.auth.emailOrPhonePlaceholder)}
+              disabled={submitting}
+              autoFocus
+              required
+            />
+          </div>
+
+          <p role="alert" className="min-h-4 text-xs text-danger">
+            {error}
+          </p>
+
+          {renderActions(
+            messages.auth.sendResetCode,
+            messages.auth.sendingResetCode,
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => onModeChange('login')}
+              disabled={submitting}
+              className="me-auto"
+            >
+              <ArrowLeft className="rtl:rotate-180" />
+              {messages.auth.backToSignIn}
+            </Button>
+          )}
+        </form>
+      )}
+
+      {mode === 'forgot' && resetState?.status === 'email_sent' && (
+        <div className="space-y-3">
+          <div
+            role="status"
+            className="flex items-start gap-2.5 rounded-control border border-subtle bg-accent-soft px-3 py-2.5 text-xs text-fg"
+          >
+            <KeyRound aria-hidden className="mt-0.5 size-4 shrink-0 text-accent" />
+            <span>{messages.auth.resetEmailNotice}</span>
+          </div>
+          <div className="flex justify-end">
+            <Button type="button" variant="ghost" onClick={() => onModeChange('login')}>
+              <ArrowLeft className="rtl:rotate-180" />
+              {messages.auth.backToSignIn}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {mode === 'forgot' && resetState?.status === 'otp_sent' && (
+        <form onSubmit={handleResetPassword} className="space-y-3" noValidate>
+          <div
+            role="status"
+            className="flex items-start gap-2.5 rounded-control border border-subtle bg-accent-soft px-3 py-2.5 text-xs text-fg"
+          >
+            <KeyRound aria-hidden className="mt-0.5 size-4 shrink-0 text-accent" />
+            <div className="space-y-1">
+              <p>{messages.auth.resetOtpNotice}</p>
+              {resetState.expires_at && (
+                <p className="text-2xs text-muted">
+                  {formatExpiry(resetState.expires_at, locale)}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor={`${idPrefix}-reset-otp`}
+              className="mb-1.5 block text-xs font-medium text-muted"
+            >
+              {messages.auth.otpCodeLabel}
+            </label>
+            <Input
+              id={`${idPrefix}-reset-otp`}
+              type="text"
+              dir="ltr"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              value={otpCode}
+              onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              placeholder={messages.auth.otpCodePlaceholder}
+              className="text-center font-mono text-lg tracking-[0.3em]"
+              disabled={submitting}
+              autoFocus
+              required
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor={`${idPrefix}-reset-password`}
+              className="mb-1.5 block text-xs font-medium text-muted"
+            >
+              {messages.auth.newPasswordLabel}
+            </label>
+            <Input
+              id={`${idPrefix}-reset-password`}
+              type="password"
+              dir={password ? 'ltr' : isRtl ? 'rtl' : 'ltr'}
+              autoComplete="new-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder={messages.auth.passwordMinPlaceholder}
+              disabled={submitting}
+              required
+            />
+          </div>
+
+          <p role="alert" className="min-h-4 text-xs text-danger">
+            {error}
+          </p>
+
+          {renderActions(
+            messages.auth.resetPasswordAction,
+            messages.auth.resettingPassword,
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => {
+                setResetState(null)
+                setOtpCode('')
+                setPassword('')
                 setError('')
               }}
               disabled={submitting}

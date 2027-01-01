@@ -216,7 +216,7 @@ export interface AdminOtpItem {
   email: string
   name: string
   code: string
-  purpose: 'register' | 'login'
+  purpose: 'register' | 'login' | 'password_reset'
   expires_at: string
   consumed_at: string | null
   created_at: string
@@ -687,5 +687,20 @@ export const pushSubscriptionSchema = z.object({
 export const pushUnsubscribeSchema = z.object({
   endpoint: z.string().trim().url().max(2048),
 })
+
+export const forgotPasswordSchema = z.object({
+  identifier: z.string().trim().min(3, 'Enter your email or phone').max(255),
+})
+
+export const resetPasswordSchema = z
+  .object({
+    request_id: uuidSchema.optional(),
+    code: z.string().trim().regex(/^\d{6}$/, 'Verification code must be 6 digits').optional(),
+    token: z.string().trim().min(16).max(256).optional(),
+    new_password: passwordSchema,
+  })
+  .refine((v) => Boolean(v.token || (v.request_id && v.code)), {
+    message: 'Provide either a reset token or request_id and 6-digit code.',
+  })
 
 export type RpcName = keyof typeof rpcSchemas

@@ -82,6 +82,18 @@ export const en = {
     errPhoneRequired: 'Phone number is required.',
     errEmailRequired: 'Email is required.',
     errPasswordMin: 'Password must be at least 8 characters.',
+    forgotPassword: 'Forgot password?',
+    forgotPasswordTitle: 'Reset your password',
+    forgotPasswordDesc: 'Enter your email or phone number to request a reset code.',
+    sendResetCode: 'Send reset code',
+    sendingResetCode: 'Sending…',
+    resetOtpNotice:
+      'Reset code sent to your workspace administrator. Ask your admin for the 6-digit code.',
+    resetEmailNotice: 'If an account matches, a reset link has been sent to your email.',
+    newPasswordLabel: 'New password',
+    resetPasswordAction: 'Reset password & sign in',
+    resettingPassword: 'Resetting…',
+    backToSignIn: 'Back to sign in',
   },
   adminSettings: {
     title: 'Admin settings',

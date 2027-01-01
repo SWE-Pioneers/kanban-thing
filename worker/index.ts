@@ -34,6 +34,9 @@ const workerApp = createApp({
       VAPID_PUBLIC_KEY: env.VAPID_PUBLIC_KEY,
       VAPID_PRIVATE_KEY: env.VAPID_PRIVATE_KEY,
       VAPID_SUBJECT: env.VAPID_SUBJECT,
+      PASSWORD_RESET_EMAIL_ENABLED: env.PASSWORD_RESET_EMAIL_ENABLED,
+      RESEND_API_KEY: env.RESEND_API_KEY,
+      EMAIL_FROM: env.EMAIL_FROM,
     }
   },
   onBoardMutated: async (ev, c) => {

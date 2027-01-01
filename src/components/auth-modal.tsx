@@ -21,16 +21,20 @@ export function AuthModal({ open, mode, onModeChange, onClose }: AuthModalProps)
       title={
         mode === 'login'
           ? messages.auth.signIn
-          : bootstrapRequired
-            ? messages.auth.firstTimeAdminTitle
-            : messages.auth.createAccount
+          : mode === 'forgot'
+            ? messages.auth.forgotPasswordTitle
+            : bootstrapRequired
+              ? messages.auth.firstTimeAdminTitle
+              : messages.auth.createAccount
       }
       description={
         mode === 'login'
           ? messages.auth.workspaceSubtitle
-          : bootstrapRequired
-            ? messages.auth.firstTimeAdminDesc
-            : messages.auth.pendingApprovalDesc
+          : mode === 'forgot'
+            ? messages.auth.forgotPasswordDesc
+            : bootstrapRequired
+              ? messages.auth.firstTimeAdminDesc
+              : messages.auth.pendingApprovalDesc
       }
       size="sm"
     >

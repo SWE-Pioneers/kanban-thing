@@ -6,11 +6,13 @@ import {
   claimBoardSchema,
   createNoteSchema,
   createTagSchema,
+  forgotPasswordSchema,
   loginSchema,
   pushSubscriptionSchema,
   pushUnsubscribeSchema,
   registerSchema,
   requestOtpSchema,
+  resetPasswordSchema,
   rpcSchemas,
   updateBoardInfoSchema,
   updateNoteSchema,
@@ -49,6 +51,9 @@ export interface AppRuntimeEnv {
   VAPID_PUBLIC_KEY?: string
   VAPID_PRIVATE_KEY?: string
   VAPID_SUBJECT?: string
+  PASSWORD_RESET_EMAIL_ENABLED?: string
+  RESEND_API_KEY?: string
+  EMAIL_FROM?: string
 }
 
 type McpAuthContext = {
@@ -222,9 +227,12 @@ export function createApp(options: CreateAppOptions): Hono {
   // Structured error handler — never leaks SQL or stack traces to clients
   app.onError((err, c) => {
     if (err instanceof AuthError) {
+      if (err.retryAfterSeconds) {
+        c.header('Retry-After', String(err.retryAfterSeconds))
+      }
       return c.json(
         { error: err.message, code: err.code },
-        err.status as 400 | 401 | 403 | 404 | 409
+        err.status as 400 | 401 | 403 | 404 | 409 | 429
       )
     }
 
@@ -323,6 +331,39 @@ export function createApp(options: CreateAppOptions): Hono {
       buildSessionCookie(rawToken, c.req.url, c.req.header('x-forwarded-proto'))
     )
     return c.json({ user }, 201)
+  })
+
+  app.post('/api/auth/forgot-password', async (c) => {
+    const json = await readJsonBody(c)
+    if (!json.ok) return c.json({ error: 'Invalid JSON body' }, 400)
+
+    const parsed = forgotPasswordSchema.safeParse(json.body)
+    if (!parsed.success) {
+      return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
+    }
+
+    const auth = new AuthService(options.getDriver(c))
+    const result = await auth.requestPasswordReset(parsed.data, envOf(c))
+    return c.json(result, 200)
+  })
+
+  app.post('/api/auth/reset-password', async (c) => {
+    const json = await readJsonBody(c)
+    if (!json.ok) return c.json({ error: 'Invalid JSON body' }, 400)
+
+    const parsed = resetPasswordSchema.safeParse(json.body)
+    if (!parsed.success) {
+      return c.json({ error: 'Validation failed', details: parsed.error.flatten() }, 400)
+    }
+
+    const auth = new AuthService(options.getDriver(c))
+    const { user, rawToken } = await auth.resetPassword(parsed.data)
+
+    c.header(
+      'Set-Cookie',
+      buildSessionCookie(rawToken, c.req.url, c.req.header('x-forwarded-proto'))
+    )
+    return c.json({ user }, 200)
   })
 
   app.post('/api/auth/login', async (c) => {

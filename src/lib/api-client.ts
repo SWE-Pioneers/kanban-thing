@@ -188,6 +188,34 @@ export async function authVerifyOtp(input: {
   })
 }
 
+export interface ForgotPasswordResponse {
+  status: 'otp_sent' | 'email_sent'
+  request_id?: string
+  expires_at: string
+  message: string
+}
+
+export async function authForgotPassword(input: {
+  identifier: string
+}): Promise<ForgotPasswordResponse> {
+  return requestJson<ForgotPasswordResponse>('/api/auth/forgot-password', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+export async function authResetPassword(input: {
+  request_id?: string
+  code?: string
+  token?: string
+  new_password: string
+}): Promise<{ user: User }> {
+  return requestJson<{ user: User }>('/api/auth/reset-password', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
 export async function authLogin(input: {
   identifier?: string
   email?: string

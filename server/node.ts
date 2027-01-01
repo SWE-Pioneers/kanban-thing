@@ -158,6 +158,9 @@ async function start(): Promise<void> {
       VAPID_PUBLIC_KEY: process.env.VAPID_PUBLIC_KEY,
       VAPID_PRIVATE_KEY: process.env.VAPID_PRIVATE_KEY,
       VAPID_SUBJECT: process.env.VAPID_SUBJECT,
+      PASSWORD_RESET_EMAIL_ENABLED: process.env.PASSWORD_RESET_EMAIL_ENABLED,
+      RESEND_API_KEY: process.env.RESEND_API_KEY,
+      EMAIL_FROM: process.env.EMAIL_FROM,
     }),
     onBoardMutated: (ev) => {
       const sockets = boardRooms.get(ev.boardId)

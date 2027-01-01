@@ -630,5 +630,79 @@ describe('Authentication, Sessions & RBAC Matrix', () => {
       })
       expect(afterRevoke.data).toEqual({ status: 'not_found' })
     })
+
+    it('supports rate-limited forgot-password and OTP password reset', async () => {
+      const db = createNodeSqliteDriver(':memory:')
+      await runSqliteMigration(db)
+      const app = createApp({ getDriver: () => db })
+
+      const admin = await registerUser(app, {
+        email: 'admin@example.com',
+        name: 'Admin',
+        password: 'AdminPass123!',
+      })
+      const user = await registerUser(app, {
+        email: 'resetme@example.com',
+        name: 'Reset User',
+        password: 'OldPassword123!',
+      })
+
+      const forgot1 = await app.request('http://localhost/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: user.user.email }),
+      })
+      expect(forgot1.status).toBe(200)
+      const forgotBody = (await forgot1.json()) as { status: string; request_id: string }
+      expect(forgotBody.status).toBe('otp_sent')
+      expect(forgotBody.request_id).toBeTruthy()
+
+      // Rate-limited immediate retry
+      const forgot2 = await app.request('http://localhost/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: user.user.email }),
+      })
+      expect(forgot2.status).toBe(429)
+      expect(forgot2.headers.get('Retry-After')).toBeTruthy()
+
+      // Admin reads OTP from /api/admin/otps
+      const otpsRes = await app.request('http://localhost/api/admin/otps', {
+        headers: { Cookie: admin.cookie },
+      })
+      expect(otpsRes.status).toBe(200)
+      const { otps } = (await otpsRes.json()) as {
+        otps: Array<{ id: string; code: string; purpose: string }>
+      }
+      const resetOtp = otps.find((o) => o.id === forgotBody.request_id)
+      expect(resetOtp?.purpose).toBe('password_reset')
+      expect(resetOtp?.code).toMatch(/^\d{6}$/)
+
+      const resetRes = await app.request('http://localhost/api/auth/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          request_id: forgotBody.request_id,
+          code: resetOtp!.code,
+          new_password: 'NewPassword456!',
+        }),
+      })
+      expect(resetRes.status).toBe(200)
+
+      // Old password fails; new password succeeds
+      const oldLogin = await app.request('http://localhost/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: user.user.email, password: 'OldPassword123!' }),
+      })
+      expect(oldLogin.status).toBe(401)
+
+      const newLogin = await app.request('http://localhost/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: user.user.email, password: 'NewPassword456!' }),
+      })
+      expect(newLogin.status).toBe(200)
+    })
   })
 })

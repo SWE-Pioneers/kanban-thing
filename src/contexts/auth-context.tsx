@@ -10,12 +10,15 @@ import {
   type ReactNode,
 } from 'react'
 import {
+  authForgotPassword,
   authLogin,
   authLogout,
   authMe,
   authRegister,
   authRequestOtp,
+  authResetPassword,
   authVerifyOtp,
+  type ForgotPasswordResponse,
   type RequestOtpResponse,
 } from '@/lib/api-client'
 import { setPublicBaseUrl } from '@/lib/metadata'
@@ -51,7 +54,7 @@ const ProfileSettingsModal = lazy(() =>
   import('@/components/profile-settings-modal').then((m) => ({ default: m.ProfileSettingsModal }))
 )
 
-export type AuthModalMode = 'login' | 'register'
+export type AuthModalMode = 'login' | 'register' | 'forgot'
 
 interface AuthContextValue {
   user: User | null
@@ -71,6 +74,13 @@ interface AuthContextValue {
     password: string
   }) => Promise<RequestOtpResponse>
   verifyOtp: (input: { request_id: string; code: string }) => Promise<User>
+  forgotPassword: (input: { identifier: string }) => Promise<ForgotPasswordResponse>
+  resetPassword: (input: {
+    request_id?: string
+    code?: string
+    token?: string
+    new_password: string
+  }) => Promise<User>
   logout: () => Promise<void>
   refreshUser: () => Promise<User | null>
   authModalOpen: boolean
@@ -193,6 +203,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return result.user
   }, [])
 
+  const forgotPassword = useCallback(async (input: { identifier: string }) => {
+    return authForgotPassword(input)
+  }, [])
+
+  const resetPassword = useCallback(
+    async (input: {
+      request_id?: string
+      code?: string
+      token?: string
+      new_password: string
+    }) => {
+      const result = await authResetPassword(input)
+      setCached<CachedAuthSession>(AUTH_SESSION_CACHE_KEY, {
+        user: result.user,
+        public_base_url: null,
+        bootstrap_required: false,
+      })
+      setUser(result.user)
+      setBootstrapRequired(false)
+      return result.user
+    },
+    []
+  )
+
   const logout = useCallback(async () => {
     await authLogout()
     clearClientCache()
@@ -244,6 +278,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       register,
       requestOtp,
       verifyOtp,
+      forgotPassword,
+      resetPassword,
       logout,
       refreshUser,
       authModalOpen,
@@ -268,6 +304,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       register,
       requestOtp,
       verifyOtp,
+      forgotPassword,
+      resetPassword,
       logout,
       refreshUser,
       authModalOpen,
@@ -332,6 +370,12 @@ export function useAuth(): AuthContextValue {
         throw new Error('AuthProvider is not mounted')
       },
       verifyOtp: async () => {
+        throw new Error('AuthProvider is not mounted')
+      },
+      forgotPassword: async () => {
+        throw new Error('AuthProvider is not mounted')
+      },
+      resetPassword: async () => {
         throw new Error('AuthProvider is not mounted')
       },
       logout: async () => {},

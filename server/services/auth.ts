@@ -8,6 +8,7 @@ import {
   timingSafeEqualBytes,
   verifyPassword,
 } from '../security/crypto'
+import { sendPushToUsers, type WebPushEnv } from './web-push'
 
 export const SESSION_COOKIE_NAME = 'kt_session'
 export const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30 // 30 days
@@ -15,6 +16,9 @@ const API_TOKEN_DEFAULT_DAYS = 30
 const API_TOKEN_PREFIX = 'kt_u_'
 const OTP_TTL_MS = 15 * 60 * 1000 // 15 minutes
 const OTP_MAX_ATTEMPTS = 5
+const FORGOT_PASSWORD_COOLDOWN_MS = 60 * 1000 // 60 seconds
+const FORGOT_PASSWORD_WINDOW_MS = 15 * 60 * 1000 // 15 minutes
+const FORGOT_PASSWORD_MAX_REQUESTS = 3
 
 // Valid PBKDF2-SHA256 hash format used when an identifier does not exist to equalize login timing.
 const DUMMY_PASSWORD_HASH =
@@ -35,16 +39,24 @@ export type AuthErrorCode =
   | 'OTP_CONSUMED'
   | 'OTP_TOO_MANY_ATTEMPTS'
   | 'OTP_NOT_FOUND'
+  | 'RATE_LIMITED'
 
 export class AuthError extends Error {
   readonly code: AuthErrorCode
   readonly status: number
+  readonly retryAfterSeconds?: number
 
-  constructor(code: AuthErrorCode, message: string, status: number) {
+  constructor(
+    code: AuthErrorCode,
+    message: string,
+    status: number,
+    retryAfterSeconds?: number
+  ) {
     super(message)
     this.name = 'AuthError'
     this.code = code
     this.status = status
+    this.retryAfterSeconds = retryAfterSeconds
   }
 }
 
@@ -511,6 +523,7 @@ export class AuthService {
     }>(
       `SELECT id, phone, email, name, admin_code, purpose, expires_at, consumed_at, created_at
        FROM otp_requests
+       WHERE purpose != 'password_reset_email'
        ORDER BY created_at DESC
        LIMIT 30`
     )
@@ -521,11 +534,353 @@ export class AuthService {
       email: row.email,
       name: row.name,
       code: row.admin_code,
-      purpose: row.purpose === 'login' ? 'login' : 'register',
+      purpose:
+        row.purpose === 'login'
+          ? 'login'
+          : row.purpose === 'password_reset'
+            ? 'password_reset'
+            : 'register',
       expires_at: row.expires_at,
       consumed_at: row.consumed_at,
       created_at: row.created_at,
     }))
+  }
+
+  async requestPasswordReset(
+    input: { identifier: string },
+    env?: WebPushEnv & {
+      ADMIN_OTP_WEBHOOK_URL?: string
+      PASSWORD_RESET_EMAIL_ENABLED?: string
+      RESEND_API_KEY?: string
+      EMAIL_FROM?: string
+      APP_BASE_URL?: string
+    }
+  ): Promise<{
+    status: 'otp_sent' | 'email_sent'
+    request_id?: string
+    expires_at: string
+    message: string
+  }> {
+    const raw = input.identifier.trim()
+    const normalizedEmail = raw.toLowerCase()
+    const normalizedPhone = normalizePhone(raw)
+    const nowMs = Date.now()
+    const now = new Date(nowMs).toISOString()
+    const windowStart = new Date(nowMs - FORGOT_PASSWORD_WINDOW_MS).toISOString()
+
+    // Rate-limit check per identifier (persisted in DB across Worker isolates)
+    const recent = normalizedPhone
+      ? await this.db.query<{ created_at: string }>(
+          `SELECT created_at
+           FROM otp_requests
+           WHERE purpose IN ('password_reset', 'password_reset_email')
+             AND (email = ? OR phone = ?)
+             AND created_at >= ?
+           ORDER BY created_at DESC`,
+          [normalizedEmail, normalizedPhone, windowStart]
+        )
+      : await this.db.query<{ created_at: string }>(
+          `SELECT created_at
+           FROM otp_requests
+           WHERE purpose IN ('password_reset', 'password_reset_email')
+             AND email = ?
+             AND created_at >= ?
+           ORDER BY created_at DESC`,
+          [normalizedEmail, windowStart]
+        )
+
+    if (recent.length > 0) {
+      const latestMs = Date.parse(recent[0].created_at)
+      if (Number.isFinite(latestMs) && nowMs - latestMs < FORGOT_PASSWORD_COOLDOWN_MS) {
+        const retryAfter = Math.max(
+          1,
+          Math.ceil((FORGOT_PASSWORD_COOLDOWN_MS - (nowMs - latestMs)) / 1000)
+        )
+        throw new AuthError(
+          'RATE_LIMITED',
+          `Please wait ${retryAfter}s before requesting another password reset.`,
+          429,
+          retryAfter
+        )
+      }
+      if (recent.length >= FORGOT_PASSWORD_MAX_REQUESTS) {
+        const oldestMs = Date.parse(recent[recent.length - 1].created_at)
+        const retryAfter = Number.isFinite(oldestMs)
+          ? Math.max(1, Math.ceil((FORGOT_PASSWORD_WINDOW_MS - (nowMs - oldestMs)) / 1000))
+          : 900
+        throw new AuthError(
+          'RATE_LIMITED',
+          'Too many password reset requests. Please try again later.',
+          429,
+          retryAfter
+        )
+      }
+    }
+
+    const emailEnabled =
+      env?.PASSWORD_RESET_EMAIL_ENABLED === 'true' &&
+      Boolean(env?.RESEND_API_KEY?.trim() && env?.EMAIL_FROM?.trim())
+
+    const userRow = normalizedPhone
+      ? await this.db.queryOne<UserRow>(
+          `SELECT id, email, name, phone, phone_verified, password_hash, role, created_at, locked_at
+           FROM users
+           WHERE email = ? OR phone = ?`,
+          [normalizedEmail, normalizedPhone]
+        )
+      : await this.db.queryOne<UserRow>(
+          `SELECT id, email, name, phone, phone_verified, password_hash, role, created_at, locked_at
+           FROM users
+           WHERE email = ?`,
+          [normalizedEmail]
+        )
+
+    const expiresAt = new Date(nowMs + OTP_TTL_MS).toISOString()
+
+    // Equalize response when user does not exist or is locked (prevent account enumeration)
+    if (!userRow || userRow.locked_at) {
+      return emailEnabled
+        ? {
+            status: 'email_sent',
+            expires_at: expiresAt,
+            message: 'If an account matches, a password reset link has been sent to your email.',
+          }
+        : {
+            status: 'otp_sent',
+            request_id: crypto.randomUUID(),
+            expires_at: expiresAt,
+            message:
+              'If an account matches, a password reset code has been sent to the workspace administrator.',
+          }
+    }
+
+    const requestId = crypto.randomUUID()
+
+    if (emailEnabled) {
+      const rawToken = generateToken(32)
+      const tokenHash = await sha256Hex(rawToken)
+      await this.db.execute(
+        `INSERT INTO otp_requests
+          (id, phone, email, name, password_hash, code_hash, admin_code, purpose, attempts, expires_at, consumed_at, created_at)
+         VALUES (?, ?, ?, ?, '', ?, '', 'password_reset_email', 0, ?, NULL, ?)`,
+        [
+          requestId,
+          userRow.phone ?? '',
+          userRow.email,
+          userRow.name,
+          tokenHash,
+          expiresAt,
+          now,
+        ]
+      )
+
+      const baseUrl = env?.APP_BASE_URL?.trim() || 'https://kanban.sanad.id.ly'
+      const resetUrl = `${baseUrl.replace(/\/$/, '')}/?reset_token=${encodeURIComponent(rawToken)}`
+      try {
+        await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${env!.RESEND_API_KEY!.trim()}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            from: env!.EMAIL_FROM!.trim(),
+            to: [userRow.email],
+            subject: 'WingKanban Password Reset',
+            text: `Reset your WingKanban password using this link (expires at ${expiresAt}):\n\n${resetUrl}`,
+          }),
+          signal: AbortSignal.timeout(5000),
+        })
+      } catch {
+        // Best-effort email delivery
+      }
+
+      return {
+        status: 'email_sent',
+        expires_at: expiresAt,
+        message: 'If an account matches, a password reset link has been sent to your email.',
+      }
+    }
+
+    // Default: Admin-mediated 6-digit OTP
+    const code = generateSixDigitOtp()
+    const codeHash = await sha256Hex(code)
+    await this.db.execute(
+      `INSERT INTO otp_requests
+        (id, phone, email, name, password_hash, code_hash, admin_code, purpose, attempts, expires_at, consumed_at, created_at)
+       VALUES (?, ?, ?, ?, '', ?, ?, 'password_reset', 0, ?, NULL, ?)`,
+      [
+        requestId,
+        userRow.phone ?? '',
+        userRow.email,
+        userRow.name,
+        codeHash,
+        code,
+        expiresAt,
+        now,
+      ]
+    )
+
+    console.log(
+      JSON.stringify({
+        level: 'info',
+        event: 'admin_password_reset_otp_issued',
+        phone: userRow.phone,
+        email: userRow.email,
+        name: userRow.name,
+        code,
+        expires_at: expiresAt,
+      })
+    )
+
+    const webhookUrl = env?.ADMIN_OTP_WEBHOOK_URL?.trim()
+    if (webhookUrl) {
+      try {
+        await fetch(webhookUrl, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            text: `KanbanThing password reset code for ${userRow.name} (${userRow.email}): ${code} (expires ${expiresAt})`,
+            phone: userRow.phone,
+            email: userRow.email,
+            name: userRow.name,
+            code,
+            purpose: 'password_reset',
+            expires_at: expiresAt,
+          }),
+          signal: AbortSignal.timeout(3000),
+        })
+      } catch {
+        // Best-effort webhook delivery
+      }
+    }
+
+    const adminRows = await this.db.query<{ id: string }>(
+      `SELECT id FROM users WHERE role = 'admin' AND locked_at IS NULL`
+    )
+    if (adminRows.length > 0) {
+      await sendPushToUsers(
+        this.db,
+        env,
+        adminRows.map((a) => a.id),
+        {
+          title: 'WingKanban · Password Reset OTP',
+          body: `${userRow.name} (${userRow.email}) requested a password reset code: ${code}`,
+          url: '/',
+          tag: `password-reset-${requestId}`,
+        }
+      ).catch(() => {})
+    }
+
+    return {
+      status: 'otp_sent',
+      request_id: requestId,
+      expires_at: expiresAt,
+      message:
+        'Password reset code sent to workspace administrator. Ask your admin for the 6-digit code.',
+    }
+  }
+
+  async resetPassword(input: {
+    request_id?: string
+    code?: string
+    token?: string
+    new_password: string
+  }): Promise<{ user: User; rawToken: string }> {
+    let row: OtpRequestRow | null = null
+    let secretCandidate = ''
+
+    if (input.token) {
+      secretCandidate = input.token.trim()
+      const tokenHash = await sha256Hex(secretCandidate)
+      row = await this.db.queryOne<OtpRequestRow>(
+        `SELECT id, phone, email, name, password_hash, code_hash, admin_code, purpose, attempts, expires_at, consumed_at, created_at
+         FROM otp_requests
+         WHERE purpose = 'password_reset_email' AND code_hash = ?`,
+        [tokenHash]
+      )
+    } else if (input.request_id && input.code) {
+      secretCandidate = input.code.trim()
+      row = await this.db.queryOne<OtpRequestRow>(
+        `SELECT id, phone, email, name, password_hash, code_hash, admin_code, purpose, attempts, expires_at, consumed_at, created_at
+         FROM otp_requests
+         WHERE id = ? AND purpose = 'password_reset'`,
+        [input.request_id]
+      )
+    }
+
+    if (!row) {
+      throw new AuthError('OTP_NOT_FOUND', 'Reset request not found or invalid.', 400)
+    }
+    if (row.consumed_at !== null) {
+      throw new AuthError('OTP_CONSUMED', 'This reset code has already been used.', 400)
+    }
+    if (Date.parse(row.expires_at) <= Date.now()) {
+      throw new AuthError('OTP_EXPIRED', 'This reset code has expired. Request a new one.', 400)
+    }
+    if (Number(row.attempts) >= OTP_MAX_ATTEMPTS) {
+      throw new AuthError(
+        'OTP_TOO_MANY_ATTEMPTS',
+        'Too many invalid attempts. Please request a new reset code.',
+        400
+      )
+    }
+
+    const candidateHash = await sha256Hex(secretCandidate)
+    const candidateBytes = hexToBytes(candidateHash)
+    const expectedBytes = hexToBytes(row.code_hash)
+    const valid =
+      candidateBytes !== null &&
+      expectedBytes !== null &&
+      timingSafeEqualBytes(candidateBytes, expectedBytes)
+
+    if (!valid) {
+      await this.db.execute(
+        'UPDATE otp_requests SET attempts = attempts + 1 WHERE id = ? AND consumed_at IS NULL',
+        [row.id]
+      )
+      throw new AuthError('INVALID_OTP', 'Invalid verification code.', 400)
+    }
+
+    const userRow = await this.db.queryOne<UserRow>(
+      `SELECT id, email, name, phone, phone_verified, password_hash, role, created_at, locked_at
+       FROM users
+       WHERE email = ?`,
+      [row.email]
+    )
+    if (!userRow) {
+      throw new AuthError('NOT_FOUND', 'Account not found.', 404)
+    }
+    if (userRow.locked_at) {
+      throw new AuthError('ACCOUNT_LOCKED', 'This account has been locked by an administrator.', 403)
+    }
+
+    const now = new Date().toISOString()
+    const consumed = await this.db.execute(
+      'UPDATE otp_requests SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL AND attempts < ?',
+      [now, row.id, OTP_MAX_ATTEMPTS]
+    )
+    if (consumed.changes === 0) {
+      throw new AuthError('OTP_CONSUMED', 'This reset code has already been used.', 400)
+    }
+
+    const newHash = await hashPassword(input.new_password)
+    await this.db.execute('UPDATE users SET password_hash = ? WHERE id = ?', [newHash, userRow.id])
+    await this.db.execute('DELETE FROM sessions WHERE user_id = ?', [userRow.id])
+
+    const rawToken = await this.createSession(userRow.id, now)
+    return {
+      user: {
+        id: userRow.id,
+        email: userRow.email,
+        name: userRow.name,
+        phone: userRow.phone,
+        phone_verified: Boolean(userRow.phone_verified),
+        role: userRow.role,
+        created_at: userRow.created_at,
+      },
+      rawToken,
+    }
   }
 
   async getSessionAuthState(

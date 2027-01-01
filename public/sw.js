@@ -1,5 +1,5 @@
 /* global self, caches, URL, fetch, clients */
-const CACHE_NAME = 'wingkanban-shell-v8'
+const CACHE_NAME = 'wingkanban-shell-v9'
 const MAX_ASSET_CACHE_ENTRIES = 60
 const SHELL_ASSETS = [
   '/',
