@@ -882,6 +882,70 @@ export function createMcpServer(
   )
 
   server.registerTool(
+    'list_board_members',
+    {
+      title: 'List board members',
+      description:
+        'List members with explicit roles on a board (requires board owner or admin access). Returns user_id, name, email, and role.',
+      inputSchema: boardArgs,
+      annotations: {
+        title: 'List board members',
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    safeTool(async ({ board_id }) => {
+      const boardId = parseBoardId(board_id)
+      if (!boardId) throw new McpUserError('board_id must be a board UUID or a KanbanThing board URL.')
+      const effectiveActor = actor ?? (isAdmin ? ({ id: 'admin', role: 'admin' } as User) : null)
+      if (!effectiveActor) throw new McpUserError('Authentication is required to list board members.')
+      const res = await kanban.listBoardMembers(boardId, effectiveActor)
+      if (res.status !== 'ok') throw accessError(res.status)
+      return result({ members: res.members, visibility: res.visibility })
+    })
+  )
+
+  server.registerTool(
+    'list_users',
+    {
+      title: 'List organization users',
+      description:
+        'List organization users (user_id, name, email, phone) visible to a board reader, optionally filtered by name or email. Useful for looking up user_id UUIDs for card assignees.',
+      inputSchema: {
+        ...boardArgs,
+        query: z.string().trim().max(120).optional().describe('Optional filter by name or email.'),
+      },
+      annotations: {
+        title: 'List organization users',
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    safeTool(async ({ board_id, password, query }) => {
+      const boardId = parseBoardId(board_id)
+      if (!boardId) throw new McpUserError('board_id must be a board UUID or a KanbanThing board URL.')
+      const res = await kanban.listDirectory(boardId, actor, password ?? '', {
+        adminBypass: isAdmin,
+      })
+      if (res.status !== 'ok') throw accessError(res.status)
+      const q = query?.trim().toLowerCase() ?? ''
+      const users = q
+        ? res.users.filter(
+            (u) =>
+              u.name.toLowerCase().includes(q) ||
+              u.email.toLowerCase().includes(q) ||
+              (u.phone ?? '').toLowerCase().includes(q)
+          )
+        : res.users
+      return result({ total: users.length, users })
+    })
+  )
+
+  server.registerTool(
     'list_board_tags',
     {
       title: 'List board tags',

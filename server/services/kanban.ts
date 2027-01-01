@@ -2026,13 +2026,20 @@ export class KanbanService {
   async listDirectory(
     boardId: string,
     actor: User | null,
-    passwordAttempt: string = ''
+    passwordAttempt: string = '',
+    options?: { adminBypass?: boolean }
   ): Promise<
     { status: 'ok'; users: DirectoryUser[] } | { status: Exclude<WriteResult, 'ok'> }
   > {
-    if (!actor) return { status: 'forbidden' }
+    if (!actor && !options?.adminBypass) return { status: 'forbidden' }
 
-    const access = await this.resolveAccess(boardId, actor, passwordAttempt, 'read')
+    const access = await this.resolveAccess(
+      boardId,
+      actor,
+      passwordAttempt,
+      'read',
+      options?.adminBypass ?? false
+    )
     if (!access.ok) return { status: access.status }
 
     const rows = await this.db.query<{
