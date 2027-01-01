@@ -22,13 +22,15 @@ async function mcpRequest(
   app: Hono,
   method: string,
   params: Record<string, unknown> = {},
-  id: number = 1
+  id: number = 1,
+  headers: Record<string, string> = {}
 ): Promise<{ status: number; payload: JsonRpcResponse }> {
   const res = await app.request('http://localhost/mcp', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json, text/event-stream',
+      ...headers,
     },
     body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
   })
@@ -39,9 +41,10 @@ async function mcpRequest(
 async function callTool<T = Record<string, unknown>>(
   app: Hono,
   name: string,
-  args: Record<string, unknown>
+  args: Record<string, unknown>,
+  headers: Record<string, string> = {}
 ): Promise<{ isError: boolean; text: string; data: T | null }> {
-  const { status, payload } = await mcpRequest(app, 'tools/call', { name, arguments: args })
+  const { status, payload } = await mcpRequest(app, 'tools/call', { name, arguments: args }, 1, headers)
   expect(status).toBe(200)
   const isError = Boolean(payload.result?.isError)
   const text = payload.result?.content?.[0]?.text ?? ''
@@ -267,5 +270,108 @@ describe('MCP Streamable HTTP JSON-RPC Contract (/mcp)', () => {
     expect(dbErr.isError).toBe(true)
     expect(dbErr.text).toBe('Internal server error')
     expect(dbErr.text).not.toMatch(/SQLITE_ERROR|secret_internal_table/i)
+  })
+
+  it('enforces /mcp admin middleware: rejects bad tokens and ignores spoofed JSON admin flags', async () => {
+    const adminApp = createApp({
+      getDriver: () => db,
+      getEnv: () => ({
+        APP_BASE_URL: 'https://kanban.test',
+        MCP_ADMIN_TOKEN: 'super-secret-mcp-admin-token',
+      }),
+    })
+
+    const created = await callTool<{ board: { id: string }; password: string }>(
+      adminApp,
+      'create_board',
+      { name: 'Protected Board' }
+    )
+    const boardId = created.data!.board.id
+
+    // 1. Spoofing admin flags in JSON-RPC params/arguments without middleware auth MUST NOT grant admin access
+    const spoofedList = await mcpRequest(adminApp, 'tools/list', {
+      isAdmin: true,
+      admin: true,
+      role: 'admin',
+    })
+    expect(spoofedList.status).toBe(200)
+    const publicTools = (spoofedList.payload.result?.tools ?? []).map((t) => t.name)
+    expect(publicTools).not.toContain('admin_list_boards')
+
+    const spoofedAdminCall = await mcpRequest(adminApp, 'tools/call', {
+      name: 'admin_list_boards',
+      isAdmin: true,
+      arguments: { isAdmin: true, admin: true, role: 'admin' },
+    })
+    expect(spoofedAdminCall.payload.error || spoofedAdminCall.payload.result?.isError).toBeTruthy()
+
+    const spoofedBypass = await callTool(adminApp, 'get_board', {
+      board_id: boardId,
+      isAdmin: true,
+      adminBypass: true,
+    })
+    expect(spoofedBypass.isError).toBe(true)
+    expect(spoofedBypass.text).toMatch(/password protected/i)
+
+    // 2. Invalid Bearer token is rejected at middleware with 401
+    const badAuth = await mcpRequest(
+      adminApp,
+      'tools/list',
+      {},
+      2,
+      { Authorization: 'Bearer wrong-token' }
+    )
+    expect(badAuth.status).toBe(401)
+
+    // 3. Valid Bearer token exposes admin tools and bypasses board passwords
+    const adminHeaders = { Authorization: 'Bearer super-secret-mcp-admin-token' }
+    const adminList = await mcpRequest(adminApp, 'tools/list', {}, 3, adminHeaders)
+    expect(adminList.status).toBe(200)
+    const adminToolNames = (adminList.payload.result?.tools ?? []).map((t) => t.name)
+    expect(adminToolNames).toContain('admin_list_boards')
+    expect(adminToolNames).toContain('admin_update_board')
+    expect(adminToolNames).toContain('admin_list_users')
+    expect(adminToolNames).toContain('admin_update_user_role')
+    expect(adminToolNames).toContain('admin_get_usage')
+    expect(adminToolNames).toContain('admin_list_otps')
+
+    const listedBoards = await callTool<{ total: number; boards: { id: string; name: string }[] }>(
+      adminApp,
+      'admin_list_boards',
+      {},
+      adminHeaders
+    )
+    expect(listedBoards.isError).toBe(false)
+    expect(listedBoards.data!.total).toBe(1)
+    expect(listedBoards.data!.boards[0].id).toBe(boardId)
+
+    // Admin can read & mutate password-protected board without supplying password
+    const adminRead = await callTool<{ board: { id: string; name: string } }>(
+      adminApp,
+      'get_board',
+      { board_id: boardId },
+      adminHeaders
+    )
+    expect(adminRead.isError).toBe(false)
+    expect(adminRead.data!.board.name).toBe('Protected Board')
+
+    const adminCard = await callTool<{ card: { id: string; title: string } }>(
+      adminApp,
+      'create_card',
+      { board_id: boardId, title: 'Admin Task' },
+      adminHeaders
+    )
+    expect(adminCard.isError).toBe(false)
+    expect(adminCard.data!.card.title).toBe('Admin Task')
+
+    const usage = await callTool<{ usage: { counts: { boards: number; cards: number } } }>(
+      adminApp,
+      'admin_get_usage',
+      {},
+      adminHeaders
+    )
+    expect(usage.isError).toBe(false)
+    expect(usage.data!.usage.counts.boards).toBe(1)
+    expect(usage.data!.usage.counts.cards).toBe(1)
   })
 })

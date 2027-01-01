@@ -154,6 +154,7 @@ async function start(): Promise<void> {
       CLI_MINIMUM_VERSION: process.env.CLI_MINIMUM_VERSION,
       CLI_MESSAGE: process.env.CLI_MESSAGE,
       ADMIN_OTP_WEBHOOK_URL: process.env.ADMIN_OTP_WEBHOOK_URL,
+      MCP_ADMIN_TOKEN: process.env.MCP_ADMIN_TOKEN,
     }),
     onBoardMutated: (ev) => {
       const sockets = boardRooms.get(ev.boardId)

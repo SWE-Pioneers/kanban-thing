@@ -227,11 +227,16 @@ export class KanbanService {
     boardId: string,
     actor: User | null,
     passwordAttempt: string,
-    level: AccessLevel
+    level: AccessLevel,
+    adminBypass: boolean = false
   ): Promise<AccessResult> {
     const board = await this.getBoardRow(boardId)
     if (!board) {
       return { ok: false, status: 'not_found' }
+    }
+
+    if (adminBypass) {
+      return { ok: true, board, role: 'owner' }
     }
 
     const memberRole = await this.getMemberRole(board, actor)
@@ -490,13 +495,15 @@ export class KanbanService {
 
   async boardRead(
     params: { board_id_param: string; password_attempt?: string; include_history?: boolean },
-    actor: User | null
+    actor: User | null,
+    options?: { adminBypass?: boolean }
   ): Promise<BoardRead> {
     const access = await this.resolveAccess(
       params.board_id_param,
       actor,
       params.password_attempt ?? '',
-      'read'
+      'read',
+      options?.adminBypass ?? false
     )
     if (!access.ok) {
       return { status: access.status }
@@ -616,13 +623,15 @@ export class KanbanService {
       delete_ids?: string[]
     },
     actor: User | null,
-    agentContext?: AgentContext
+    agentContext?: AgentContext,
+    options?: { adminBypass?: boolean }
   ): Promise<WriteResult> {
     const access = await this.resolveAccess(
       params.board_id_param,
       actor,
       params.password_attempt ?? '',
-      'write'
+      'write',
+      options?.adminBypass ?? false
     )
     if (!access.ok) return access.status
 
@@ -2731,12 +2740,19 @@ export class KanbanService {
     actor: User | null,
     passwordAttempt: string = '',
     limit: number = 50,
-    before?: string
+    before?: string,
+    options?: { adminBypass?: boolean }
   ): Promise<
     | { status: 'ok'; events: BoardEvent[]; hasMore: boolean }
     | { status: Exclude<WriteResult, 'ok'> }
   > {
-    const access = await this.resolveAccess(boardId, actor, passwordAttempt, 'read')
+    const access = await this.resolveAccess(
+      boardId,
+      actor,
+      passwordAttempt,
+      'read',
+      options?.adminBypass ?? false
+    )
     if (!access.ok) return { status: access.status }
 
     const clampedLimit = Math.max(1, Math.min(200, Math.floor(limit) || 50))

@@ -1,7 +1,19 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import type { Card, Column, User, WriteResult } from '../../shared/contracts'
+import type { SqlDriver } from '../db/sql-driver'
+import type { AdminService } from '../services/admin'
+import type { AuthService } from '../services/auth'
 import type { AgentContext, KanbanService } from '../services/kanban'
+import { getUsageSnapshot } from '../services/usage'
+
+export interface McpAdminOptions {
+  isAdmin: boolean
+  admin?: AdminService
+  auth?: AuthService
+  driver?: SqlDriver
+  d1LimitBytes?: number
+}
 
 const DEFAULT_COLUMNS = ['To Do', 'In Progress', 'Done']
 
@@ -197,8 +209,10 @@ export function createMcpServer(
   kanban: KanbanService,
   actor: User | null = null,
   baseUrl: string = 'http://localhost:8787',
-  agentContext?: AgentContext
+  agentContext?: AgentContext,
+  adminOptions?: McpAdminOptions
 ): McpServer {
+  const isAdmin = adminOptions?.isAdmin === true
   const resolveToolAgentContext = (agentName?: string): AgentContext | undefined => {
     const trimmed = agentName?.trim()
     if (trimmed) {
@@ -209,8 +223,9 @@ export function createMcpServer(
   const server = new McpServer(
     { name: 'kanbanthing', version: '1.0.0' },
     {
-      instructions:
-        'Drive a KanbanThing board. Every tool needs a board_id the user supplied - either a board UUID or a board URL. Ask the user for the link rather than guessing. Boards with a password need it passed as `password` on every call.',
+      instructions: isAdmin
+        ? 'Drive KanbanThing boards with admin privileges. Use admin_list_boards to discover boards, or pass any board_id (UUID or URL). Admin access bypasses per-board passwords.'
+        : 'Drive a KanbanThing board. Every tool needs a board_id the user supplied - either a board UUID or a board URL. Ask the user for the link rather than guessing. Boards with a password need it passed as `password` on every call.',
     }
   )
 
@@ -220,7 +235,8 @@ export function createMcpServer(
 
     const read = await kanban.boardRead(
       { board_id_param: boardId, password_attempt: password ?? '', include_history: false },
-      actor
+      actor,
+      { adminBypass: isAdmin }
     )
     if (read.status !== 'ok') throw accessError(read.status)
 
@@ -408,7 +424,8 @@ export function createMcpServer(
             delete_ids: [],
           },
           actor,
-          resolveToolAgentContext(agent_name)
+          resolveToolAgentContext(agent_name),
+          { adminBypass: isAdmin }
         )
       )
 
@@ -458,7 +475,8 @@ export function createMcpServer(
             delete_ids: [],
           },
           actor,
-          resolveToolAgentContext(agent_name)
+          resolveToolAgentContext(agent_name),
+          { adminBypass: isAdmin }
         )
       )
 
@@ -514,7 +532,8 @@ export function createMcpServer(
             delete_ids: [],
           },
           actor,
-          resolveToolAgentContext(agent_name)
+          resolveToolAgentContext(agent_name),
+          { adminBypass: isAdmin }
         )
       )
 
@@ -553,7 +572,8 @@ export function createMcpServer(
             delete_ids: [card.id],
           },
           actor,
-          resolveToolAgentContext(agent_name)
+          resolveToolAgentContext(agent_name),
+          { adminBypass: isAdmin }
         )
       )
 
@@ -593,7 +613,8 @@ export function createMcpServer(
         actor,
         password ?? '',
         limit ?? 50,
-        before
+        before,
+        { adminBypass: isAdmin }
       )
       if (history.status !== 'ok') throw accessError(history.status)
 
@@ -603,6 +624,188 @@ export function createMcpServer(
       })
     })
   )
+
+  if (isAdmin && adminOptions?.admin) {
+    const adminService = adminOptions.admin
+    const requireAdmin = () => {
+      if (!isAdmin) throw new McpUserError('Admin access required.')
+    }
+
+    server.registerTool(
+      'admin_list_boards',
+      {
+        title: 'Admin: List all boards',
+        description:
+          'List all boards on the instance with visibility, owner, password status, and timestamps.',
+        inputSchema: {},
+        annotations: {
+          title: 'Admin: List all boards',
+          readOnlyHint: true,
+          destructiveHint: false,
+          idempotentHint: true,
+          openWorldHint: false,
+        },
+      },
+      safeTool(async () => {
+        requireAdmin()
+        const boards = await adminService.listBoards()
+        const normalizedBase = baseUrl.replace(/\/+$/, '')
+        return result({
+          total: boards.length,
+          boards: boards.map((b) => ({
+            ...b,
+            url: `${normalizedBase}/board?id=${b.id}`,
+          })),
+        })
+      })
+    )
+
+    server.registerTool(
+      'admin_update_board',
+      {
+        title: 'Admin: Update board settings',
+        description:
+          'Update a board visibility (private, link, public), set or clear its password (pass null to clear), or generate/revoke its read-only view token.',
+        inputSchema: {
+          board_id: boardIdInput,
+          visibility: z.enum(['private', 'link', 'public']).optional(),
+          new_password: z.string().max(128).nullable().optional(),
+          view_token_action: z.enum(['generate', 'revoke']).optional(),
+        },
+        annotations: {
+          title: 'Admin: Update board settings',
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: true,
+          openWorldHint: false,
+        },
+      },
+      safeTool(async ({ board_id, visibility, new_password, view_token_action }) => {
+        requireAdmin()
+        const boardId = parseBoardId(board_id)
+        if (!boardId) {
+          throw new McpUserError('board_id must be a board UUID or a KanbanThing board URL.')
+        }
+        const board = await adminService.updateBoard(boardId, {
+          visibility,
+          new_password,
+          view_token_action,
+        })
+        if (!board) {
+          throw new McpUserError('Board not found.')
+        }
+        return result({ board })
+      })
+    )
+
+    server.registerTool(
+      'admin_list_users',
+      {
+        title: 'Admin: List all users',
+        description: 'List all registered user accounts and their roles.',
+        inputSchema: {},
+        annotations: {
+          title: 'Admin: List all users',
+          readOnlyHint: true,
+          destructiveHint: false,
+          idempotentHint: true,
+          openWorldHint: false,
+        },
+      },
+      safeTool(async () => {
+        requireAdmin()
+        const users = await adminService.listUsers()
+        return result({ total: users.length, users })
+      })
+    )
+
+    server.registerTool(
+      'admin_update_user_role',
+      {
+        title: 'Admin: Update user role',
+        description: 'Promote a user to admin or demote an admin to user.',
+        inputSchema: {
+          user_id: z.string().regex(UUID_REGEX, 'user_id must be a UUID'),
+          role: z.enum(['user', 'admin']),
+        },
+        annotations: {
+          title: 'Admin: Update user role',
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: true,
+          openWorldHint: false,
+        },
+      },
+      safeTool(async ({ user_id, role }) => {
+        requireAdmin()
+        if (actor && user_id === actor.id && role !== 'admin') {
+          throw new McpUserError('You cannot remove your own admin role.')
+        }
+        const user = await adminService.updateUserRole(user_id, role)
+        if (!user) {
+          throw new McpUserError('User not found.')
+        }
+        return result({ user })
+      })
+    )
+
+    if (adminOptions.driver) {
+      const driver = adminOptions.driver
+      server.registerTool(
+        'admin_get_usage',
+        {
+          title: 'Admin: Get database usage',
+          description: 'Get database storage usage, row counts, and capacity warnings.',
+          inputSchema: {},
+          annotations: {
+            title: 'Admin: Get database usage',
+            readOnlyHint: true,
+            destructiveHint: false,
+            idempotentHint: true,
+            openWorldHint: false,
+          },
+        },
+        safeTool(async () => {
+          requireAdmin()
+          const usage = await getUsageSnapshot(driver, adminOptions.d1LimitBytes)
+          return result({ usage })
+        })
+      )
+    }
+
+    if (adminOptions.auth) {
+      const authService = adminOptions.auth
+      server.registerTool(
+        'admin_list_otps',
+        {
+          title: 'Admin: List recent OTPs',
+          description: 'List recent admin OTP verification requests.',
+          inputSchema: {},
+          annotations: {
+            title: 'Admin: List recent OTPs',
+            readOnlyHint: true,
+            destructiveHint: false,
+            idempotentHint: true,
+            openWorldHint: false,
+          },
+        },
+        safeTool(async () => {
+          requireAdmin()
+          const adminActor: User = actor ?? {
+            id: '00000000-0000-0000-0000-000000000000',
+            email: 'mcp-admin@local',
+            name: 'MCP Admin',
+            phone: null,
+            phone_verified: true,
+            role: 'admin',
+            created_at: new Date().toISOString(),
+          }
+          const otps = await authService.listAdminOtps(adminActor)
+          return result({ total: otps.length, otps })
+        })
+      )
+    }
+  }
 
   return server
 }
