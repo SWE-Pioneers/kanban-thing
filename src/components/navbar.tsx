@@ -418,6 +418,7 @@ export default function Navbar({
                     onAppearance={() => setOpenModal('appearance')}
                     onHistory={() => setOpenModal('history')}
                     onAccess={() => setOpenModal('access')}
+                    onAdminSettings={isAdmin ? openAdminSettingsModal : undefined}
                     onClearNotifications={user ? handleClearBoardNotifications : undefined}
                     onRename={() => setOpenModal('rename')}
                     onDuplicate={() => setOpenModal('duplicate')}
@@ -431,7 +432,7 @@ export default function Navbar({
                   />
                 )}
                 <LanguageToggle />
-                <AccountMenu />
+                <AccountMenu showAdminGear={!boardId || readOnly} />
               </div>
 
               <IconButton

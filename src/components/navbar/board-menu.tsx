@@ -27,6 +27,7 @@ interface BoardMenuProps {
   onAppearance: () => void
   onHistory?: () => void
   onAccess?: () => void
+  onAdminSettings?: () => void
   onClearNotifications?: () => void
   onRename: () => void
   onDuplicate: () => void
@@ -45,6 +46,7 @@ export function BoardMenu({
   onAppearance,
   onHistory,
   onAccess,
+  onAdminSettings,
   onClearNotifications,
   onRename,
   onDuplicate,
@@ -78,6 +80,12 @@ export function BoardMenu({
           <DropdownMenuItem onSelect={onAccess}>
             <Users />
             {messages.navbar.access}
+          </DropdownMenuItem>
+        )}
+        {onAdminSettings && (
+          <DropdownMenuItem onSelect={onAdminSettings}>
+            <Settings />
+            {messages.adminSettings.title}
           </DropdownMenuItem>
         )}
         {onClearNotifications && (
