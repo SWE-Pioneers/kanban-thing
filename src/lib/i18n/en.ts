@@ -527,6 +527,10 @@ export const en = {
     iosHint: 'On iPhone/iPad: tap Share, then "Add to Home Screen".',
     installButton: 'Install app',
     dismissLabel: 'Dismiss install prompt',
+    updateTitle: 'Update available',
+    updateSubtitle: 'A newer version of WingKanban is ready.',
+    updateButton: 'Reload to update',
+    dismissUpdateLabel: 'Dismiss update prompt',
   },
 } as const
 

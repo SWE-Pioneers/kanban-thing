@@ -529,5 +529,9 @@ export const ar: Messages = {
     iosHint: 'على الآيفون والآيباد: اضغط مشاركة ثم «إضافة إلى الشاشة الرئيسية».',
     installButton: 'تثبيت التطبيق',
     dismissLabel: 'إغلاق إشعار التثبيت',
+    updateTitle: 'يتوفر تحديث جديد',
+    updateSubtitle: 'تتوفر نسخة أحدث من WingKanban.',
+    updateButton: 'تحديث الآن',
+    dismissUpdateLabel: 'إغلاق إشعار التحديث',
   },
 }

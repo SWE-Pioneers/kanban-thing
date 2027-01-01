@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { AuthGate } from '@/components/auth-gate'
 import { PwaInstallBanner } from '@/components/pwa-install-banner'
+import { PwaUpdateBanner } from '@/components/pwa-update-banner'
 import { Spinner } from '@/components/ui'
 import { AuthProvider } from '@/contexts/auth-context'
 
@@ -81,6 +82,7 @@ export function AppRouter() {
           </Routes>
         </Suspense>
         <PwaInstallBanner />
+        <PwaUpdateBanner />
       </AuthProvider>
     </BrowserRouter>
   )
